@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from './store/auth'
 import AutoInputPad from './components/AutoInputPad'
 import LoginPage from './pages/LoginPage'
@@ -56,6 +56,46 @@ import SuperAdminProtectedRoute from './components/SuperAdminProtectedRoute'
 import SuperAdminDashboardPage from './pages/superadmin/SuperAdminDashboardPage'
 import SuperAdminCreateOrgPage from './pages/superadmin/SuperAdminCreateOrgPage'
 
+const LAST_ROUTE_KEY = 'last_route'
+
+/**
+ * Mémorise la dernière route consultée et la restaure au démarrage.
+ * Sur l'app mobile (Capacitor charge une URL distante), quand Android détruit
+ * la WebView et qu'on rouvre l'app, celle-ci recharge l'URL de base "/" et on
+ * retombe sur l'accueil, perdant la page en cours (caisse, achat...).
+ * Ce composant restaure la dernière page pour rester là où on était.
+ */
+function RoutePersistence() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const restoredRef = useRef(false)
+
+  // Restaurer la dernière route une seule fois au chargement de l'app
+  useEffect(() => {
+    if (restoredRef.current) return
+    restoredRef.current = true
+    try {
+      const saved = localStorage.getItem(LAST_ROUTE_KEY)
+      // On ne restaure que si on a atterri sur la base "/" (rechargement à froid)
+      if (saved && saved !== '/' && location.pathname === '/') {
+        navigate(saved, { replace: true })
+      }
+    } catch {}
+  }, [])
+
+  // Sauvegarder la route courante à chaque navigation (hors login)
+  useEffect(() => {
+    try {
+      if (!location.pathname.startsWith('/login') &&
+          !location.pathname.endsWith('/login')) {
+        localStorage.setItem(LAST_ROUTE_KEY, location.pathname + location.search)
+      }
+    } catch {}
+  }, [location])
+
+  return null
+}
+
 function App() {
   const { checkAuth } = useAuthStore()
 
@@ -65,6 +105,7 @@ function App() {
 
   return (
     <Router>
+      <RoutePersistence />
       <AutoInputPad />
       <Routes>
         <Route path="/login" element={<LoginPage />} />

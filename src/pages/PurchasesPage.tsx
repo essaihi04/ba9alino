@@ -187,6 +187,50 @@ export default function PurchasesPage() {
     loadSuppliers()
   }, [])
 
+  // --- Brouillon d'achat en cours : survit à la fermeture de l'app ---
+  const PURCHASE_DRAFT_KEY = 'purchase_draft'
+  const purchaseRestoredRef = useRef(false)
+  const purchaseDraftReadyRef = useRef(false)
+
+  // Restaurer l'achat en cours au chargement (rouvre la modale + articles + form)
+  useEffect(() => {
+    if (purchaseRestoredRef.current) return
+    purchaseRestoredRef.current = true
+    try {
+      const raw = localStorage.getItem(PURCHASE_DRAFT_KEY)
+      if (raw) {
+        const draft = JSON.parse(raw)
+        if (Array.isArray(draft.items) && draft.items.length > 0) {
+          setPurchaseItems(draft.items)
+          if (draft.form) setPurchaseForm(draft.form)
+          if (typeof draft.supplierSearch === 'string') setSupplierSearch(draft.supplierSearch)
+          setShowCreatePurchaseModal(true)
+        }
+      }
+    } catch {}
+    purchaseDraftReadyRef.current = true
+  }, [])
+
+  // Sauvegarde auto de l'achat en cours (articles + formulaire)
+  useEffect(() => {
+    if (!purchaseDraftReadyRef.current) return
+    try {
+      if (showCreatePurchaseModal && purchaseItems.length > 0) {
+        localStorage.setItem(
+          PURCHASE_DRAFT_KEY,
+          JSON.stringify({
+            items: purchaseItems,
+            form: purchaseForm,
+            supplierSearch,
+            ts: Date.now(),
+          })
+        )
+      } else {
+        localStorage.removeItem(PURCHASE_DRAFT_KEY)
+      }
+    } catch {}
+  }, [showCreatePurchaseModal, purchaseItems, purchaseForm, supplierSearch])
+
   useEffect(() => {
     if (!showCreatePurchaseModal) return
     // Recharger les produits à chaque ouverture du modal pour inclure les produits récemment ajoutés

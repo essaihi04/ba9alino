@@ -105,6 +105,9 @@ export default function CommercialNewOrderPage() {
   const preselectedClientId = searchParams.get('client')
   const CACHE_KEY = 'commercial_new_order_cache'
   const CACHE_TTL_MS = 2 * 60 * 1000
+  // Brouillon de panier persistant : survit à la fermeture de l'app (WebView
+  // détruite par Android). On garde le panier et le client sélectionné.
+  const DRAFT_KEY = 'commercial_order_draft'
   
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -257,6 +260,59 @@ export default function CommercialNewOrderPage() {
   }, [clients])
 
   const loadingRef = useRef(false)
+  const draftRestoredRef = useRef(false)
+
+  // Restaurer le brouillon de panier (panier + client) après fermeture de l'app
+  useEffect(() => {
+    if (draftRestoredRef.current) return
+    const commercialId = localStorage.getItem('commercial_id')
+    if (!commercialId) return
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY)
+      if (!raw) { draftRestoredRef.current = true; return }
+      const draft = JSON.parse(raw)
+      if (!draft || draft.commercialId !== commercialId) {
+        draftRestoredRef.current = true
+        return
+      }
+      // Le panier est autonome : on le restaure tout de suite (sans écraser
+      // un panier déjà chargé, ex. flux preloadedCart)
+      if (Array.isArray(draft.cart) && draft.cart.length > 0) {
+        setCart((prev) => (prev.length > 0 ? prev : draft.cart))
+      }
+      // Le client nécessite la liste des clients pour être résolu
+      if (draft.clientId && clients.length > 0) {
+        const client = clients.find((c) => c.id === draft.clientId)
+        if (client) setSelectedClient(client)
+        draftRestoredRef.current = true
+      } else if (!draft.clientId) {
+        draftRestoredRef.current = true
+      }
+    } catch {
+      draftRestoredRef.current = true
+    }
+  }, [clients])
+
+  // Sauvegarder le brouillon à chaque changement du panier / client
+  useEffect(() => {
+    const commercialId = localStorage.getItem('commercial_id')
+    if (!commercialId) return
+    try {
+      if (cart.length > 0) {
+        localStorage.setItem(
+          DRAFT_KEY,
+          JSON.stringify({
+            commercialId,
+            cart,
+            clientId: selectedClient?.id || null,
+            ts: Date.now(),
+          })
+        )
+      } else {
+        localStorage.removeItem(DRAFT_KEY)
+      }
+    } catch {}
+  }, [cart, selectedClient])
 
   const applyCachedData = (cache: CommercialNewOrderCacheEntry) => {
     setProducts(cache.products || [])
@@ -800,6 +856,10 @@ export default function CommercialNewOrderPage() {
         .insert(orderItems)
 
       if (itemsError) throw itemsError
+
+      // Commande créée : on vide le panier et le brouillon persistant
+      setCart([])
+      try { localStorage.removeItem(DRAFT_KEY) } catch {}
 
       alert('✅ تم إنشاء الطلب بنجاح! في انتظار موافقة المسؤول.')
       navigate('/commercial/orders')

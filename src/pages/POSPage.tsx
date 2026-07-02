@@ -194,6 +194,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const WAREHOUSE_KEY = isEmployeeMode ? 'employee_pos_warehouse_id' : 'pos_warehouse_id'
   const PRODUCTS_CACHE_KEY_PREFIX = isEmployeeMode ? 'employee_pos_products_cache_v2' : 'pos_products_cache_v2'
   const PRODUCTS_CACHE_TTL_MS = 2 * 60 * 1000
+  // Brouillon du panier en cours : survit à la fermeture de l'app (WebView
+  // détruite par Android). Distinct des "mises en attente" (pos_drafts).
+  const CART_DRAFT_KEY = isEmployeeMode ? 'employee_pos_cart_draft' : 'pos_cart_draft'
 
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -2040,6 +2043,66 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       setDrafts(JSON.parse(savedDrafts))
     }
   }, [])
+
+  // --- Restauration du panier en cours après fermeture de l'app ---
+  const cartRestoredRef = useRef(false)
+  const cartDraftReadyRef = useRef(false)
+
+  useEffect(() => {
+    if (cartRestoredRef.current) return
+    try {
+      const raw = localStorage.getItem(CART_DRAFT_KEY)
+      if (!raw) {
+        cartRestoredRef.current = true
+        cartDraftReadyRef.current = true
+        return
+      }
+      const draft = JSON.parse(raw)
+      // Restaurer le panier tout de suite (autonome), sans écraser un panier
+      // déjà rempli (ex. reprise d'une commande / mise en attente)
+      if (Array.isArray(draft.items) && draft.items.length > 0) {
+        setCart((prev) => (prev.length > 0 ? prev : draft.items))
+      }
+      if (typeof draft.paidAmount === 'number') {
+        setPaidAmount(draft.paidAmount)
+      }
+      // Le client nécessite la liste des clients pour être résolu
+      if (draft.clientId && clients.length > 0) {
+        const client = clients.find((c: any) => c.id === draft.clientId)
+        if (client) setSelectedClient(client)
+        cartRestoredRef.current = true
+        cartDraftReadyRef.current = true
+      } else if (!draft.clientId) {
+        cartRestoredRef.current = true
+        cartDraftReadyRef.current = true
+      }
+      // Si clientId présent mais clients pas encore chargés : on ré-essaiera
+      // au prochain rendu (ready reste false pour ne pas écraser le brouillon)
+    } catch {
+      cartRestoredRef.current = true
+      cartDraftReadyRef.current = true
+    }
+  }, [clients])
+
+  // Sauvegarde auto du panier en cours (panier + client + montant payé)
+  useEffect(() => {
+    if (!cartDraftReadyRef.current) return
+    try {
+      if (cart.length > 0) {
+        localStorage.setItem(
+          CART_DRAFT_KEY,
+          JSON.stringify({
+            items: cart,
+            clientId: selectedClient?.id || null,
+            paidAmount,
+            ts: Date.now(),
+          })
+        )
+      } else {
+        localStorage.removeItem(CART_DRAFT_KEY)
+      }
+    } catch {}
+  }, [cart, selectedClient, paidAmount])
 
   const handleEditItemConfirm = () => {
     if (!editingItem) return
