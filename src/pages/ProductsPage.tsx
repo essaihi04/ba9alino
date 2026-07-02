@@ -941,6 +941,51 @@ export default function ProductsPage() {
     }
   }
 
+  // Propage un prix modifié dans la page Produits vers les variantes utilisées
+  // à la vente : la variante primaire par défaut (lue par la caisse/POS) et la
+  // variante d'unité de base (quantity_contained <= 1, lue par le commercial).
+  // Sans cela, changer le prix ici ne se reflète pas en caisse ni chez le commercial.
+  const propagatePriceToVariants = async (
+    productId: string,
+    field: 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e',
+    priceVal: number
+  ) => {
+    try {
+      // Variante primaire par défaut → prix affiché en caisse (POS)
+      const { data: primaries } = await supabase
+        .from('product_primary_variants')
+        .select('id, is_default')
+        .eq('product_id', productId)
+        .eq('is_active', true)
+      if (primaries && primaries.length > 0) {
+        const target = (primaries as any[]).find(v => v.is_default) || primaries[0]
+        await supabase
+          .from('product_primary_variants')
+          .update({ [field]: priceVal } as any)
+          .eq('id', (target as any).id)
+      }
+
+      // Variante(s) d'unité de base → prix lu par le commercial (on ne touche
+      // pas aux variantes d'emballage type carton, quantity_contained > 1)
+      const { data: variants } = await supabase
+        .from('product_variants')
+        .select('id, quantity_contained')
+        .eq('product_id', productId)
+        .eq('is_active', true)
+      const baseIds = (variants as any[] || [])
+        .filter(v => !v.quantity_contained || Number(v.quantity_contained) <= 1)
+        .map(v => v.id)
+      if (baseIds.length > 0) {
+        await supabase
+          .from('product_variants')
+          .update({ [field]: priceVal } as any)
+          .in('id', baseIds)
+      }
+    } catch (error) {
+      console.error('Error propagating price to variants:', error)
+    }
+  }
+
   const handleEditPrice = async () => {
     if (!selectedProduct || !editPrice) return
 
@@ -949,6 +994,8 @@ export default function ProductsPage() {
         .from('products')
         .update({ price_a: parseFloat(editPrice) })
         .eq('id', selectedProduct.id)
+
+      await propagatePriceToVariants(selectedProduct.id, 'price_a', parseFloat(editPrice))
 
       await loadProducts(true)
       setShowEditModal(false)
@@ -994,7 +1041,16 @@ export default function ProductsPage() {
         .eq('id', productId)
       
       if (error) throw error
-      
+
+      // Répercuter le prix sur les variantes vendues (caisse + commercial)
+      if (field !== 'name_ar' && field !== 'stock') {
+        await propagatePriceToVariants(
+          productId,
+          field as 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e',
+          newValue as number
+        )
+      }
+
       // Update local state
       setProducts(products.map(p => p.id === productId ? { ...p, [field]: newValue } : p))
       
