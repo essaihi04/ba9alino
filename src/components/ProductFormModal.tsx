@@ -681,10 +681,14 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         const currentIds = normalizedPrimary.filter((v) => v.id).map((v) => v.id)
         const toDelete = existingIds.filter((id: string) => !currentIds.includes(id))
         if (toDelete.length > 0) {
-          await supabase.from('product_primary_variants').update({ is_active: false, is_default: false }).in('id', toDelete)
+          const { error: deactErr } = await supabase.from('product_variants').update({ is_active: false, is_default: false }).in('id', toDelete)
+          if (deactErr) throw deactErr
         }
         for (const pv of normalizedPrimary.filter((v) => v.id)) {
-          await supabase.from('product_primary_variants').update({
+          // Écrire DIRECTEMENT dans product_variants (la vue product_primary_variants
+          // pointe sur les mêmes lignes mais le rôle anon n'a que SELECT dessus :
+          // un UPDATE via la vue échouait silencieusement et les prix ne changeaient pas).
+          const { error: pvErr } = await supabase.from('product_variants').update({
             variant_name: pv.variant_name,
             barcode: cleanBarcode(pv.barcode),
             price_a: pv.price_a,
@@ -695,10 +699,11 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
             is_active: pv.is_active,
             is_default: pv.is_default,
           }).eq('id', pv.id)
+          if (pvErr) throw pvErr
         }
         const newPrimary = normalizedPrimary.filter((v) => !v.id)
         if (newPrimary.length > 0) {
-          await supabase.from('product_primary_variants').insert(
+          const { error: insErr } = await supabase.from('product_primary_variants').insert(
             newPrimary.map((v) => ({
               product_id: productId,
               variant_name: v.variant_name,
@@ -712,6 +717,7 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
               is_default: v.is_default,
             }))
           )
+          if (insErr) console.error('insert primary variants failed:', insErr)
         }
       }
 

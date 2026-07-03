@@ -1175,15 +1175,19 @@ export default function ProductsPage() {
 
         const toDelete = existingIds.filter((id: string) => !currentIds.includes(id))
         if (toDelete.length > 0) {
-          await supabase
-            .from('product_primary_variants')
+          const { error: deactErr } = await supabase
+            .from('product_variants')
             .update({ is_active: false, is_default: false })
             .in('id', toDelete)
+          if (deactErr) throw deactErr
         }
 
+        // Écrire DIRECTEMENT dans product_variants (la vue product_primary_variants
+        // pointe sur les mêmes lignes mais le rôle anon n'a que SELECT dessus :
+        // un UPDATE via la vue échouait silencieusement et les prix ne changeaient pas).
         for (const pv of normalizedPrimary.filter(v => v.id)) {
-          await supabase
-            .from('product_primary_variants')
+          const { error: pvErr } = await supabase
+            .from('product_variants')
             .update({
               variant_name: pv.variant_name,
               barcode: cleanBarcode(pv.barcode),
@@ -1196,6 +1200,7 @@ export default function ProductsPage() {
               is_default: pv.is_default,
             })
             .eq('id', pv.id)
+          if (pvErr) throw pvErr
         }
 
         const newPrimary = normalizedPrimary.filter(v => !v.id)
