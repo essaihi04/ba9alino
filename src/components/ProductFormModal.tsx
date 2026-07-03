@@ -903,7 +903,22 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
                   min="0"
                   step="0.01"
                   value={(formData as any)[field] ?? ''}
-                  onChange={(e) => setFormData({ ...formData, [field]: e.target.value })}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    setFormData({ ...formData, [field]: raw })
+                    // La sauvegarde écrit les prix depuis la variante primaire par
+                    // défaut (source de vérité de la caisse), pas depuis formData.
+                    // On répercute donc la saisie du haut sur cette variante, sinon
+                    // la modification serait ignorée et l'ancien prix réapparaîtrait.
+                    setPrimaryVariants((prev) => {
+                      if (prev.length === 0) return prev
+                      const defaultIdx = prev.findIndex((v) => v.is_default)
+                      const target = defaultIdx >= 0 ? defaultIdx : 0
+                      const updated = [...prev]
+                      updated[target] = { ...updated[target], [field]: parsePrice(raw) }
+                      return updated
+                    })
+                  }}
                   className="w-full p-2 border border-gray-300 rounded-lg text-sm"
                 />
               </div>
