@@ -137,6 +137,8 @@ export default function EmployeeDashboardPage() {
     localStorage.removeItem('employee_name')
     localStorage.removeItem('employee_role')
     localStorage.removeItem('employee_phone')
+    localStorage.removeItem('active_profile')
+    localStorage.removeItem('last_route')
     navigate('/login')
   }
 

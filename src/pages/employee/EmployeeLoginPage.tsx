@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { setActiveProfile } from '../../lib/activeProfile'
 import { LogIn, AlertCircle } from 'lucide-react'
 
 export default function EmployeeLoginPage() {
@@ -43,6 +44,7 @@ export default function EmployeeLoginPage() {
       localStorage.setItem('employee_name', data.name)
       localStorage.setItem('employee_role', data.role)
       localStorage.setItem('employee_phone', data.phone)
+      setActiveProfile('employee')
 
       navigate('/employee/dashboard')
     } catch (err) {

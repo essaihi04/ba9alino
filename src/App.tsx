@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from './store/auth'
+import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
@@ -64,6 +65,11 @@ const LAST_ROUTE_KEY = 'last_route'
  * la WebView et qu'on rouvre l'app, celle-ci recharge l'URL de base "/" et on
  * retombe sur l'accueil, perdant la page en cours (caisse, achat...).
  * Ce composant restaure la dernière page pour rester là où on était.
+ *
+ * La restauration est liée au profil actif (admin/employé/commercial) : le
+ * bouton retour Android peut retraverser des pages d'une ancienne session
+ * (ex. dashboard admin) et écraser la dernière route ; sans ce garde-fou, un
+ * commercial rouvrait l'app sur l'interface admin.
  */
 function RoutePersistence() {
   const location = useLocation()
@@ -75,21 +81,29 @@ function RoutePersistence() {
     if (restoredRef.current) return
     restoredRef.current = true
     try {
-      const saved = localStorage.getItem(LAST_ROUTE_KEY)
       // On ne restaure que si on a atterri sur la base "/" (rechargement à froid)
-      if (saved && saved !== '/' && location.pathname === '/') {
+      if (location.pathname !== '/') return
+      const profile = getActiveProfile()
+      const saved = localStorage.getItem(LAST_ROUTE_KEY)
+      const savedPath = saved ? saved.split('?')[0] : ''
+      if (saved && savedPath !== '/' && (!profile || routeProfile(savedPath) === profile)) {
         navigate(saved, { replace: true })
+      } else if (profile) {
+        // Dernière route incohérente avec le profil actif : retour à l'accueil du profil
+        navigate(PROFILE_HOME[profile], { replace: true })
       }
     } catch {}
   }, [])
 
-  // Sauvegarder la route courante à chaque navigation (hors login)
+  // Sauvegarder la route courante à chaque navigation (hors login et hors base "/")
   useEffect(() => {
     try {
-      if (!location.pathname.startsWith('/login') &&
-          !location.pathname.endsWith('/login')) {
-        localStorage.setItem(LAST_ROUTE_KEY, location.pathname + location.search)
-      }
+      const path = location.pathname
+      if (path === '/' || path.startsWith('/login') || path.endsWith('/login')) return
+      // Ne pas écraser la dernière route avec une page d'un autre profil
+      const profile = getActiveProfile()
+      if (profile && routeProfile(path) !== profile) return
+      localStorage.setItem(LAST_ROUTE_KEY, path + location.search)
     } catch {}
   }, [location])
 

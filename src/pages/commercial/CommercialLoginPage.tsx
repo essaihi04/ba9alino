@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { setActiveProfile } from '../../lib/activeProfile'
 import { User, Lock, AlertCircle } from 'lucide-react'
 
 export default function CommercialLoginPage() {
@@ -54,6 +55,7 @@ export default function CommercialLoginPage() {
                 localStorage.removeItem('commercial_allowed_price_tiers')
               }
 
+              setActiveProfile('commercial')
               navigate('/commercial/dashboard')
               return
             } else if (role) {
@@ -115,6 +117,7 @@ export default function CommercialLoginPage() {
       }
       localStorage.setItem('commercial_name', ua.full_name || 'تاجر')
       localStorage.setItem('commercial_role', 'commercial')
+      setActiveProfile('commercial')
 
       navigate('/commercial/dashboard')
     } catch (error) {

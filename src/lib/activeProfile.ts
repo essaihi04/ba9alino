@@ -1,0 +1,43 @@
+// Profil actif de l'appareil (dernier type de compte connecté).
+// Sert à restaurer la bonne interface au redémarrage à froid de l'app mobile :
+// sans lui, la restauration de route peut renvoyer un commercial vers le
+// dashboard admin si une ancienne session admin traîne dans l'historique.
+
+export type ActiveProfile = 'admin' | 'employee' | 'commercial' | 'superadmin'
+
+const KEY = 'active_profile'
+
+export const PROFILE_HOME: Record<ActiveProfile, string> = {
+  admin: '/dashboard',
+  employee: '/employee/dashboard',
+  commercial: '/commercial/dashboard',
+  superadmin: '/superadmin',
+}
+
+export function setActiveProfile(profile: ActiveProfile) {
+  try { localStorage.setItem(KEY, profile) } catch {}
+}
+
+export function clearActiveProfile() {
+  try { localStorage.removeItem(KEY) } catch {}
+}
+
+export function getActiveProfile(): ActiveProfile | null {
+  try {
+    const v = localStorage.getItem(KEY)
+    if (v === 'admin' || v === 'employee' || v === 'commercial' || v === 'superadmin') return v
+    return null
+  } catch {
+    return null
+  }
+}
+
+// Détermine à quel profil appartient une route.
+// Attention : /commercial-orders et /employees sont des pages ADMIN,
+// d'où le test sur le préfixe avec "/" terminal.
+export function routeProfile(pathname: string): ActiveProfile {
+  if (pathname === '/superadmin' || pathname.startsWith('/superadmin/')) return 'superadmin'
+  if (pathname === '/commercial' || pathname.startsWith('/commercial/')) return 'commercial'
+  if (pathname === '/employee' || pathname.startsWith('/employee/')) return 'employee'
+  return 'admin'
+}

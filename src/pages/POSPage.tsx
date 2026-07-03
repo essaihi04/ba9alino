@@ -740,6 +740,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         localStorage.removeItem('employee_role')
         localStorage.removeItem('employee_phone')
         localStorage.removeItem('virtual_account_id')
+        localStorage.removeItem('active_profile')
+        localStorage.removeItem('last_route')
         
         // Rediriger vers la page de login principale
         window.location.href = '/login'

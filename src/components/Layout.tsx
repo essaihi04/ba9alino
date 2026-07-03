@@ -21,6 +21,7 @@ import {
   Key,
 } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
+import { clearActiveProfile } from '../lib/activeProfile'
 
 interface LayoutProps {
   children: ReactNode
@@ -33,6 +34,8 @@ export default function Layout({ children }: LayoutProps) {
 
   const handleLogout = async () => {
     await logout()
+    clearActiveProfile()
+    try { localStorage.removeItem('last_route') } catch {}
     navigate('/login')
   }
 

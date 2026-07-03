@@ -4,6 +4,7 @@ import { LogIn } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
 import { useSuperAdminStore } from '../store/superAdmin'
 import { setCurrentOrg, clearCurrentOrg } from '../lib/withOrg'
+import { setActiveProfile } from '../lib/activeProfile'
 import { supabase } from '../lib/supabase'
 
 export default function LoginPage() {
@@ -29,6 +30,7 @@ export default function LoginPage() {
       const ok = await useSuperAdminStore.getState().login(normalizedName, normalizedPassword)
       if (ok) {
         clearCurrentOrg()
+        setActiveProfile('superadmin')
         navigate('/superadmin')
         return
       }
@@ -83,6 +85,7 @@ export default function LoginPage() {
         localStorage.setItem('commercial_id', employeeId)
         localStorage.setItem('commercial_name', displayName)
         localStorage.setItem('commercial_role', 'commercial')
+        setActiveProfile('commercial')
         navigate('/commercial/dashboard')
         return
       }
@@ -123,10 +126,12 @@ export default function LoginPage() {
           localStorage.setItem('employee_role', 'employee')
           localStorage.setItem('employee_phone', displayName)
         }
+        setActiveProfile('employee')
         navigate('/employee/dashboard')
         return
       }
 
+      setActiveProfile('admin')
       navigate('/pos')
     } catch (err: any) {
       setError(err?.message || 'فشل تسجيل الدخول')

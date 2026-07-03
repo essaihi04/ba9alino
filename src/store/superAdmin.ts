@@ -53,6 +53,10 @@ export const useSuperAdminStore = create<SuperAdminState>((set) => ({
 
   logout: () => {
     try { sessionStorage.removeItem(SS_KEY) } catch {}
+    try {
+      localStorage.removeItem('active_profile')
+      localStorage.removeItem('last_route')
+    } catch {}
     set({ superAdminId: null, username: null, fullName: null, password: null, error: null })
   },
 

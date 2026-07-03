@@ -1,4 +1,5 @@
 import { useNavigate, useLocation } from 'react-router-dom'
+import { clearActiveProfile } from '../../lib/activeProfile'
 import { Home, ShoppingCart, Users, BarChart3, Plus, Gift, MapPin, DollarSign, LogOut, Camera, Package } from 'lucide-react'
 
 interface CommercialLayoutProps {
@@ -36,6 +37,8 @@ export default function CommercialLayout({
     localStorage.removeItem('commercial_name')
     localStorage.removeItem('commercial_role')
     localStorage.removeItem('commercial_allowed_price_tiers')
+    clearActiveProfile()
+    try { localStorage.removeItem('last_route') } catch {}
     navigate('/login')
   }
 
