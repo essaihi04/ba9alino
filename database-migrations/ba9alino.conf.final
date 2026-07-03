@@ -28,11 +28,23 @@ server {
     # Tout le reste (/login, /dashboard, /pos, /assets/...) va vers la SPA.
     location = / {
         root /var/www/ba9alino-landing;
+        add_header Cache-Control "no-cache";
         try_files /index.html =404;
     }
 
+    # Assets versionnes (hash dans le nom) : cache long sans revalidation.
+    location /assets/ {
+        root /var/www/ba9alino;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # index.html de la SPA : jamais en cache, sinon le WebView Android
+    # garde une ancienne version de l'app apres un deploiement.
     location / {
         root /var/www/ba9alino;
+        add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }
 
@@ -60,11 +72,23 @@ server {
     # Tout le reste (/login, /dashboard, /pos, /assets/...) va vers la SPA.
     location = / {
         root /var/www/ba9alino-landing;
+        add_header Cache-Control "no-cache";
         try_files /index.html =404;
     }
 
+    # Assets versionnes (hash dans le nom) : cache long sans revalidation.
+    location /assets/ {
+        root /var/www/ba9alino;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # index.html de la SPA : jamais en cache, sinon le WebView Android
+    # garde une ancienne version de l'app apres un deploiement.
     location / {
         root /var/www/ba9alino;
+        add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }
 
