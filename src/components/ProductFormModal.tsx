@@ -662,18 +662,25 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         image_url: formData.image_url || null,
       }
 
-      let { error } = await supabase.from('products').update(productData).eq('id', productId)
+      // .select('id') pour détecter un no-op silencieux : avec RLS, un UPDATE qui
+      // ne matche aucune ligne ne renvoie PAS d'erreur — on le transforme en erreur
+      // explicite au lieu d'afficher un faux succès.
+      let { data: updRows, error } = await supabase.from('products').update(productData).eq('id', productId).select('id')
       if (error) {
         const msg = String((error as any)?.message || '')
         const code = String((error as any)?.code || '')
         const missingBarcode = code === '42703' || msg.includes('barcode')
         if (missingBarcode) {
           delete productData.barcode
-          const retry = await supabase.from('products').update(productData).eq('id', productId)
+          const retry = await supabase.from('products').update(productData).eq('id', productId).select('id')
+          updRows = retry.data
           error = retry.error
         }
       }
       if (error) throw error
+      if (!updRows || updRows.length === 0) {
+        throw new Error('products: 0 ligne mise à jour (RLS/permissions) — le prix n\'a pas été enregistré')
+      }
 
       {
         const { data: existingPrimary } = await supabase.from('product_primary_variants').select('id').eq('product_id', productId)
@@ -688,7 +695,7 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
           // Écrire DIRECTEMENT dans product_variants (la vue product_primary_variants
           // pointe sur les mêmes lignes mais le rôle anon n'a que SELECT dessus :
           // un UPDATE via la vue échouait silencieusement et les prix ne changeaient pas).
-          const { error: pvErr } = await supabase.from('product_variants').update({
+          const { data: pvRows, error: pvErr } = await supabase.from('product_variants').update({
             variant_name: pv.variant_name,
             barcode: cleanBarcode(pv.barcode),
             price_a: pv.price_a,
@@ -698,8 +705,11 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
             price_e: pv.price_e,
             is_active: pv.is_active,
             is_default: pv.is_default,
-          }).eq('id', pv.id)
+          }).eq('id', pv.id).select('id')
           if (pvErr) throw pvErr
+          if (!pvRows || pvRows.length === 0) {
+            throw new Error(`variante ${pv.variant_name || pv.id}: 0 ligne mise à jour (RLS/permissions) — le prix n'a pas été enregistré`)
+          }
         }
         const newPrimary = normalizedPrimary.filter((v) => !v.id)
         if (newPrimary.length > 0) {
