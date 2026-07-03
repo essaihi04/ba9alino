@@ -1240,7 +1240,12 @@ export default function ProductsPage() {
         }
 
         // Update existing variants
-        for (const variant of variants.filter(v => v.id)) {
+        // IMPORTANT: product_primary_variants est une VUE (sans filtre) de
+        // product_variants — mêmes lignes physiques. La passe "variantes primaires"
+        // ci-dessus a déjà écrit les prix édités sur les lignes primaires. On ne met
+        // donc à jour ici QUE les unités d'emballage (primary_variant_id défini) pour
+        // ne pas réécraser les prix primaires avec l'état `variants` non modifié.
+        for (const variant of variants.filter(v => v.id && v.primary_variant_id)) {
           const payload: any = {
             // NOTE: le code-barres est géré uniquement par la passe "variantes
             // primaires". product_primary_variants étant une VUE de product_variants
