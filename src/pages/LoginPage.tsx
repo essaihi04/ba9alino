@@ -7,11 +7,91 @@ import { setCurrentOrg, clearCurrentOrg } from '../lib/withOrg'
 import { setActiveProfile } from '../lib/activeProfile'
 import { supabase } from '../lib/supabase'
 
+// Résultat normalisé d'un login, quel que soit le chemin (auth service ou RPC).
+interface LoginRow {
+  id: string
+  role: string
+  name: string
+  orgId?: string
+}
+
 export default function LoginPage() {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const navigate = useNavigate()
+
+  // Routage commun après authentification réussie (tous chemins confondus) :
+  // état auth + contexte organisation + profil actif + redirection par rôle.
+  const finalizeLogin = async (row: LoginRow, normalizedName: string) => {
+    const role = String(row.role || '').toLowerCase()
+    const displayName = String(row.name || normalizedName)
+    const id = String(row.id || '')
+
+    console.log('Login result:', { role, displayName, id, orgId: row.orgId })
+
+    useAuthStore.setState({
+      user: { id, email: `${displayName}@local`, user_metadata: { role, name: displayName } },
+      loading: false,
+    })
+
+    // Contexte organisation (multi-tenant) : JWT si dispo, sinon RPC de résolution.
+    try {
+      const { data: orgRow } = await supabase
+        .rpc('resolve_organization_for_user', { p_username: normalizedName })
+      const r0 = Array.isArray(orgRow) ? orgRow[0] : orgRow
+      if (r0?.organization_id) {
+        setCurrentOrg({
+          id: String(r0.organization_id),
+          name: String(r0.organization_name || ''),
+          role: String(r0.role || role),
+        })
+      } else if (row.orgId) {
+        setCurrentOrg({ id: row.orgId, name: '', role })
+      }
+    } catch (_) {
+      if (row.orgId) setCurrentOrg({ id: row.orgId, name: '', role })
+    }
+
+    if (role === 'commercial') {
+      localStorage.setItem('commercial_id', id)
+      localStorage.setItem('commercial_name', displayName)
+      localStorage.setItem('commercial_role', 'commercial')
+      setActiveProfile('commercial')
+      navigate('/commercial/dashboard')
+      return
+    }
+
+    if (role === 'employee') {
+      // Récupérer le vrai employee_id depuis la table employees (téléphone puis nom)
+      try {
+        let empData: any = null
+        if (displayName.match(/^\d+$/)) {
+          const r = await supabase.from('employees').select('id, name, phone').eq('phone', displayName).eq('status', 'active').maybeSingle()
+          empData = r.data
+        }
+        if (!empData) {
+          const r = await supabase.from('employees').select('id, name, phone').eq('name', displayName).eq('status', 'active').maybeSingle()
+          empData = r.data
+        }
+        localStorage.setItem('employee_id', empData?.id || id)
+        localStorage.setItem('employee_name', empData?.name || displayName)
+        localStorage.setItem('employee_role', 'employee')
+        localStorage.setItem('employee_phone', empData?.phone || displayName)
+      } catch (_) {
+        localStorage.setItem('employee_id', id)
+        localStorage.setItem('employee_name', displayName)
+        localStorage.setItem('employee_role', 'employee')
+        localStorage.setItem('employee_phone', displayName)
+      }
+      setActiveProfile('employee')
+      navigate('/employee/dashboard')
+      return
+    }
+
+    setActiveProfile('admin')
+    navigate('/pos')
+  }
 
   const handleVirtualLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -25,7 +105,7 @@ export default function LoginPage() {
       return
     }
 
-    // 0) SuperAdmin: try via superadmin_login RPC first
+    // 0) SuperAdmin via RPC superadmin_login
     try {
       const ok = await useSuperAdminStore.getState().login(normalizedName, normalizedPassword)
       if (ok) {
@@ -37,102 +117,102 @@ export default function LoginPage() {
     } catch (_) {}
 
     try {
-      // 1) Authenticate via auth service — single signInWithPassword call.
-      //    The auth service internally tries virtual_login, then user_accounts.
-      //    It returns a JWT with organization_id embedded so PostgREST RLS works.
-      const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
-        email: `${normalizedName}@local`,
-        password: normalizedPassword,
-      })
+      // 1) Service d'auth (JWT avec organization_id → RLS). Ne couvre que les
+      //    comptes migrés côté auth ; les comptes créés dans la page des comptes
+      //    (user_accounts) passent par les fallbacks RPC ci-dessous.
+      try {
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+          email: `${normalizedName}@local`,
+          password: normalizedPassword,
+        })
+        if (!signInErr && signInData?.user) {
+          const user = signInData.user
+          const meta = user.user_metadata || {}
+          const role = String(meta.role || '').toLowerCase()
+          const employeeId = String(meta.employee_id || user.id || '')
+          await finalizeLogin(
+            {
+              id: role === 'commercial' || role === 'employee' ? employeeId : String(user.id || ''),
+              role,
+              name: String(meta.name || normalizedName),
+              orgId: String(meta.organization_id || '') || undefined,
+            },
+            normalizedName
+          )
+          return
+        }
+        if (signInErr) console.warn('auth service signIn failed, trying RPC fallbacks:', signInErr.message)
+      } catch (authErr) {
+        console.warn('auth service unavailable, trying RPC fallbacks:', authErr)
+      }
 
-      if (signInErr || !signInData?.user) {
+      let row: LoginRow | null = null
+
+      // 2) Compte virtuel (virtual_accounts) via RPC virtual_login
+      try {
+        const { data, error: rpcError } = await supabase.rpc('virtual_login', {
+          p_name: normalizedName,
+          p_password: normalizedPassword,
+        })
+        if (!rpcError) {
+          const r = Array.isArray(data) ? data[0] : null
+          if (r) row = { id: String(r.id || ''), role: String(r.role || ''), name: String(r.name || normalizedName) }
+        }
+      } catch (_) {
+        // virtual_login indisponible : passer au fallback suivant
+      }
+
+      // 3) Comptes créés dans la page des comptes : user_accounts (username → email réel)
+      if (!row) {
+        const { data: ua } = await supabase
+          .from('user_accounts')
+          .select('id, email, role, employee_id, full_name, username, is_active')
+          .ilike('username', normalizedName)
+          .limit(1)
+          .maybeSingle()
+
+        if (ua && ua.email && ua.is_active !== false) {
+          const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+            email: ua.email,
+            password: normalizedPassword,
+          })
+          if (!signInErr && signInData?.user) {
+            const linkedId = ua.role === 'commercial' && ua.employee_id ? String(ua.employee_id) : String(ua.id || signInData.user.id)
+            row = { id: linkedId, role: String(ua.role || ''), name: String(ua.full_name || ua.username || normalizedName) }
+          } else if (signInErr) {
+            console.warn('signInWithPassword(email) failed, trying user_accounts_login RPC:', signInErr.message)
+          }
+        }
+      }
+
+      // 4) Fallback ultime : RPC user_accounts_login (vérifie le hash bcrypt
+      //    directement, contourne GoTrue qui refuse parfois les comptes SQL).
+      if (!row) {
+        try {
+          const { data: rpcRows, error: rpcErr } = await supabase.rpc('user_accounts_login', {
+            p_name: normalizedName,
+            p_password: normalizedPassword,
+          })
+          if (!rpcErr) {
+            const ua = Array.isArray(rpcRows) ? rpcRows[0] : null
+            if (ua) {
+              const linkedId = ua.role === 'commercial' && ua.employee_id ? String(ua.employee_id) : String(ua.id)
+              row = { id: linkedId, role: String(ua.role || ''), name: String(ua.name || normalizedName) }
+            }
+          } else {
+            console.warn('user_accounts_login RPC error:', rpcErr.message)
+          }
+        } catch (e) {
+          console.warn('user_accounts_login RPC unavailable:', e)
+        }
+      }
+
+      if (!row) {
         setError('الاسم أو كلمة المرور غير صحيحة')
         return
       }
 
-      const user = signInData.user
-      const meta = user.user_metadata || {}
-      const role = String(meta.role || '').toLowerCase()
-      const displayName = String(meta.name || normalizedName)
-      const id = String(user.id || '')
-      const employeeId = String(meta.employee_id || id)
-      const orgId = String(meta.organization_id || '')
-
-      console.log('Login result:', { role, displayName, id, employeeId, orgId })
-
-      useAuthStore.setState({
-        user: { id, email: user.email || `${displayName}@local`, user_metadata: meta },
-        loading: false,
-      })
-
-      // Store org context in localStorage (used by inserts to inject organization_id)
-      if (orgId) {
-        try {
-          const { data: orgRow } = await supabase
-            .rpc('resolve_organization_for_user', { p_username: normalizedName })
-          const r0 = Array.isArray(orgRow) ? orgRow[0] : orgRow
-          setCurrentOrg({
-            id: orgId,
-            name: String(r0?.organization_name || ''),
-            role,
-          })
-        } catch (_) {
-          setCurrentOrg({ id: orgId, name: '', role })
-        }
-      }
-
-      if (role === 'commercial') {
-        localStorage.setItem('commercial_id', employeeId)
-        localStorage.setItem('commercial_name', displayName)
-        localStorage.setItem('commercial_role', 'commercial')
-        setActiveProfile('commercial')
-        navigate('/commercial/dashboard')
-        return
-      }
-
-      if (role === 'employee') {
-        // Prefer employee_id from JWT metadata; fallback to name/phone lookup
-        try {
-          let empData: any = null
-
-          if (meta.employee_id) {
-            const r = await supabase
-              .from('employees')
-              .select('id, name, phone')
-              .eq('id', meta.employee_id)
-              .maybeSingle()
-            empData = r.data
-          }
-
-          if (!empData) {
-            if (displayName.match(/^\d+$/)) {
-              const r = await supabase.from('employees').select('id, name, phone').eq('phone', displayName).eq('status', 'active').single()
-              empData = r.data
-            }
-            if (!empData) {
-              const r = await supabase.from('employees').select('id, name, phone').eq('name', displayName).eq('status', 'active').single()
-              empData = r.data
-            }
-          }
-
-          const finalId = empData?.id || employeeId
-          localStorage.setItem('employee_id', finalId)
-          localStorage.setItem('employee_name', empData?.name || displayName)
-          localStorage.setItem('employee_role', 'employee')
-          localStorage.setItem('employee_phone', empData?.phone || displayName)
-        } catch (_) {
-          localStorage.setItem('employee_id', employeeId)
-          localStorage.setItem('employee_name', displayName)
-          localStorage.setItem('employee_role', 'employee')
-          localStorage.setItem('employee_phone', displayName)
-        }
-        setActiveProfile('employee')
-        navigate('/employee/dashboard')
-        return
-      }
-
-      setActiveProfile('admin')
-      navigate('/pos')
+      await finalizeLogin(row, normalizedName)
     } catch (err: any) {
       setError(err?.message || 'فشل تسجيل الدخول')
     }
