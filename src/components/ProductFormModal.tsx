@@ -742,31 +742,19 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
           await supabase.from('product_variants').delete().in('id', toDelete)
         }
         // IMPORTANT: product_primary_variants est une VUE (sans filtre) de
-        // product_variants : les lignes primaires et d'emballage sont physiquement
-        // les mêmes que celles de product_variants. La passe "variantes primaires"
-        // ci-dessus a déjà écrit les prix édités sur les lignes primaires. Ici on ne
-        // met à jour QUE les unités d'emballage (celles liées à une primaire via
-        // primary_variant_id) pour NE PAS réécraser les prix primaires avec l'état
-        // `variants` (non modifié par l'édition des prix). Sans ce filtre, la modif
-        // du prix grossiste/semi depuis la caisse était annulée.
-        for (const variant of variants.filter((v) => v.id && v.primary_variant_id)) {
+        // product_variants → les lignes chargées dans `primaryVariants` ET dans
+        // `variants` sont PHYSIQUEMENT LES MÊMES. La passe "variantes primaires"
+        // ci-dessus a déjà écrit les prix / nom / barcode / actif / défaut édités.
+        // Cette passe-ci (section "unités de vente") ne doit donc écrire QUE les
+        // champs de structure d'emballage (unité / contenu / lien / seuil) — jamais
+        // les prix, le nom ni is_default, sinon elle réécraserait la passe primaire
+        // avec l'état `variants` NON modifié par l'édition des prix (le bug persistant).
+        for (const variant of variants.filter((v) => v.id)) {
           await supabase.from('product_variants').update({
-            // NOTE: le code-barres est géré uniquement par la passe "variantes
-            // primaires". product_primary_variants étant une VUE de product_variants
-            // (mêmes lignes), réécrire barcode ici écraserait la valeur déjà posée
-            // et ferait "réapparaître" l'ancien code-barres.
-            variant_name: variant.variant_name,
             unit_type: variant.unit_type,
             quantity_contained: variant.quantity_contained,
             primary_variant_id: variant.primary_variant_id || null,
-            price_a: variant.price_a,
-            price_b: variant.price_b,
-            price_c: variant.price_c,
-            price_d: variant.price_d,
-            price_e: variant.price_e,
             alert_threshold: variant.alert_threshold,
-            is_active: variant.is_active,
-            is_default: variant.is_default,
           }).eq('id', variant.id)
         }
       }

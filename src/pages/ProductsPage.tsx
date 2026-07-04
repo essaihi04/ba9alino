@@ -1250,28 +1250,17 @@ export default function ProductsPage() {
 
         // Update existing variants
         // IMPORTANT: product_primary_variants est une VUE (sans filtre) de
-        // product_variants — mêmes lignes physiques. La passe "variantes primaires"
-        // ci-dessus a déjà écrit les prix édités sur les lignes primaires. On ne met
-        // donc à jour ici QUE les unités d'emballage (primary_variant_id défini) pour
-        // ne pas réécraser les prix primaires avec l'état `variants` non modifié.
-        for (const variant of variants.filter(v => v.id && v.primary_variant_id)) {
+        // product_variants → les lignes de `primaryVariants` ET `variants` sont
+        // PHYSIQUEMENT LES MÊMES. La passe "variantes primaires" a déjà écrit prix /
+        // nom / barcode / actif / défaut. Cette passe-ci ne doit écrire QUE les
+        // champs de structure d'emballage (unité / contenu / lien / seuil), sinon
+        // elle réécraserait les prix primaires avec l'état `variants` non modifié.
+        for (const variant of variants.filter(v => v.id)) {
           const payload: any = {
-            // NOTE: le code-barres est géré uniquement par la passe "variantes
-            // primaires". product_primary_variants étant une VUE de product_variants
-            // (mêmes lignes), réécrire barcode ici écraserait la valeur déjà posée
-            // et ferait "réapparaître" l'ancien code-barres.
-            variant_name: variant.variant_name,
             unit_type: variant.unit_type,
             quantity_contained: variant.quantity_contained,
             primary_variant_id: variant.primary_variant_id || null,
-            price_a: variant.price_a,
-            price_b: variant.price_b,
-            price_c: variant.price_c,
-            price_d: variant.price_d,
-            price_e: variant.price_e,
             alert_threshold: variant.alert_threshold,
-            is_active: variant.is_active,
-            is_default: variant.is_default,
           }
 
           if (!packagingManagedByPurchases) {
