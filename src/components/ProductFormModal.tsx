@@ -688,14 +688,14 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         const currentIds = normalizedPrimary.filter((v) => v.id).map((v) => v.id)
         const toDelete = existingIds.filter((id: string) => !currentIds.includes(id))
         if (toDelete.length > 0) {
-          const { error: deactErr } = await supabase.from('product_variants').update({ is_active: false, is_default: false }).in('id', toDelete)
+          const { error: deactErr } = await supabase.from('product_primary_variants').update({ is_active: false, is_default: false }).in('id', toDelete)
           if (deactErr) throw deactErr
         }
+        // Les variantes primaires vivent dans la TABLE product_primary_variants
+        // (table à part entière en prod, PAS une vue de product_variants). C'est
+        // cette ligne que la caisse lit pour le prix affiché — on écrit donc ici.
         for (const pv of normalizedPrimary.filter((v) => v.id)) {
-          // Écrire DIRECTEMENT dans product_variants (la vue product_primary_variants
-          // pointe sur les mêmes lignes mais le rôle anon n'a que SELECT dessus :
-          // un UPDATE via la vue échouait silencieusement et les prix ne changeaient pas).
-          const { data: pvRows, error: pvErr } = await supabase.from('product_variants').update({
+          const { data: pvRows, error: pvErr } = await supabase.from('product_primary_variants').update({
             variant_name: pv.variant_name,
             barcode: cleanBarcode(pv.barcode),
             price_a: pv.price_a,

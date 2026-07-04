@@ -1176,18 +1176,18 @@ export default function ProductsPage() {
         const toDelete = existingIds.filter((id: string) => !currentIds.includes(id))
         if (toDelete.length > 0) {
           const { error: deactErr } = await supabase
-            .from('product_variants')
+            .from('product_primary_variants')
             .update({ is_active: false, is_default: false })
             .in('id', toDelete)
           if (deactErr) throw deactErr
         }
 
-        // Écrire DIRECTEMENT dans product_variants (la vue product_primary_variants
-        // pointe sur les mêmes lignes mais le rôle anon n'a que SELECT dessus :
-        // un UPDATE via la vue échouait silencieusement et les prix ne changeaient pas).
+        // Les variantes primaires vivent dans la TABLE product_primary_variants
+        // (table à part en prod, PAS une vue de product_variants) : c'est cette
+        // ligne que la caisse lit pour le prix affiché.
         for (const pv of normalizedPrimary.filter(v => v.id)) {
-          const { error: pvErr } = await supabase
-            .from('product_variants')
+          const { data: pvRows, error: pvErr } = await supabase
+            .from('product_primary_variants')
             .update({
               variant_name: pv.variant_name,
               barcode: cleanBarcode(pv.barcode),
@@ -1200,7 +1200,11 @@ export default function ProductsPage() {
               is_default: pv.is_default,
             })
             .eq('id', pv.id)
+            .select('id')
           if (pvErr) throw pvErr
+          if (!pvRows || pvRows.length === 0) {
+            throw new Error(`variante ${pv.variant_name || pv.id}: 0 ligne mise à jour (RLS/permissions) — le prix n'a pas été enregistré`)
+          }
         }
 
         const newPrimary = normalizedPrimary.filter(v => !v.id)
