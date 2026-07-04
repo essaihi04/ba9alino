@@ -43,7 +43,7 @@ export default function EmployeeOrdersPage() {
   useEffect(() => {
     const employeeId = localStorage.getItem('employee_id')
     if (!employeeId) {
-      navigate('/employee/login')
+      navigate('/login')
       return
     }
     loadOrders()
@@ -54,7 +54,7 @@ export default function EmployeeOrdersPage() {
     try {
       const employeeId = localStorage.getItem('employee_id')
       if (!employeeId) {
-        navigate('/employee/login')
+        navigate('/login')
         return
       }
 

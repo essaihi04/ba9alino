@@ -37,7 +37,7 @@ export default function EmployeePOSPage() {
   useEffect(() => {
     const employeeId = localStorage.getItem('employee_id')
     if (!employeeId) {
-      navigate('/employee/login')
+      navigate('/login')
       return
     }
     loadData()

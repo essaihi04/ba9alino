@@ -11,7 +11,7 @@ export default function EmployeeProtectedRoute({ children }: EmployeeProtectedRo
   const allowedRoles = new Set(['employee', 'stock', 'admin'])
 
   if (!employeeId || !employeeRole || !allowedRoles.has(employeeRole)) {
-    return <Navigate to="/employee/login" replace />
+    return <Navigate to="/login" replace />
   }
 
   return <>{children}</>

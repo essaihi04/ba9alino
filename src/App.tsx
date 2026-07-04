@@ -43,7 +43,6 @@ import CommercialPaymentsPage from './pages/commercial/CommercialPaymentsPage'
 import CommercialPerformancePage from './pages/commercial/CommercialPerformancePage'
 import CommercialPromotionsPage from './pages/commercial/CommercialPromotionsPage'
 import CommercialOrdersManagementPage from './pages/CommercialOrdersManagementPage'
-import EmployeeLoginPage from './pages/employee/EmployeeLoginPage'
 import EmployeeDashboardPage from './pages/employee/EmployeeDashboardPage'
 import EmployeeOrdersPage from './pages/employee/EmployeeOrdersPage'
 import EmployeeInvoicesPage from './pages/employee/EmployeeInvoicesPage'
@@ -152,7 +151,8 @@ function App() {
         <Route path="/commercial/promotions" element={<CommercialPromotionsPage />} />
 
         {/* Employee Routes - No Layout */}
-        <Route path="/employee/login" element={<EmployeeLoginPage />} />
+        {/* Connexion unifiée : /login (RPC). Ancienne page employé non routée. */}
+        <Route path="/employee/login" element={<Navigate to="/login" replace />} />
         <Route path="/employee/dashboard" element={
           <EmployeeProtectedRoute>
             <EmployeeDashboardPage />
