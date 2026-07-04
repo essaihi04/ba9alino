@@ -42,7 +42,7 @@ export default function CommercialPerformancePage() {
     const name = localStorage.getItem('commercial_name')
     
     if (!commercialId) {
-      navigate('/commercial/login')
+      navigate('/login')
       return
     }
 

@@ -47,7 +47,7 @@ export default function CommercialClientEditPage() {
   useEffect(() => {
     const commercialId = localStorage.getItem('commercial_id')
     if (!commercialId) {
-      navigate('/commercial/login')
+      navigate('/login')
       return
     }
     if (!id) {

@@ -31,7 +31,6 @@ import WarehousesPage from './pages/WarehousesPage'
 import StockTransfersPage from './pages/StockTransfersPage'
 import UserAccountsPage from './pages/UserAccountsPage'
 import ClientTrackingPage from './pages/ClientTrackingPage'
-import CommercialLoginPage from './pages/commercial/CommercialLoginPage'
 import CommercialDashboardPage from './pages/commercial/CommercialDashboardPage'
 import CommercialProductsPage from './pages/commercial/CommercialProductsPage'
 import CommercialClientsPage from './pages/commercial/CommercialClientsPage'
@@ -137,7 +136,9 @@ function App() {
         } />
 
         {/* Commercial Routes - No Layout */}
-        <Route path="/commercial/login" element={<CommercialLoginPage />} />
+        {/* La connexion est unifiée : tous les profils passent par /login (RPC).
+            L'ancienne page téléphone est conservée dans le code mais plus routée. */}
+        <Route path="/commercial/login" element={<Navigate to="/login" replace />} />
         <Route path="/commercial/dashboard" element={<CommercialDashboardPage />} />
         <Route path="/commercial/products" element={<CommercialProductsPage />} />
         <Route path="/commercial/clients" element={<CommercialClientsPage />} />

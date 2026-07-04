@@ -50,7 +50,7 @@ export default function CommercialOrdersPage() {
   useEffect(() => {
     const commercialId = localStorage.getItem('commercial_id')
     if (!commercialId) {
-      navigate('/commercial/login')
+      navigate('/login')
       return
     }
 
