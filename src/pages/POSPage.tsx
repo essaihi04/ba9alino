@@ -102,6 +102,9 @@ interface InvoiceLine {
   is_gift?: boolean
   discount_percent?: number
   original_unit_price?: number
+  // Prix saisi à la main par le caissier : ne plus le recalculer
+  // automatiquement (changement de client / niveau tarifaire).
+  price_locked?: boolean
 }
 
 interface PackagingVariant {
@@ -204,6 +207,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [selectedClient, setSelectedClient] = useState<any>(null)
+  // Dernier prix pratiqué pour le client sélectionné, par produit/variante/unité,
+  // déduit de l'historique de ses ventes (invoices.items). Un ref pour être lu
+  // sans closure périmée dans addToInvoice. Clé : clientPriceKey().
+  const clientLastPricesRef = useRef<{ clientId: string | null; prices: Record<string, number> }>({ clientId: null, prices: {} })
   const [clients, setClients] = useState<any[]>([])
   const [showClientModal, setShowClientModal] = useState(false)
   const [showAddClientModal, setShowAddClientModal] = useState(false)
@@ -1229,10 +1236,64 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     )
   }, [clients, clientSearchQuery])
 
-  const handleSelectClient = (client: any) => {
+  // ---- Mémoire des prix par client (point 12 de la checklist) -------------
+  const clientPriceKey = (productId: string, primaryVariantId?: string | null, unitType?: string | null) =>
+    `${productId}|${primaryVariantId || ''}|${unitType || 'unit'}`
+
+  // Charge le dernier prix unitaire payé par ce client pour chaque produit /
+  // variante / unité, à partir de ses ventes les plus récentes. Les cadeaux et
+  // les prix nuls sont ignorés. Renvoie la table (aussi mise dans le ref).
+  const loadClientLastPrices = async (clientId: string | null | undefined): Promise<Record<string, number>> => {
+    if (!clientId) {
+      clientLastPricesRef.current = { clientId: null, prices: {} }
+      return {}
+    }
+    if (clientLastPricesRef.current.clientId === clientId) return clientLastPricesRef.current.prices
+    const prices: Record<string, number> = {}
+    try {
+      const { data, error } = await supabase
+        .from('invoices')
+        .select('items, created_at')
+        .eq('client_id', clientId)
+        .order('created_at', { ascending: false })
+        .limit(150)
+      if (error) throw error
+      for (const inv of data || []) {
+        for (const it of ((inv as any).items || []) as any[]) {
+          if (!it?.product_id || it.is_gift) continue
+          const price = Number(it.unit_price || 0)
+          if (!(price > 0)) continue
+          const key = clientPriceKey(it.product_id, it.primary_variant_id, it.unit_type)
+          // Factures triées de la plus récente à la plus ancienne : la première
+          // occurrence rencontrée est le dernier prix pratiqué.
+          if (prices[key] === undefined) prices[key] = price
+        }
+      }
+    } catch (e) {
+      console.warn('Chargement des derniers prix du client impossible:', e)
+    }
+    clientLastPricesRef.current = { clientId, prices }
+    return prices
+  }
+
+  const getRememberedClientPrice = (productId: string, primaryVariantId?: string | null, unitType?: string | null) => {
+    const mem = clientLastPricesRef.current
+    if (!selectedClient?.id || mem.clientId !== selectedClient.id) return undefined
+    return mem.prices[clientPriceKey(productId, primaryVariantId, unitType)]
+  }
+
+  // Quel que soit le chemin de sélection du client (liste, brouillon, facture
+  // reprise...), précharger ses derniers prix pour les prochains ajouts.
+  useEffect(() => {
+    loadClientLastPrices(selectedClient?.id || null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClient?.id])
+
+  const handleSelectClient = async (client: any) => {
     setSelectedClient(client)
 
     if (currentInvoice) {
+      const remembered = await loadClientLastPrices(client?.id)
       const newTier = (client.subscription_tier || '').trim().toUpperCase()
       const getFirstNz = (arr: number[]) => arr.find(p => Number(p) > 0) || 0
       const tierPrice = (prod: any, tier: string): number => {
@@ -1250,7 +1311,18 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       currentInvoice.lines.forEach(line => {
         if (line.deleted || line.is_gift) return
+        // Prix saisi à la main ou niveau forcé : on le conserve (point 13).
+        if (line.price_locked) return
         if (line.pricing_tier && line.pricing_tier !== 'auto') return
+
+        // Dernier prix pratiqué pour ce client en priorité (point 12).
+        const rememberedPrice = remembered[clientPriceKey(line.product_id, line.primary_variant_id, line.unit_type)]
+        if (rememberedPrice && rememberedPrice > 0) {
+          line.unit_price = rememberedPrice
+          line.original_unit_price = rememberedPrice
+          line.total = calculateLineTotal(line)
+          return
+        }
 
         const prod = (line.primary_variant_id
           ? products.find(p => p.primary_variant_id === line.primary_variant_id)
@@ -1690,10 +1762,15 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
     const chosenUnitType = opts?.unitType || 'unit'
     const pricing = getPricingForPrimaryAndUnitType(product.primary_variant_id, chosenUnitType)
-    const unitPrice = getProductPrice({
-      ...product,
-      ...pricing,
-    } as any)
+    // Point 12 : si ce client a déjà acheté ce produit (même variante / unité),
+    // reprendre le dernier prix qu'on lui a pratiqué plutôt que le tarif standard.
+    const rememberedPrice = getRememberedClientPrice(product.id, product.primary_variant_id, chosenUnitType)
+    const unitPrice = rememberedPrice && rememberedPrice > 0
+      ? rememberedPrice
+      : getProductPrice({
+          ...product,
+          ...pricing,
+        } as any)
 
     const existingLine = invoice.lines.find(line =>
       line.product_id === product.id &&
@@ -2142,6 +2219,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       line.quantity = newQty
       if (!line.is_gift) {
+        // Point 13 : un prix modifié à la main est conservé tel quel (il ne
+        // sera plus recalculé au changement de client / niveau tarifaire).
+        if (Math.abs(Number(newPrice) - Number(line.unit_price || 0)) > 0.0001) {
+          line.price_locked = true
+        }
         line.unit_price = newPrice
         line.original_unit_price = newPrice
       } else {
