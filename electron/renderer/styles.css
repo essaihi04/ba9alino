@@ -21,6 +21,8 @@ html, body {
   display: flex;
   align-items: baseline;
   gap: 12px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .brand {
@@ -61,21 +63,17 @@ html, body {
   border-color: #2563eb;
 }
 
-.content {
-  padding: 10px 12px;
-  box-sizing: border-box;
-}
-
 .status {
-  font-size: 13px;
-  opacity: 0.95;
+  font-size: 12px;
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .progress {
-  margin-top: 8px;
   width: 100%;
-  height: 8px;
-  border-radius: 999px;
+  height: 4px;
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }

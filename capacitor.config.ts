@@ -6,7 +6,9 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   bundledWebRuntime: false,
   server: {
-    url: 'https://ba9alino.ma',
+    // La racine du domaine sert la page vitrine (landing), pas l'application.
+    // On entre directement sur la route de l'app.
+    url: 'https://ba9alino.ma/login',
     cleartext: false,
   },
 }

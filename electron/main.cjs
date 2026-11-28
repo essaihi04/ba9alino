@@ -6,8 +6,13 @@ const { createClient } = require('@supabase/supabase-js')
 
 const isDev = !app.isPackaged
 
-const APP_URL = process.env.BA9ALINO_APP_URL || 'https://ba9alino.ma/'
-const DEV_URL = process.env.ELECTRON_RENDERER_URL || 'http://localhost:5173'
+// La racine du domaine sert la page vitrine (landing), pas l'application.
+// On entre directement sur la route de l'app.
+const APP_URL = process.env.BA9ALINO_APP_URL || 'https://ba9alino.ma/login'
+const DEV_URL = process.env.ELECTRON_RENDERER_URL || 'http://localhost:3002'
+
+// Hauteur de la barre d'outils du renderer (toolbar 56px + barre de progression 4px)
+const TOOLBAR_HEIGHT = 60
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
@@ -89,7 +94,12 @@ function createMainWindow() {
 
   const resize = () => {
     const bounds = mainWindow.getContentBounds()
-    view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
+    view.setBounds({
+      x: 0,
+      y: TOOLBAR_HEIGHT,
+      width: bounds.width,
+      height: Math.max(0, bounds.height - TOOLBAR_HEIGHT)
+    })
     view.setAutoResize({ width: true, height: true })
   }
 
