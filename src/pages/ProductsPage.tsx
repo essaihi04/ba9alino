@@ -1141,7 +1141,8 @@ export default function ProductsPage() {
         price_c: defaultPrimaryVariant?.price_c ?? parsePrice(formData.price_c),
         price_d: defaultPrimaryVariant?.price_d ?? parsePrice(formData.price_d),
         price_e: defaultPrimaryVariant?.price_e ?? parsePrice(formData.price_e),
-        stock: parseQuantity(formData.quantity_in_stock),
+        // PAS de `stock` : champ en lecture seule, valeur pré-remplie depuis une
+        // autre source (stock calculé des variantes) → l'écrire faussait products.stock.
         image_url: formData.image_url || null,
       }
 

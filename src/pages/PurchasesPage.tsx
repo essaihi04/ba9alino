@@ -1062,11 +1062,14 @@ export default function PurchasesPage() {
     try {
       const syncMarker = `[warehouse-sync:${targetWarehouse.id}]`
 
-      // Charger les achats reçus non encore synchronisés
+      // Charger les achats reçus SANS dépôt et non encore synchronisés.
+      // Les achats déjà enregistrés sur un dépôt ont crédité warehouse_stock à
+      // leur création : les reprendre ici doublait leur stock.
       const { data: oldPurchases, error: fetchErr } = await supabase
         .from('purchases')
-        .select('id, items, status, notes')
+        .select('id, items, status, notes, warehouse_id')
         .eq('status', 'received')
+        .is('warehouse_id', null)
 
       if (fetchErr) throw fetchErr
 
@@ -1120,9 +1123,11 @@ export default function PurchasesPage() {
         // Marquer l'achat comme synchronisé pour ne pas le retraiter
         const existingNotes = String(p.notes || '').trim()
         const nextNotes = existingNotes ? `${existingNotes}\n${syncMarker}` : syncMarker
+        // Rattacher l'achat au dépôt (il n'est plus « sans dépôt » : une
+        // suppression ultérieure retirera le stock de CE dépôt uniquement).
         await supabase
           .from('purchases')
-          .update({ notes: nextNotes })
+          .update({ notes: nextNotes, warehouse_id: targetWarehouse.id })
           .eq('id', p.id)
 
         migratedCount += 1
@@ -1353,7 +1358,7 @@ export default function PurchasesPage() {
             const oldCost = Number(product.cost_price) || 0
             const newStock = oldStock + baseQuantity
             const newCost = newStock > 0
-              ? ((oldStock * oldCost) + (baseQuantity * unitPrice)) / newStock
+              ? ((oldStock * oldCost) + ((Number(item.quantity) || 0) * unitPrice)) / newStock
               : oldCost
 
             await supabase
@@ -1904,14 +1909,17 @@ export default function PurchasesPage() {
       console.warn('reverse stock.quantity_in_stock skipped:', e)
     }
 
-    // 3) warehouse_stock (par dépôt, lue par StockPage)
-    try {
-      let wq = supabase
+    // 3) warehouse_stock (par dépôt, lue par StockPage) — uniquement le dépôt de
+    // l'achat. Sans dépôt, l'achat n'a jamais crédité warehouse_stock : avant,
+    // on retirait la quantité de CHAQUE dépôt possédant le produit.
+    if (!warehouseId) {
+      console.warn('reverse warehouse_stock ignoré : achat sans dépôt', productId)
+    } else try {
+      const { data: wsRows } = await supabase
         .from('warehouse_stock')
         .select('id, quantity')
         .eq('product_id', productId)
-      if (warehouseId) wq = wq.eq('warehouse_id', warehouseId)
-      const { data: wsRows } = await wq
+        .eq('warehouse_id', warehouseId)
       for (const ws of (wsRows || [])) {
         await supabase
           .from('warehouse_stock')
@@ -2111,7 +2119,7 @@ export default function PurchasesPage() {
           const stockWithoutOld = Math.max(0, currentStock - oldBaseQty)
           const newStock = Math.max(0, stockWithoutOld + newBaseQty)
           const newCost = newStock > 0
-            ? ((stockWithoutOld * currentCost) + (newBaseQty * unitPrice)) / newStock
+            ? ((stockWithoutOld * currentCost) + ((Number(newItem.quantity) || 0) * unitPrice)) / newStock
             : currentCost
 
           await supabase

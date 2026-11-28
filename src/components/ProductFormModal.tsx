@@ -658,7 +658,9 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         price_c: defaultPrimaryVariant?.price_c ?? parsePrice(formData.price_c),
         price_d: defaultPrimaryVariant?.price_d ?? parsePrice(formData.price_d),
         price_e: defaultPrimaryVariant?.price_e ?? parsePrice(formData.price_e),
-        stock: parseQuantity(formData.quantity_in_stock),
+        // PAS de `stock` ici : le champ est en lecture seule et sa valeur peut être
+        // périmée (vente faite pendant l'édition) → l'écrire écrasait products.stock.
+        // Le stock ne change que par ventes / achats / ajustements de la page Stock.
         image_url: formData.image_url || null,
       }
 

@@ -287,7 +287,14 @@ export default function CreditsPage() {
       payment_date: dateIso,
       status: 'completed',
     }
+    // Espèces encaissées au comptoir : rattacher le paiement à la session de
+    // caisse ouverte sur cet appareil (sinon il manquait à la clôture de caisse).
+    let openCashSessionId: string | null = null
+    try { openCashSessionId = localStorage.getItem('pos_cash_session_id') || null } catch { openCashSessionId = null }
     const attempts: any[] = [
+      ...(openCashSessionId
+        ? [{ ...base, cash_session_id: openCashSessionId, payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`, notes: 'دفعة من متابعة الديون' }]
+        : []),
       { ...base, payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`, notes: 'دفعة من متابعة الديون' },
       base,
       { invoice_id: invoiceId, client_id: clientId, amount, payment_method: 'cash', payment_date: dateIso },
@@ -355,6 +362,17 @@ export default function CreditsPage() {
 
         if (applied <= 0.009) continue
 
+        // 1) Enregistrer D'ABORD le paiement. S'il échoue, on ne touche pas à la
+        // facture : avant, la dette diminuait sans aucune trace dans `payments`.
+        const payErr = await insertPayment(inv.id, clientId, applied, todayIso)
+        if (payErr) {
+          paymentRecordFailures += 1
+          if (!firstPaymentError) firstPaymentError = payErr
+          stillUnpaidCount += newRemaining > 0.009 ? 0 : 1 // la facture reste impayée
+          continue
+        }
+
+        // 2) Puis mettre à jour la facture.
         // Mise à jour progressive : certaines installations n'ont pas toutes
         // les colonnes (payment_status / remaining_amount). On tente du payload
         // le plus complet au plus minimal.
@@ -374,11 +392,6 @@ export default function CreditsPage() {
         }
         if (updErr) throw updErr
 
-        const payErr = await insertPayment(inv.id, clientId, applied, todayIso)
-        if (payErr) {
-          paymentRecordFailures += 1
-          if (!firstPaymentError) firstPaymentError = payErr
-        }
         leftover -= applied
       }
 
@@ -407,7 +420,7 @@ export default function CreditsPage() {
       setPaymentClient(null)
 
       if (paymentRecordFailures > 0) {
-        alert(`⚠️ تم خصم ${appliedTotal.toFixed(2)} MAD من الدين، لكن تعذّر حفظ ${paymentRecordFailures} سجل دفع.\nالسبب: ${firstPaymentError}`)
+        alert(`⚠️ تم تسجيل ${appliedTotal.toFixed(2)} MAD فقط. تعذّر حفظ ${paymentRecordFailures} دفعة، ولم تُخصم من الدين.\nالسبب: ${firstPaymentError}`)
       } else {
         alert(`✅ تم تسجيل دفعة ${appliedTotal.toFixed(2)} MAD وتوزيعها على الفواتير بنجاح`)
       }
