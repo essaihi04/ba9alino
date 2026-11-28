@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Search, Package, Plus } from 'lucide-react'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { matchesSearch as textMatch } from '../../utils/searchNormalize'
+import { goBack } from '../../lib/navigation'
 
 interface ProductVariant {
   id: string
@@ -200,7 +201,7 @@ export default function EmployeeProductsPage() {
       <div className="bg-gradient-to-r from-orange-600 to-orange-800 text-white p-6 shadow-lg">
         <div className="max-w-7xl mx-auto flex items-center gap-4">
           <button
-            onClick={() => navigate('/employee/dashboard')}
+            onClick={() => goBack(navigate, '/employee/dashboard')}
             className="p-2 hover:bg-white/20 rounded-lg transition-colors"
           >
             <ArrowLeft size={24} />

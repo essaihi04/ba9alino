@@ -26,6 +26,7 @@ import {
   Play,
   Trash
 } from 'lucide-react'
+import { goBack } from '../lib/navigation'
 
 const OLD_SUPABASE_HOST = 'pvztozmqrbjxsyqwxmex.supabase.co'
 const NEW_HOST = 'ba9alino.ma'
@@ -3375,7 +3376,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       <div className="flex-1 bg-white rounded-xl shadow-lg p-4 flex flex-col overflow-hidden">
         <div className="flex items-center justify-between mb-3">
           <button
-            onClick={() => navigate(returnToPath || (isEmployeeMode ? '/employee/dashboard' : '/'))}
+            onClick={() => (returnToPath ? navigate(returnToPath) : goBack(navigate, isEmployeeMode ? '/employee/dashboard' : '/'))}
             className="p-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg transition-colors flex items-center gap-2"
           >
             <ArrowRight size={20} className="text-white" />

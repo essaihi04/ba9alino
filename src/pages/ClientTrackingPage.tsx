@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter, Search, DollarSign, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { goBack } from '../lib/navigation'
 
 interface Client {
   id: string
@@ -331,7 +332,7 @@ export default function ClientTrackingPage() {
       <div className="text-center py-12">
         <p className="text-gray-500">العميل غير موجود</p>
         <button
-          onClick={() => navigate('/credits')}
+          onClick={() => goBack(navigate, '/credits')}
           className="mt-4 text-blue-600 hover:text-blue-800"
         >
           العودة إلى قائمة العملاء
@@ -346,7 +347,7 @@ export default function ClientTrackingPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <button
-            onClick={() => navigate('/credits')}
+            onClick={() => goBack(navigate, '/credits')}
             className="p-1 text-gray-600 hover:text-gray-800 rounded hover:bg-gray-100"
           >
             <ArrowLeft size={16} />

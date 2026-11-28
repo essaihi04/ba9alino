@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Barcode, Package, Upload, AlertCircle, X } from 'lucide-react'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
+import { goBack } from '../../lib/navigation'
 
 interface ProductVariant {
   id?: string
@@ -467,7 +468,7 @@ export default function EmployeeAddProductPage() {
         <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
           <div className="flex items-center gap-4 mb-6">
             <button
-              onClick={() => navigate('/employee/products')}
+              onClick={() => goBack(navigate, '/employee/products')}
               className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
             >
               <ArrowLeft size={24} className="text-gray-600" />

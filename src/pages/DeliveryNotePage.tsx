@@ -5,6 +5,7 @@ import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import { goBack } from '../lib/navigation'
 
 interface OrderItem {
   id: string
@@ -367,7 +368,7 @@ export default function DeliveryNotePage() {
         <div className="text-center">
           <p className="text-gray-500 mb-4">لا توجد بيانات للطلب</p>
           <button
-            onClick={() => navigate('/orders')}
+            onClick={() => goBack(navigate, '/orders')}
             className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
           >
             العودة للطلبات
@@ -385,7 +386,7 @@ export default function DeliveryNotePage() {
           <div className="flex justify-between items-center py-1.5">
             <div className="flex items-center space-x-2">
               <button
-                onClick={() => navigate('/orders')}
+                onClick={() => goBack(navigate, '/orders')}
                 className="p-1 text-gray-600 hover:text-gray-900 rounded hover:bg-gray-100"
               >
                 <ArrowLeft size={16} />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Eye, Clock, CheckCircle, XCircle, Search, Package, Truck } from 'lucide-react'
+import { goBack } from '../../lib/navigation'
 
 interface Order {
   id: string
@@ -159,7 +160,7 @@ export default function EmployeeOrdersPage() {
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
             <button
-              onClick={() => navigate('/employee/dashboard')}
+              onClick={() => goBack(navigate, '/employee/dashboard')}
               className="p-2 hover:bg-white/20 rounded-lg transition-colors"
             >
               <ArrowLeft size={24} />

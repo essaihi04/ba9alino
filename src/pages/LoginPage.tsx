@@ -58,7 +58,7 @@ export default function LoginPage() {
       localStorage.setItem('commercial_name', displayName)
       localStorage.setItem('commercial_role', 'commercial')
       setActiveProfile('commercial')
-      navigate('/commercial/dashboard')
+      navigate('/commercial/dashboard', { replace: true })
       return
     }
 
@@ -85,12 +85,12 @@ export default function LoginPage() {
         localStorage.setItem('employee_phone', displayName)
       }
       setActiveProfile('employee')
-      navigate('/employee/dashboard')
+      navigate('/employee/dashboard', { replace: true })
       return
     }
 
     setActiveProfile('admin')
-    navigate('/pos')
+    navigate('/pos', { replace: true })
   }
 
   const handleVirtualLogin = async (e: React.FormEvent) => {
@@ -111,7 +111,7 @@ export default function LoginPage() {
       if (ok) {
         clearCurrentOrg()
         setActiveProfile('superadmin')
-        navigate('/superadmin')
+        navigate('/superadmin', { replace: true })
         return
       }
     } catch (_) {}

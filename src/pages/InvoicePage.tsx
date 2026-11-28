@@ -5,6 +5,7 @@ import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import { goBack } from '../lib/navigation'
 
 interface OrderItem {
   id: string
@@ -1074,7 +1075,7 @@ export default function InvoicePage() {
           <div className="flex justify-between items-center py-1.5">
             <div className="flex items-center space-x-2">
               <button
-                onClick={() => navigate(invoiceId ? '/invoices' : '/orders')}
+                onClick={() => goBack(navigate, invoiceId ? '/invoices' : '/orders')}
                 className="p-1 text-gray-600 hover:text-gray-900 rounded hover:bg-gray-100"
               >
                 <ArrowLeft size={16} />

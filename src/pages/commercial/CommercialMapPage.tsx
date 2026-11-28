@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, MapPin, Navigation, Phone, Plus } from 'lucide-react'
+import { goBack } from '../../lib/navigation'
 
 interface Client {
   id: string
@@ -112,7 +113,7 @@ export default function CommercialMapPage() {
       <div className="bg-gradient-to-r from-green-600 to-green-700 text-white p-4 shadow-lg sticky top-0 z-10">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => navigate('/commercial/dashboard')}
+            onClick={() => goBack(navigate, '/commercial/dashboard')}
             className="p-2 hover:bg-white/20 rounded-lg transition-colors"
           >
             <ArrowLeft size={24} />

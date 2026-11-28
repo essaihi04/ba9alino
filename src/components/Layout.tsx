@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
 import { clearActiveProfile } from '../lib/activeProfile'
+import { goBack } from '../lib/navigation'
 
 interface LayoutProps {
   children: ReactNode
@@ -74,7 +75,7 @@ export default function Layout({ children }: LayoutProps) {
             <div className="flex items-center gap-3">
               {!isDashboard && (
                 <button
-                  onClick={() => navigate('/')}
+                  onClick={() => goBack(navigate, '/')}
                   className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 font-bold text-sm"
                 >
                   <ArrowRight size={18} className="text-white" />

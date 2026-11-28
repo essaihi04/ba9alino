@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, MapPin, MapPinOff, Image as ImageIcon, Loader2 } from 'lucide-react'
+import { goBack } from '../../lib/navigation'
 
 const SHOP_PHOTO_BUCKET = import.meta.env.VITE_SHOP_PHOTO_BUCKET || 'magasin'
 
@@ -212,7 +213,7 @@ export default function CommercialClientEditPage() {
       <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-2 shadow-lg sticky top-0 z-10">
         <div className="flex items-center gap-2">
           <button
-            onClick={() => navigate('/commercial/clients')}
+            onClick={() => goBack(navigate, '/commercial/clients')}
             className="p-1 hover:bg-white/20 rounded transition-colors"
           >
             <ArrowLeft size={18} />
@@ -411,7 +412,7 @@ export default function CommercialClientEditPage() {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => navigate('/commercial/clients')}
+            onClick={() => goBack(navigate, '/commercial/clients')}
             className="flex-1 bg-gray-200 text-gray-700 py-2 rounded font-bold text-sm hover:bg-gray-300 transition-colors"
           >
             إلغاء

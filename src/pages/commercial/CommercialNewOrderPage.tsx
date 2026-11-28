@@ -6,6 +6,7 @@ import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch } from '../../utils/searchNormalize'
 import { CATEGORY_LABELS_AR } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
+import { goBack } from '../../lib/navigation'
 
 const PAGE_SIZE = 60
 
@@ -903,7 +904,7 @@ export default function CommercialNewOrderPage() {
       <div className="bg-gradient-to-r from-green-600 to-green-700 text-white p-4 shadow-lg sticky top-0 z-10">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => navigate('/commercial/orders')}
+            onClick={() => goBack(navigate, '/commercial/orders')}
             className="p-2 hover:bg-white/20 rounded-lg transition-colors"
           >
             <ArrowLeft size={24} />
