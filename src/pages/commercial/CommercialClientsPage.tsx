@@ -5,6 +5,7 @@ import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, Users } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import SubmitButton from '../../components/SubmitButton'
+import { matchesSearch as textMatch } from '../../utils/searchNormalize'
 
 const SHOP_PHOTO_BUCKET = import.meta.env.VITE_SHOP_PHOTO_BUCKET || 'magasin'
 
@@ -204,8 +205,8 @@ export default function CommercialClientsPage() {
   }
 
   const filteredClients = clients.filter(client =>
-    client.company_name_ar?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    client.contact_person_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    textMatch(client.company_name_ar, searchQuery) ||
+    textMatch(client.contact_person_name, searchQuery) ||
     client.contact_person_phone?.includes(searchQuery)
   )
 

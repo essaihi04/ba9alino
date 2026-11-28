@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
+import { matchesSearch as textMatch } from '../utils/searchNormalize'
 
 interface Client {
   id: string
@@ -132,8 +133,8 @@ export default function ClientsPage() {
   }
 
   const filteredClients = clients.filter(client =>
-    client.company_name_ar.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    client.company_name_en?.toLowerCase().includes(searchTerm.toLowerCase())
+    textMatch(client.company_name_ar, searchTerm) ||
+    textMatch(client.company_name_en, searchTerm)
   )
 
   const getCategoryColor = (category: string) => {

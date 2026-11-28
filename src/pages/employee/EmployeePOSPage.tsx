@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Minus, ShoppingCart, X, Check } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import SubmitButton from '../../components/SubmitButton'
+import { matchesSearch as textMatch } from '../../utils/searchNormalize'
 
 interface Product {
   id: string
@@ -147,8 +148,8 @@ export default function EmployeePOSPage() {
   }
 
   const filteredProducts = products.filter(p =>
-    p.name_ar.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    p.sku.toLowerCase().includes(searchQuery.toLowerCase())
+    textMatch(p.name_ar, searchQuery) ||
+    textMatch(p.sku, searchQuery)
   )
 
   return (

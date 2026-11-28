@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, CreditCard, Eye, ArrowRight, CheckCircle, Search, Filter, ShoppingCart, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { matchesSearch as textMatch } from '../utils/searchNormalize'
 
 const toInputDateValue = (value?: string | null) => {
   if (!value) return ''
@@ -641,7 +642,7 @@ export default function CreditsPage() {
     const clientDate = clientDateValue ? new Date(clientDateValue) : null
 
     // Filtre par recherche (nom du client)
-    if (searchTerm && !client.client_name.toLowerCase().includes(searchTerm.toLowerCase())) {
+    if (searchTerm && !textMatch(client.client_name, searchTerm) && !String(client.client_phone || '').includes(searchTerm)) {
       return false
     }
 

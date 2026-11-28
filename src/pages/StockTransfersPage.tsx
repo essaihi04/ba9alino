@@ -3,6 +3,7 @@ import { Search, Plus, ArrowRight, ArrowLeft, CheckCircle, XCircle, Clock, Trash
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import { matchesSearch as textMatch } from '../utils/searchNormalize'
 
 interface Warehouse {
   id: string
@@ -391,8 +392,8 @@ export default function StockTransfersPage() {
   }
 
   const filteredStock = fromWarehouseStock.filter(item =>
-    item.product.name_ar?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.product.sku?.toLowerCase().includes(searchTerm.toLowerCase())
+    textMatch(item.product.name_ar, searchTerm) ||
+    textMatch(item.product.sku, searchTerm)
   )
 
   return (

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Search, Package, Plus } from 'lucide-react'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
+import { matchesSearch as textMatch } from '../../utils/searchNormalize'
 
 interface ProductVariant {
   id: string
@@ -180,8 +181,8 @@ export default function EmployeeProductsPage() {
 
   const filteredProducts = products.filter(product => {
     const stock = stocks.get(product.id)
-    const matchesSearch = String(product.name_ar || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      String(product.sku || '').toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesSearch = textMatch(product.name_ar, searchQuery) ||
+      textMatch(product.sku, searchQuery)
 
     const available = getAvailableStock(product)
 
