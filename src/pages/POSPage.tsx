@@ -670,16 +670,21 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       const expectedCash = openingCash + totalCash
 
-      setCashSessionSummary({
+      const summary = {
         totalSales,
         totalCash,
         totalCard,
         totalTransfer,
         totalCredit,
         expectedCash,
-      })
+      }
+      setCashSessionSummary(summary)
+      // Renvoyé pour que la clôture utilise des chiffres FRAIS (l'état React
+      // ne serait mis à jour qu'au prochain rendu).
+      return summary
     } catch (error) {
       console.error('Error loading cash session summary:', error)
+      return null
     }
   }
 
@@ -835,7 +840,15 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       return
     }
 
-    const difference = declaredCash - cashSessionSummary.expectedCash
+    // Recalculer le résumé depuis la base juste avant de clôturer : d'autres
+    // ventes / encaissements ont pu avoir lieu depuis l'affichage.
+    const freshSummary = (await refreshCashSessionSummary(cashSession.id)) || cashSessionSummary
+    if (Math.abs(freshSummary.expectedCash - cashSessionSummary.expectedCash) > 0.009) {
+      alert(`ℹ️ تم تحديث ملخص الجلسة: المبلغ النقدي المتوقع أصبح ${freshSummary.expectedCash.toFixed(2)} MAD.\nيرجى التحقق ثم إعادة الإغلاق.`)
+      return
+    }
+
+    const difference = declaredCash - freshSummary.expectedCash
     if (difference !== 0 && !closingNoteInput.trim()) {
       alert('❌ يجب إضافة ملاحظة إذا كان هناك فرق')
       return
@@ -857,12 +870,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         .from('cash_session_reports')
         .insert({
           session_id: cashSession.id,
-          total_sales: cashSessionSummary.totalSales,
-          total_cash: cashSessionSummary.totalCash,
-          total_card: cashSessionSummary.totalCard,
-          total_transfer: cashSessionSummary.totalTransfer,
-          total_credit: cashSessionSummary.totalCredit,
-          expected_cash: cashSessionSummary.expectedCash,
+          total_sales: freshSummary.totalSales,
+          total_cash: freshSummary.totalCash,
+          total_card: freshSummary.totalCard,
+          total_transfer: freshSummary.totalTransfer,
+          total_credit: freshSummary.totalCredit,
+          expected_cash: freshSummary.expectedCash,
           declared_cash: declaredCash,
           difference,
         })
@@ -1123,7 +1136,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           price_d: Number(pv.price_d || 0) || Number(base?.price_d || 0),
           price_e: Number(pv.price_e || 0) || Number(base?.price_e || 0),
           cost_price: Number(base?.cost_price || 0),
-          stock: Math.max(0, Number(stockMap.get(stockKey) || base?.stock || 0)),
+          // `has` et non `||` : un stock à 0 est une vraie valeur (rupture). Avec
+          // `||`, un 0 retombait sur products.stock et le produit paraissait dispo.
+          stock: Math.max(0, Number(stockMap.has(stockKey) ? stockMap.get(stockKey) : (base?.stock || 0)) || 0),
           barcode: pv.barcode || undefined,
           category_id: base?.category_id,
           image_url: base?.image_url,
