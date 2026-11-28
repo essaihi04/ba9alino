@@ -142,10 +142,11 @@ export default function StockPage() {
           .from('products')
           .select('id, name_ar, name_en, sku, stock, price_a, cost_price, image_url, category_id')
           .eq('is_active', true)
-          .order('name_ar')
+          // Produits récents en haut (comme la page Produits).
+          .order('created_at', { ascending: false, nullsFirst: false })
           // Clé de tri unique en second: sans elle, la pagination .range() par
-          // tranches de 1000 peut sauter/dupliquer des lignes quand des name_ar
-          // sont à égalité (produits manquants dans la liste).
+          // tranches de 1000 peut sauter/dupliquer des lignes quand des
+          // created_at sont à égalité (produits manquants dans la liste).
           .order('id', { ascending: true })
           .range(from, from + pageSize - 1)
 

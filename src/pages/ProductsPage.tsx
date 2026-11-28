@@ -319,9 +319,11 @@ export default function ProductsPage() {
         let productsQuery = supabase
           .from('products')
           .select('id, name_ar, sku, cost_price, price_a, price_b, price_c, price_d, price_e, stock, category_id, image_url, created_at, weight, weight_unit, is_active')
-          .order('name_ar', { ascending: true })
+          // Les produits ajoutés récemment apparaissent EN HAUT de la liste
+          // (demande client : un nouveau produit se perdait en bas / au milieu).
+          .order('created_at', { ascending: false, nullsFirst: false })
           // Tiebreaker unique: évite les lignes sautées/dupliquées en pagination
-          // .range() quand des name_ar sont à égalité (au-delà de 1000 produits).
+          // .range() quand des created_at sont à égalité (au-delà de 1000 produits).
           .order('id', { ascending: true })
           .range(from, from + pageSize - 1)
         if (!showInactive) productsQuery = productsQuery.eq('is_active', true)
