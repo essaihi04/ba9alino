@@ -1804,33 +1804,51 @@ export default function ProductsPage() {
     }
   }
 
-  const handlePriceUpdate = async (productId: string, priceField: 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e', value: string) => {
+  // Édition des prix directement dans le tableau.
+  // - L'écran se met à jour à chaque frappe, mais l'écriture en base est
+  //   temporisée (600 ms après la dernière frappe) : sinon taper « 17.5 »
+  //   envoyait 4 requêtes (1, 17, 17., 17.5) qui pouvaient arriver dans le
+  //   désordre et laisser « 17 » en base.
+  // - Le prix est propagé à la variante (lue par la caisse) : avant, seul
+  //   products.price_* changeait et la caisse affichait toujours l'ancien prix.
+  const priceSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const handlePriceUpdate = (productId: string, priceField: 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e', value: string) => {
     const numValue = parseFloat(value)
     if (isNaN(numValue) || numValue < 0) return
-    
-    try {
-      // Update backend first
-      const { error } = await supabase
-        .from('products')
-        .update({ [priceField]: numValue })
-        .eq('id', productId)
-      
-      if (error) {
+
+    setProducts(prev => prev.map(p =>
+      p.id === productId ? { ...p, [priceField]: numValue } : p
+    ))
+
+    const key = `${productId}:${priceField}`
+    if (priceSaveTimersRef.current[key]) clearTimeout(priceSaveTimersRef.current[key])
+    priceSaveTimersRef.current[key] = setTimeout(async () => {
+      delete priceSaveTimersRef.current[key]
+      try {
+        const { error } = await supabase
+          .from('products')
+          .update({ [priceField]: numValue })
+          .eq('id', productId)
+
+        if (error) {
+          console.error('Error updating price:', error)
+          alert(`❌ خطأ في تحديث السعر: ${error.message}`)
+          return
+        }
+
+        await propagatePriceToVariants(productId, priceField, numValue)
+
+        // La caisse garde les produits en cache (sessionStorage) : l'invalider
+        try {
+          Object.keys(sessionStorage).forEach(k => {
+            if (k.includes('pos_products_cache')) sessionStorage.removeItem(k)
+          })
+        } catch {}
+      } catch (error) {
         console.error('Error updating price:', error)
-        alert(`❌ خطأ في تحديث السعر: ${error.message}`)
-        return
+        alert(`❌ خطأ في تحديث السعر: ${error instanceof Error ? error.message : 'Erreur inconnue'}`)
       }
-      
-      // Update local state immediately for UI responsiveness
-      setProducts(prev => prev.map(p => 
-        p.id === productId ? { ...p, [priceField]: numValue } : p
-      ))
-      
-      console.log(`✅ Updated ${priceField} for product ${productId} to ${numValue}`)
-    } catch (error) {
-      console.error('Error updating price:', error)
-      alert(`❌ خطأ في تحديث السعر: ${error instanceof Error ? error.message : 'Erreur inconnue'}`)
-    }
+    }, 600)
   }
 
   const handlePriceKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, productId: string, currentField: 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e') => {
