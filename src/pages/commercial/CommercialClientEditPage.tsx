@@ -57,14 +57,13 @@ export default function CommercialClientEditPage() {
     loadClient(id, commercialId)
   }, [id, navigate])
 
-  const loadClient = async (clientId: string, commercialId: string) => {
+  const loadClient = async (clientId: string, _commercialId: string) => {
     setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('*')
         .eq('id', clientId)
-        .eq('created_by', commercialId)
         .single()
 
       if (error || !data) {

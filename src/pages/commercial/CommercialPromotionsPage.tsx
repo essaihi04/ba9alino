@@ -87,12 +87,11 @@ export default function CommercialPromotionsPage() {
 
   const loadClients = async () => {
     try {
-      const commercialId = localStorage.getItem('commercial_id')
       const { data, error } = await supabase
         .from('clients')
         .select('id, company_name_ar, subscription_tier, is_active')
-        .eq('commercial_id', commercialId)
-        .eq('is_active', true)
+        // is_active est NULL pour beaucoup de clients : ne pas les exclure.
+        .or('is_active.is.null,is_active.eq.true')
         .order('company_name_ar')
       if (error) throw error
       setClients((data || []) as Client[])

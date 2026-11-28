@@ -58,14 +58,14 @@ export default function CommercialClientsPage() {
     loadClients(commercialId)
   }, [navigate])
 
-  const loadClients = async (commercialId: string) => {
+  const loadClients = async (_commercialId: string) => {
     setLoading(true)
     try {
-      // Charger uniquement les clients créés par ce commercial
+      // Liste partagée : le commercial voit tous les clients de l'organisation,
+      // comme l'admin (l'isolation entre organisations est assurée par le RLS).
       const { data, error } = await supabase
         .from('clients')
         .select('*')
-        .eq('created_by', commercialId)
         .order('created_at', { ascending: false })
 
       if (error) throw error

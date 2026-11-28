@@ -49,13 +49,12 @@ export default function CommercialMapPage() {
     }
   }
 
-  const loadClients = async (commercialId: string) => {
+  const loadClients = async (_commercialId: string) => {
     setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('*')
-        .eq('created_by', commercialId)
         .order('company_name_ar')
 
       if (error) throw error
