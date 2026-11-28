@@ -112,39 +112,17 @@ export default function StockTransfersPage() {
 
       console.log('📦 Warehouse stock query result:', { data, error })
 
-      // Si warehouse_stock est vide ou a une erreur, utiliser le fallback
-      if (error || !data || data.length === 0) {
-        if (error) {
-          console.error('❌ Error loading warehouse stock:', error)
-        } else {
-          console.log('📦 Warehouse stock is empty, using fallback...')
-        }
-        console.log('🔄 Trying fallback to products table...')
-        
-        // Fallback: try loading products directly if warehouse_stock fails
-        const { data: productsData, error: productsError } = await supabase
-          .from('products')
-          .select('id, name_ar, name_en, sku, price, cost_price, image_url, stock')
-          .eq('is_active', true)
-          .gt('stock', 0)
-          .order('name_ar')
-        
-        console.log('📋 Products fallback result:', { data: productsData, error: productsError })
-        
-        if (productsError) throw productsError
-        
-        // Convert products to warehouse_stock format
-        const warehouseStockFormat = (productsData || []).map(product => ({
-          id: product.id,
-          warehouse_id: warehouseId,
-          product_id: product.id,
-          quantity: product.stock || 0,
-          min_alert_level: 5,
-          product: product
-        }))
-        
-        console.log('🔄 Converted to warehouse stock format:', warehouseStockFormat)
-        setFromWarehouseStock(warehouseStockFormat)
+      // On ne transfère QUE ce qui existe réellement dans le dépôt source.
+      // Avant : si ce dépôt n'avait aucune ligne de stock, la page affichait le
+      // stock GLOBAL de tous les produits comme disponible ici, et l'on pouvait
+      // transférer une marchandise absente du dépôt (créditée à la destination
+      // sans rien retirer de la source).
+      if (error) {
+        console.error('❌ Error loading warehouse stock:', error)
+        alert('تعذّر تحميل مخزون المستودع المصدر')
+        setFromWarehouseStock([])
+      } else if (!data || data.length === 0) {
+        setFromWarehouseStock([])
       } else {
         console.log('✅ Setting warehouse stock:', data)
         setFromWarehouseStock(data || [])
@@ -279,8 +257,16 @@ export default function StockTransfersPage() {
       })
 
       if (simpleError) {
-        console.log('🔄 Simple function failed, trying original...')
-        // Si la fonction simplifiée échoue, essayer l'originale
+        // Ne se rabattre sur l'ancienne fonction QUE si la fonction simplifiée
+        // n'existe pas dans la base. Si elle a REFUSÉ le transfert (ex. stock
+        // insuffisant dans le dépôt source), se rabattre contournerait ce contrôle.
+        const code = String((simpleError as any).code || '')
+        const msg = String((simpleError as any).message || '')
+        const functionMissing = code === 'PGRST202' || code === '42883' || /could not find the function|does not exist/i.test(msg)
+        if (!functionMissing) {
+          alert(`❌ تعذّر إتمام النقل:\n${msg}`)
+          return
+        }
         const { error } = await supabase.rpc('complete_stock_transfer', {
           p_transfer_id: transferId
         })
