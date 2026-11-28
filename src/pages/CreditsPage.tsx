@@ -20,6 +20,8 @@ interface ClientCredit {
   oldest_debt_date: string
   days_overdue: number
   invoices_count: number
+  // Date du dernier paiement reçu (toutes factures du client confondues)
+  last_payment_date?: string | null
 }
 
 interface InvoiceWithPayments {
@@ -113,7 +115,7 @@ export default function CreditsPage() {
         .from('invoices')
         .select(`
           *,
-          client:clients(id, company_name_ar),
+          client:clients(id, company_name_ar, contact_person_phone),
           payments (*)
         `)
         .order('created_at', { ascending: true })
@@ -165,6 +167,22 @@ export default function CreditsPage() {
         }))
         setChequePaidInvoices(chequePaidWithDetails)
         
+        // Dernier paiement reçu par client, sur TOUTES ses factures (une facture
+        // soldée récemment compte aussi pour le suivi du recouvrement).
+        const lastPaymentByClient = new Map<string, string>()
+        invoices.forEach(invoice => {
+          const clientId = String(invoice.client_id || '')
+          if (!clientId) return
+          for (const p of (invoice.payments || []) as any[]) {
+            const d = p?.payment_date || p?.created_at
+            if (!d) continue
+            const prev = lastPaymentByClient.get(clientId)
+            if (!prev || new Date(d).getTime() > new Date(prev).getTime()) {
+              lastPaymentByClient.set(clientId, d)
+            }
+          }
+        })
+
         // Grouper par client pour les dettes uniquement
         const clientsMap = new Map<string, ClientCredit>()
 
@@ -172,18 +190,19 @@ export default function CreditsPage() {
           const clientId = invoice.client_id
           const clientName = invoice.client?.company_name_ar || 'عميل غير معروف'
           const remaining = (invoice.total_amount || 0) - (invoice.paid_amount || 0)
-          
+
           if (!clientsMap.has(clientId)) {
             clientsMap.set(clientId, {
               client_id: clientId,
               client_name: clientName,
-              client_phone: undefined, // Pas de téléphone dans la table clients
+              client_phone: invoice.client?.contact_person_phone || undefined,
               total_debt: 0,
               total_paid: 0,
               remaining: 0,
               invoices_count: 0,
               oldest_debt_date: invoice.created_at || invoice.invoice_date,
-              days_overdue: 0
+              days_overdue: 0,
+              last_payment_date: lastPaymentByClient.get(String(clientId || '')) || null,
             })
           }
 
@@ -670,13 +689,70 @@ export default function CreditsPage() {
     return true
   })
 
+  // Liste de recouvrement imprimable (لائحة الاستخلاص) : les clients filtrés à
+  // l'écran, triés par montant restant, avec téléphone, ancienneté, dernier
+  // paiement et une colonne vide pour noter le montant encaissé / la signature.
+  const printCollectionList = () => {
+    const rows = [...filteredCredits].sort((a, b) => b.remaining - a.remaining)
+    if (rows.length === 0) return
+    const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString('fr-FR') : '—')
+    const total = rows.reduce((s, c) => s + c.remaining, 0)
+    const td = 'border:1px solid #000;padding:4px;font-size:12px;'
+    const html = `
+      <html dir="rtl"><head><title>لائحة الاستخلاص</title>
+      <style>@page{size:A4;margin:10mm} body{font-family:Arial,sans-serif;color:#000}</style>
+      </head><body>
+        <h2 style="text-align:center;margin:0 0 4px">لائحة الزبناء لاستخلاص الديون</h2>
+        <p style="text-align:center;margin:0 0 10px;font-size:12px">${new Date().toLocaleDateString('fr-FR')} — ${rows.length} زبون — ${total.toFixed(2)} MAD</p>
+        <table style="width:100%;border-collapse:collapse">
+          <thead><tr style="background:#eee">
+            <th style="${td}">#</th><th style="${td}">الزبون</th><th style="${td}">الهاتف</th>
+            <th style="${td}">المتبقي</th><th style="${td}">مدة الدين</th><th style="${td}">آخر دفعة</th>
+            <th style="${td};width:22%">المبلغ المستخلص / التوقيع</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map((c, i) => `<tr>
+              <td style="${td}">${i + 1}</td>
+              <td style="${td}">${c.client_name}</td>
+              <td style="${td};direction:ltr;text-align:right">${c.client_phone || '—'}</td>
+              <td style="${td};font-weight:bold">${c.remaining.toFixed(2)}</td>
+              <td style="${td}">${c.days_overdue} يوم</td>
+              <td style="${td}">${fmtDate(c.last_payment_date)}</td>
+              <td style="${td}"></td>
+            </tr>`).join('')}
+          </tbody>
+          <tfoot><tr style="background:#eee">
+            <td style="${td}" colspan="3"><b>المجموع</b></td>
+            <td style="${td}"><b>${total.toFixed(2)}</b></td>
+            <td style="${td}" colspan="3"></td>
+          </tr></tfoot>
+        </table>
+        <script>window.onload=function(){window.print();}</script>
+      </body></html>`
+    const w = window.open('', '_blank')
+    if (!w) return
+    w.document.open()
+    w.document.write(html)
+    w.document.close()
+  }
+
   return (
     <div className="space-y-2" dir="rtl">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-lg font-bold text-white flex items-center gap-2">
           <AlertCircle className="text-white" size={20} />
           متابعة الديون
         </h1>
+        <button
+          type="button"
+          onClick={printCollectionList}
+          disabled={loading || filteredCredits.length === 0}
+          className="flex items-center gap-1 bg-white text-red-700 hover:bg-red-50 disabled:opacity-50 text-xs font-bold px-3 py-1.5 rounded-lg shadow"
+          title="طباعة لائحة الزبناء لاستخلاص الدين"
+        >
+          <FileText size={14} />
+          لائحة الاستخلاص
+        </button>
       </div>
 
       {/* Statistiques globales */}
@@ -815,31 +891,32 @@ export default function CreditsPage() {
       </div>
 
       {/* Liste des clients avec dettes */}
-      <div className="bg-white rounded-xl shadow-lg overflow-hidden">
+      <div className="bg-white rounded-lg shadow overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full text-xs">
             <thead className="bg-gray-100 text-black">
               <tr>
-                <th className="px-4 py-3 text-right font-bold text-sm">العميل</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">إجمالي الدين</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">المدفوع</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">المتبقي</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">عدد الفواتير</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">مدة الدين</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">الحالة</th>
-                <th className="px-4 py-3 text-right font-bold text-sm">إجراءات</th>
+                <th className="px-2 py-1.5 text-right font-bold">العميل</th>
+                <th className="px-2 py-1.5 text-right font-bold">إجمالي الدين</th>
+                <th className="px-2 py-1.5 text-right font-bold">المدفوع</th>
+                <th className="px-2 py-1.5 text-right font-bold">المتبقي</th>
+                <th className="px-2 py-1.5 text-right font-bold">الفواتير</th>
+                <th className="px-2 py-1.5 text-right font-bold">مدة الدين</th>
+                <th className="px-2 py-1.5 text-right font-bold">آخر دفعة</th>
+                <th className="px-2 py-1.5 text-right font-bold">الحالة</th>
+                <th className="px-2 py-1.5 text-right font-bold">إجراءات</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8 text-gray-500">
+                  <td colSpan={9} className="text-center py-6 text-gray-500">
                     جاري التحميل...
                   </td>
                 </tr>
               ) : filteredCredits.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-8 text-gray-500">
+                  <td colSpan={9} className="text-center py-6 text-gray-500">
                     لا توجد ديون مسجلة
                   </td>
                 </tr>
@@ -849,39 +926,43 @@ export default function CreditsPage() {
                     key={client.client_id}
                     className="border-b hover:bg-red-50 transition-colors"
                   >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <User className="text-gray-400" size={20} />
-                        <div>
-                          <span className="font-semibold">{client.client_name}</span>
-                          {client.client_phone && (
-                            <p className="text-xs text-gray-500">{client.client_phone}</p>
-                          )}
-                        </div>
+                    <td className="px-2 py-1.5">
+                      <div className="font-semibold text-gray-800 truncate max-w-[160px]" title={client.client_name}>
+                        {client.client_name}
                       </div>
+                      {client.client_phone && (
+                        <a
+                          href={`tel:${client.client_phone}`}
+                          className="text-[11px] text-blue-600 hover:underline"
+                          dir="ltr"
+                          title="اتصال"
+                        >
+                          {client.client_phone}
+                        </a>
+                      )}
                     </td>
-                    <td className="px-6 py-4 font-bold text-gray-700">
-                      {client.total_debt.toFixed(2)} MAD
+                    <td className="px-2 py-1.5 font-bold text-gray-700 whitespace-nowrap">
+                      {client.total_debt.toFixed(2)}
                     </td>
-                    <td className="px-6 py-4 font-bold text-green-600">
-                      {client.total_paid.toFixed(2)} MAD
+                    <td className="px-2 py-1.5 font-bold text-green-600 whitespace-nowrap">
+                      {client.total_paid.toFixed(2)}
                     </td>
-                    <td className="px-6 py-4 font-bold text-red-600 text-lg">
-                      {client.remaining.toFixed(2)} MAD
+                    <td className="px-2 py-1.5 font-bold text-red-600 text-sm whitespace-nowrap">
+                      {client.remaining.toFixed(2)}
                     </td>
-                    <td className="px-6 py-4">
-                      <span className="bg-gray-100 px-3 py-1 rounded-full font-semibold">
+                    <td className="px-2 py-1.5 text-center">
+                      <span className="bg-gray-100 px-2 py-0.5 rounded-full font-semibold">
                         {client.invoices_count}
                       </span>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <Clock className="text-orange-500" size={18} />
-                        <span className="font-semibold">{client.days_overdue} يوم</span>
-                      </div>
+                    <td className="px-2 py-1.5 whitespace-nowrap">
+                      <span className="font-semibold">{client.days_overdue} يوم</span>
                     </td>
-                    <td className="px-6 py-4">
-                      <span className={`px-3 py-1 rounded-full font-bold text-sm ${
+                    <td className="px-2 py-1.5 whitespace-nowrap text-gray-600">
+                      {client.last_payment_date ? new Date(client.last_payment_date).toLocaleDateString('fr-FR') : '—'}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${
                         client.days_overdue > 30
                           ? 'bg-red-100 text-red-700'
                           : client.days_overdue > 15
@@ -891,28 +972,28 @@ export default function CreditsPage() {
                         {client.days_overdue > 30 ? 'متأخر جداً' : client.days_overdue > 15 ? 'متأخر' : 'حديث'}
                       </span>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex gap-2">
+                    <td className="px-2 py-1.5">
+                      <div className="flex gap-1">
                         <button
                           onClick={() => openPaymentModal(client)}
-                          className="bg-green-100 hover:bg-green-200 text-green-700 p-2 rounded-lg transition-colors"
+                          className="bg-green-100 hover:bg-green-200 text-green-700 p-1.5 rounded transition-colors"
                           title="تسجيل دفعة"
                         >
-                          <Wallet size={18} />
+                          <Wallet size={14} />
                         </button>
                         <button
                           onClick={() => handleClientClick(client)}
-                          className="bg-red-100 hover:bg-red-200 text-red-700 p-2 rounded-lg transition-colors"
+                          className="bg-red-100 hover:bg-red-200 text-red-700 p-1.5 rounded transition-colors"
                           title="عرض التفاصيل"
                         >
-                          <Eye size={18} />
+                          <Eye size={14} />
                         </button>
                         <button
                           onClick={() => navigate(`/client-tracking/${client.client_id}`)}
-                          className="bg-blue-100 hover:bg-blue-200 text-blue-700 p-2 rounded-lg transition-colors"
+                          className="bg-blue-100 hover:bg-blue-200 text-blue-700 p-1.5 rounded transition-colors"
                           title="متابعة العميل"
                         >
-                          <ArrowRight size={18} />
+                          <ArrowRight size={14} />
                         </button>
                       </div>
                     </td>
@@ -923,20 +1004,20 @@ export default function CreditsPage() {
             {!loading && filteredCredits.length > 0 && (
               <tfoot className="bg-gray-100 border-t-2 border-gray-300">
                 <tr>
-                  <td className="px-6 py-3 font-bold text-gray-800">المجموع</td>
-                  <td className="px-6 py-3 font-bold text-gray-700">
-                    {filteredCredits.reduce((s, c) => s + c.total_debt, 0).toFixed(2)} MAD
+                  <td className="px-2 py-1.5 font-bold text-gray-800">المجموع</td>
+                  <td className="px-2 py-1.5 font-bold text-gray-700 whitespace-nowrap">
+                    {filteredCredits.reduce((s, c) => s + c.total_debt, 0).toFixed(2)}
                   </td>
-                  <td className="px-6 py-3 font-bold text-green-600">
-                    {filteredCredits.reduce((s, c) => s + c.total_paid, 0).toFixed(2)} MAD
+                  <td className="px-2 py-1.5 font-bold text-green-600 whitespace-nowrap">
+                    {filteredCredits.reduce((s, c) => s + c.total_paid, 0).toFixed(2)}
                   </td>
-                  <td className="px-6 py-3 font-bold text-red-600 text-lg">
-                    {filteredCredits.reduce((s, c) => s + c.remaining, 0).toFixed(2)} MAD
+                  <td className="px-2 py-1.5 font-bold text-red-600 text-sm whitespace-nowrap">
+                    {filteredCredits.reduce((s, c) => s + c.remaining, 0).toFixed(2)}
                   </td>
-                  <td className="px-6 py-3 font-bold text-gray-700">
+                  <td className="px-2 py-1.5 font-bold text-gray-700 text-center">
                     {filteredCredits.reduce((s, c) => s + c.invoices_count, 0)}
                   </td>
-                  <td colSpan={3}></td>
+                  <td colSpan={4}></td>
                 </tr>
               </tfoot>
             )}
@@ -946,13 +1027,13 @@ export default function CreditsPage() {
 
       {/* Sections en deux colonnes */}
       {(allInvoices.length > 0 || chequePaidInvoices.length > 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {/* Section الفواتير المدفوعة بشيك - Gauche */}
           {chequePaidInvoices.length > 0 && (
             <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-              <div className="bg-gradient-to-r from-orange-600 to-red-600 text-white p-6">
-                <h2 className="text-xl font-bold flex items-center gap-3">
-                  <FileText size={24} />
+              <div className="bg-gradient-to-r from-orange-600 to-red-600 text-white p-3">
+                <h2 className="text-sm font-bold flex items-center gap-2 flex-wrap">
+                  <FileText size={16} />
                   الفواتير المدفوعة بشيك
                   <span className="bg-orange-800 px-3 py-1 rounded-full text-sm">
                     {chequePaidInvoices.length} فواتير • {chequePaidInvoices.reduce((sum, inv) => sum + (inv.total_amount || 0), 0).toFixed(2)} MAD
@@ -964,29 +1045,29 @@ export default function CreditsPage() {
                 <table className="w-full">
                   <thead className="bg-orange-50">
                     <tr>
-                      <th className="px-4 py-3 text-right font-bold text-orange-900 text-sm">رقم الفاتورة</th>
-                      <th className="px-4 py-3 text-right font-bold text-orange-900 text-sm">العميل</th>
-                      <th className="px-4 py-3 text-right font-bold text-orange-900 text-sm">المبلغ</th>
-                      <th className="px-4 py-3 text-right font-bold text-orange-900 text-sm">نوع الدفع</th>
-                      <th className="px-4 py-3 text-right font-bold text-orange-900 text-sm">حالة الشيك</th>
-                      <th className="px-4 py-3 text-right font-bold text-orange-900 text-sm">إجراءات</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-orange-900 text-sm">رقم الفاتورة</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-orange-900 text-sm">العميل</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-orange-900 text-sm">المبلغ</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-orange-900 text-sm">نوع الدفع</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-orange-900 text-sm">حالة الشيك</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-orange-900 text-sm">إجراءات</th>
                     </tr>
                   </thead>
                   <tbody>
                     {chequePaidInvoices.slice(0, 10).map((invoice) => (
                       <tr key={invoice.id} className="border-b hover:bg-orange-50 transition-colors">
-                        <td className="px-4 py-3 font-bold text-orange-700 text-sm">
+                        <td className="px-2 py-1.5 font-bold text-orange-700 text-sm">
                           {invoice.invoice_number || invoice.id.slice(0, 8)}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <div>
                             <p className="font-semibold text-sm">{invoice.client?.company_name_ar || 'عميل غير معروف'}</p>
                           </div>
                         </td>
-                        <td className="px-4 py-3 font-bold text-sm">
+                        <td className="px-2 py-1.5 font-bold text-sm">
                           {(invoice.total_amount || 0).toFixed(2)} MAD
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <div className="text-sm">
                             <div className="flex items-center gap-1 text-orange-700 font-semibold mb-1">
                               <FileText size={12} />
@@ -1006,7 +1087,7 @@ export default function CreditsPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <div className="flex flex-col gap-1">
                             <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
                               (invoice.paid_amount || 0) >= (invoice.total_amount || 0)
@@ -1025,7 +1106,7 @@ export default function CreditsPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <div className="flex gap-1">
                             <button
                               onClick={() => {
@@ -1064,9 +1145,9 @@ export default function CreditsPage() {
           {/* Section الديون الغير مستحقة - Droite */}
           {allInvoices.length > 0 && (
             <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-              <div className="bg-gradient-to-r from-purple-600 to-purple-700 text-white p-6">
-                <h2 className="text-xl font-bold flex items-center gap-3">
-                  <Clock size={24} />
+              <div className="bg-gradient-to-r from-purple-600 to-purple-700 text-white p-3">
+                <h2 className="text-sm font-bold flex items-center gap-2 flex-wrap">
+                  <Clock size={16} />
                   الديون الغير مستحقة (أقل من 30 يوم)
                   <span className="bg-purple-800 px-3 py-1 rounded-full text-sm">
                     {nonDueCount} فواتير • {totalNonDue.toFixed(2)} MAD
@@ -1078,33 +1159,33 @@ export default function CreditsPage() {
                 <table className="w-full">
                   <thead className="bg-purple-50">
                     <tr>
-                      <th className="px-4 py-3 text-right font-bold text-purple-900 text-sm">رقم الفاتورة</th>
-                      <th className="px-4 py-3 text-right font-bold text-purple-900 text-sm">العميل</th>
-                      <th className="px-4 py-3 text-right font-bold text-purple-900 text-sm">المبلغ</th>
-                      <th className="px-4 py-3 text-right font-bold text-purple-900 text-sm">الباقي</th>
-                      <th className="px-4 py-3 text-right font-bold text-purple-900 text-sm">إجراءات</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-purple-900 text-sm">رقم الفاتورة</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-purple-900 text-sm">العميل</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-purple-900 text-sm">المبلغ</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-purple-900 text-sm">الباقي</th>
+                      <th className="px-2 py-1.5 text-right font-bold text-purple-900 text-sm">إجراءات</th>
                     </tr>
                   </thead>
                   <tbody>
                     {allInvoices.slice(0, 10).map((invoice) => (
                       <tr key={invoice.id} className="border-b hover:bg-purple-50 transition-colors">
-                        <td className="px-4 py-3 font-bold text-purple-700 text-sm">
+                        <td className="px-2 py-1.5 font-bold text-purple-700 text-sm">
                           {invoice.invoice_number || invoice.id.slice(0, 8)}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <div>
                             <p className="font-semibold text-sm">{invoice.client?.company_name_ar || 'عميل غير معروف'}</p>
                           </div>
                         </td>
-                        <td className="px-4 py-3 font-bold text-sm">
+                        <td className="px-2 py-1.5 font-bold text-sm">
                           {(invoice.total_amount || 0).toFixed(2)} MAD
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <span className="font-bold text-purple-600 text-sm">
                             {invoice.remaining.toFixed(2)} MAD
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-2 py-1.5">
                           <div className="flex gap-1">
                             <button
                               onClick={() => {
@@ -1147,7 +1228,7 @@ export default function CreditsPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={() => setSelectedClient(null)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold flex items-center gap-2">
+              <h2 className="text-sm font-bold flex items-center gap-2">
                 <User className="text-red-600" />
                 تفاصيل ديون: {selectedClient.client_name}
               </h2>
@@ -1330,7 +1411,7 @@ export default function CreditsPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4" onClick={() => !isSubmittingPayment && setShowPaymentModal(false)}>
           <div className="bg-white rounded-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold flex items-center gap-2">
+              <h3 className="text-sm font-bold flex items-center gap-2">
                 <Wallet className="text-green-600" />
                 تسجيل دفعة
               </h3>
@@ -1371,7 +1452,7 @@ export default function CreditsPage() {
               <button
                 onClick={handleRecordPayment}
                 disabled={isSubmittingPayment}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                className="flex-1 bg-green-600 hover:bg-green-700 text-white px-2 py-1.5 rounded-lg font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {isSubmittingPayment ? 'جاري الحفظ...' : (<><CheckCircle size={18} /> تأكيد الدفع</>)}
               </button>
@@ -1392,7 +1473,7 @@ export default function CreditsPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => setShowChequePaymentModal(false)}>
           <div className="bg-white rounded-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold flex items-center gap-2">
+              <h3 className="text-sm font-bold flex items-center gap-2">
                 <FileText className="text-orange-600" />
                 تحديث حالة الشيك
               </h3>
@@ -1421,7 +1502,7 @@ export default function CreditsPage() {
             <div className="space-y-3">
               <button
                 onClick={() => updateChequeStatus(selectedChequeInvoice.id, 'paid', selectedChequeInvoice.total_amount)}
-                className="w-full bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
+                className="w-full bg-green-600 hover:bg-green-700 text-white px-2 py-1.5 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <CheckCircle size={18} />
                 مدفوع بالكامل
@@ -1435,7 +1516,7 @@ export default function CreditsPage() {
                     updateChequeStatus(selectedChequeInvoice.id, 'partial', paidAmount)
                   }
                 }}
-                className="w-full bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-3 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
+                className="w-full bg-yellow-600 hover:bg-yellow-700 text-white px-2 py-1.5 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Clock size={18} />
                 مدفوع جزئياً
@@ -1443,7 +1524,7 @@ export default function CreditsPage() {
               
               <button
                 onClick={() => updateChequeStatus(selectedChequeInvoice.id, 'unpaid', 0)}
-                className="w-full bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
+                className="w-full bg-red-600 hover:bg-red-700 text-white px-2 py-1.5 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <AlertCircle size={18} />
                 غير مدفوع
@@ -1467,7 +1548,7 @@ export default function CreditsPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => setShowPaymentHistory(false)}>
           <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold flex items-center gap-2">
+              <h3 className="text-sm font-bold flex items-center gap-2">
                 <CreditCard className="text-blue-600" />
                 تاريخ الدفعات: فاتورة #{selectedInvoice.invoice_number || selectedInvoice.id.slice(0, 8)}
               </h3>
