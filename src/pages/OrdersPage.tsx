@@ -1477,6 +1477,32 @@ export default function OrdersPage() {
     try {
       const previousStatus = selectedOrder.status
 
+      // Passage à "livré" : on route vers la caisse pour ouvrir la fenêtre de
+      // paiement (ticket + facture). Le statut « livrée » n'est PAS écrit ici :
+      // c'est la vente réussie en caisse qui l'écrit (POSPage). Si la caisse est
+      // abandonnée, la commande garde son statut. Le stock est déduit par la
+      // vente, donc rien n'est déduit ici (pas de double déduction).
+      if (newStatus === 'delivered' && previousStatus !== 'delivered') {
+        const orderToSell = selectedOrder
+        setShowStatusModal(false)
+        setNewStatus('')
+        try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
+        await editOrderInPOS(orderToSell, { autoOpenPayment: true })
+        return
+      }
+
+      // Sortie de "livré" alors qu'une facture de vente existe : la vente a déjà
+      // déduit le stock et encaissé ; remettre du stock ici créerait du stock
+      // fantôme sans annuler la facture. On bloque : la vente se corrige depuis
+      // la facture (المبيعات).
+      if (previousStatus === 'delivered' && newStatus !== 'delivered') {
+        const linkedInvoice = await loadLinkedInvoiceForOrder(selectedOrder)
+        if (linkedInvoice?.id) {
+          alert(`لا يمكن تغيير حالة طلب تم بيعه.\nهذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\nلتعديل البيع أو إلغائه، افتح الفاتورة من صفحة المبيعات.`)
+          return
+        }
+      }
+
       const { error } = await supabase
         .from('orders')
         .update({
@@ -1487,18 +1513,6 @@ export default function OrdersPage() {
       if (error) {
         console.error('Update error:', error)
         throw error
-      }
-
-      // Passage à "livré" : on route vers la caisse pour ouvrir la fenêtre de
-      // paiement (ticket + facture). Le stock est déduit par la vente en caisse,
-      // donc on NE déduit PAS ici pour éviter la double déduction.
-      if (newStatus === 'delivered' && previousStatus !== 'delivered') {
-        const orderToSell = selectedOrder
-        setShowStatusModal(false)
-        setNewStatus('')
-        try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
-        await editOrderInPOS(orderToSell, { autoOpenPayment: true })
-        return
       }
 
       await updateStockOnStatusChange(selectedOrder, previousStatus, newStatus as Order['status'])
@@ -1997,6 +2011,15 @@ export default function OrdersPage() {
     if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
     try {
       const previousStatus = order.status
+      // Commande déjà vendue en caisse : l'annuler ici remettrait du stock sans
+      // annuler la facture ni les paiements. La vente se corrige depuis la facture.
+      if (previousStatus === 'delivered') {
+        const linkedInvoice = await loadLinkedInvoiceForOrder(order)
+        if (linkedInvoice?.id) {
+          alert(`لا يمكن إلغاء طلب تم بيعه.\nهذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\nلإلغاء البيع، افتح الفاتورة من صفحة المبيعات.`)
+          return
+        }
+      }
       const { error } = await supabase
         .from('orders')
         .update({ status: 'cancelled' })

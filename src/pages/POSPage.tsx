@@ -2660,6 +2660,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             : 'unpaid'
 
         const orderUpdatePayload: any = {
+          // La vente en caisse EST la livraison : c'est ici (vente réussie) que la
+          // commande passe à « livrée ». La page Commandes n'écrit plus ce statut
+          // avant la vente (une caisse abandonnée laissait une commande « livrée »
+          // sans facture ni déduction de stock).
+          status: 'delivered',
           total_amount: nextOrderTotal,
           discount_amount: Number(currentInvoice.discount_amount || 0),
           payment_method: currentInvoice.payment_method || normalizedPaymentMethod,
@@ -2670,6 +2675,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         const orderUpdateAttempts: any[] = [
           orderUpdatePayload,
           {
+            status: 'delivered',
             total_amount: nextOrderTotal,
             payment_status: nextPaymentStatus,
           },
