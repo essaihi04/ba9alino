@@ -185,22 +185,22 @@ export default function CommercialDashboardPage() {
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-2xl p-4 shadow-md">
             <ShoppingCart size={20} className="mb-2 opacity-80" />
-            <p className="text-3xl font-bold">{stats.todayOrders}</p>
+            <p className="text-xl font-bold">{stats.todayOrders}</p>
             <p className="text-emerald-100 text-xs mt-1">طلبات اليوم</p>
           </div>
           <div className="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-2xl p-4 shadow-md">
             <Clock size={20} className="mb-2 opacity-80" />
-            <p className="text-3xl font-bold">{stats.pendingOrders}</p>
+            <p className="text-xl font-bold">{stats.pendingOrders}</p>
             <p className="text-orange-100 text-xs mt-1">طلبات معلقة</p>
           </div>
           <div className="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-2xl p-4 shadow-md">
             <DollarSign size={20} className="mb-2 opacity-80" />
-            <p className="text-3xl font-bold">{stats.todayRevenue.toFixed(0)}</p>
+            <p className="text-xl font-bold">{stats.todayRevenue.toFixed(0)}</p>
             <p className="text-blue-100 text-xs mt-1">مبيعات اليوم (MAD)</p>
           </div>
           <div className="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-2xl p-4 shadow-md">
             <Users size={20} className="mb-2 opacity-80" />
-            <p className="text-3xl font-bold">{stats.myClients}</p>
+            <p className="text-xl font-bold">{stats.myClients}</p>
             <p className="text-purple-100 text-xs mt-1">عملائي</p>
           </div>
         </div>

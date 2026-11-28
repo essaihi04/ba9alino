@@ -123,7 +123,7 @@ export default function CommercialPerformancePage() {
             <div className="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-xl p-4 shadow-lg">
               <div className="flex items-center justify-between mb-2">
                 <ShoppingCart size={24} />
-                <span className="text-3xl font-bold">{stats.totalOrders}</span>
+                <span className="text-xl font-bold">{stats.totalOrders}</span>
               </div>
               <p className="text-blue-100 text-sm">إجمالي الطلبات</p>
             </div>
@@ -139,7 +139,7 @@ export default function CommercialPerformancePage() {
             <div className="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-xl p-4 shadow-lg">
               <div className="flex items-center justify-between mb-2">
                 <Users size={24} />
-                <span className="text-3xl font-bold">{stats.totalClients}</span>
+                <span className="text-xl font-bold">{stats.totalClients}</span>
               </div>
               <p className="text-purple-100 text-sm">عدد العملاء</p>
             </div>
@@ -162,7 +162,7 @@ export default function CommercialPerformancePage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="bg-blue-50 p-4 rounded-lg">
                 <p className="text-sm text-gray-600 mb-1">الطلبات</p>
-                <p className="text-3xl font-bold text-blue-600">{stats.monthlyOrders}</p>
+                <p className="text-xl font-bold text-blue-600">{stats.monthlyOrders}</p>
               </div>
               <div className="bg-green-50 p-4 rounded-lg">
                 <p className="text-sm text-gray-600 mb-1">المبيعات</p>

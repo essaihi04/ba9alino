@@ -179,7 +179,7 @@ export default function EmployeeDashboardPage() {
               <h3 className="text-gray-600 font-medium">إجمالي الطلبات</h3>
               <ShoppingCart className="text-blue-500" size={28} />
             </div>
-            <p className="text-4xl font-bold text-gray-800">{stats.totalOrders}</p>
+            <p className="text-2xl font-bold text-gray-800">{stats.totalOrders}</p>
             <p className="text-sm text-gray-500 mt-2">طلب</p>
           </div>
 
@@ -189,7 +189,7 @@ export default function EmployeeDashboardPage() {
               <h3 className="text-gray-600 font-medium">طلبات معلقة</h3>
               <Zap className="text-yellow-500" size={28} />
             </div>
-            <p className="text-4xl font-bold text-gray-800">{stats.pendingOrders}</p>
+            <p className="text-2xl font-bold text-gray-800">{stats.pendingOrders}</p>
             <p className="text-sm text-gray-500 mt-2">في الانتظار</p>
           </div>
 
@@ -199,7 +199,7 @@ export default function EmployeeDashboardPage() {
               <h3 className="text-gray-600 font-medium">عدد المبيعات</h3>
               <TrendingUp className="text-green-500" size={28} />
             </div>
-            <p className="text-4xl font-bold text-gray-800">{stats.totalSales}</p>
+            <p className="text-2xl font-bold text-gray-800">{stats.totalSales}</p>
             <p className="text-sm text-gray-500 mt-2">عملية بيع</p>
           </div>
 
@@ -209,7 +209,7 @@ export default function EmployeeDashboardPage() {
               <h3 className="text-gray-600 font-medium">عدد المنتجات المباعة</h3>
               <Package className="text-purple-500" size={28} />
             </div>
-            <p className="text-4xl font-bold text-gray-800">{stats.totalItemsSold}</p>
+            <p className="text-2xl font-bold text-gray-800">{stats.totalItemsSold}</p>
             <p className="text-sm text-gray-500 mt-2">منتج</p>
           </div>
 
@@ -219,7 +219,7 @@ export default function EmployeeDashboardPage() {
               <h3 className="text-gray-600 font-medium">إجمالي الإيرادات</h3>
               <DollarSign className="text-emerald-500" size={28} />
             </div>
-            <p className="text-4xl font-bold text-gray-800">{stats.totalRevenue.toFixed(0)}</p>
+            <p className="text-2xl font-bold text-gray-800">{stats.totalRevenue.toFixed(0)}</p>
             <p className="text-sm text-gray-500 mt-2">MAD</p>
           </div>
 
@@ -229,7 +229,7 @@ export default function EmployeeDashboardPage() {
               <h3 className="text-gray-600 font-medium">إجمالي الائتمان</h3>
               <Users className="text-orange-500" size={28} />
             </div>
-            <p className="text-4xl font-bold text-gray-800">{stats.totalCredit.toFixed(0)}</p>
+            <p className="text-2xl font-bold text-gray-800">{stats.totalCredit.toFixed(0)}</p>
             <p className="text-sm text-gray-500 mt-2">MAD</p>
           </div>
         </div>
