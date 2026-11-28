@@ -1098,7 +1098,27 @@ export default function InvoicePage() {
                       discount_amount: loadedInvoice?.discount_amount ?? invoiceData.discountAmount ?? 0,
                       payment_method: loadedInvoice?.payment_method || order?.payment_method || 'cash',
                       created_at: loadedInvoice?.invoice_date || invoiceData.invoiceDate || new Date().toISOString(),
-                      items: invoiceData.items.map(item => ({
+                      // Lignes ENREGISTRÉES de la facture (invoices.items) : elles portent
+                      // product_id / variante / unité. Sans elles, la caisse recevait un
+                      // identifiant fabriqué (description-prix) : stock non déduit et
+                      // facture réenregistrée avec des produits invalides.
+                      items: (Array.isArray((loadedInvoice as any)?.items) && (loadedInvoice as any).items.some((it: any) => it?.product_id))
+                        ? (loadedInvoice as any).items.map((it: any, idx: number) => ({
+                            id: `${editingInvoiceId}-${idx}`,
+                            product_id: it.product_id,
+                            primary_variant_id: it.primary_variant_id || '',
+                            unit_type: it.unit_type || 'unit',
+                            pricing_tier: it.pricing_tier || 'auto',
+                            name_ar: it.product_name || it.product_name_ar || it.description_ar || '',
+                            unit_price: Number(it.unit_price || 0),
+                            customPrice: Number(it.unit_price || 0),
+                            quantity: Number(it.quantity || 0),
+                            total: Number(it.total ?? Number(it.unit_price || 0) * Number(it.quantity || 0)),
+                            is_gift: !!it.is_gift,
+                            discount_percent: Number(it.discount_percent || 0),
+                            original_unit_price: Number(it.original_unit_price ?? it.unit_price ?? 0),
+                          }))
+                        : invoiceData.items.map(item => ({
                         id: `${editingInvoiceId}-${item.description}-${item.unitPrice}`,
                         primary_variant_id: '',
                         name_ar: item.description,

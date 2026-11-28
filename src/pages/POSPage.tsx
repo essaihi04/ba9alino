@@ -373,14 +373,19 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             quantity: quantity,
             unit_price: unitPrice,
             total: lineTotal,
-            unit_type: 'unit',
-            pricing_tier: 'auto',
+            // Conserver l'unité réelle (carton/kilo...) : sinon 2 cartons repris
+            // étaient re-déduits comme 2 unités.
+            unit_type: item.unit_type || 'unit',
+            pricing_tier: item.pricing_tier || 'auto',
             customPrice: unitPrice,
             deleted: false,
             image_url: item.image_url,
-            is_gift: false,
-            discount_percent: 0,
-            original_unit_price: unitPrice
+            is_gift: !!item.is_gift,
+            discount_percent: Number(item.discount_percent || 0),
+            original_unit_price: Number(item.original_unit_price ?? unitPrice),
+            // Prix déjà convenu sur la facture/commande : ne pas le recalculer
+            // si l'on change de client dans la caisse.
+            price_locked: true,
           }
         })
         
@@ -2395,15 +2400,55 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       let invoiceNumber = currentInvoice.invoice_number
       const resolvedClientName = selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name || 'عميل عام'
 
+      // ---- Ce qui est DÉJÀ payé (reprise de facture / acompte de commande) ----
+      // Sans cela, reprendre une facture à crédit déjà partiellement payée, ou
+      // livrer une commande avec acompte, ré-encaissait le montant total.
+      const rawInvoiceIdEarly = String(currentInvoice.id || '')
+      const isEditingExistingEarly = Boolean(
+        rawInvoiceIdEarly &&
+        !rawInvoiceIdEarly.startsWith('temp_') &&
+        !rawInvoiceIdEarly.startsWith('draft-') &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawInvoiceIdEarly)
+      )
+      let existingInvoiceRow: any = null
+      let alreadyPaid = 0
+      let orderDepositPaymentIds: string[] = []
+      if (isEditingExistingEarly) {
+        const { data: existingRow } = await supabase
+          .from('invoices')
+          .select('id, items, paid_amount, warehouse_id, cash_session_id, employee_id, invoice_date')
+          .eq('id', rawInvoiceIdEarly)
+          .maybeSingle()
+        existingInvoiceRow = existingRow || null
+        alreadyPaid = Number(existingRow?.paid_amount || 0)
+      } else if (currentInvoice.order_id) {
+        // Acomptes enregistrés sur la commande, pas encore rattachés à une facture
+        const { data: deposits } = await supabase
+          .from('payments')
+          .select('id, amount')
+          .eq('order_id', currentInvoice.order_id)
+          .is('invoice_id', null)
+        orderDepositPaymentIds = (deposits || []).map((p: any) => String(p.id))
+        alreadyPaid = (deposits || []).reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0)
+      }
+
       // Fixer explicitement paid_amount selon le mode de paiement avant de sauvegarder
       const isDebtSale = paymentMethod === 'debt'
+      const totalDue = Number(currentInvoice.total_amount || 0)
       if (isDebtSale) {
-        currentInvoice.paid_amount = 0
-        currentInvoice.remaining_amount = currentInvoice.total_amount
+        // Vente à crédit : on conserve ce qui a déjà été payé (acompte / reprise)
+        currentInvoice.paid_amount = Math.min(alreadyPaid, totalDue)
       } else {
-        currentInvoice.paid_amount = currentInvoice.total_amount
-        currentInvoice.remaining_amount = 0
+        currentInvoice.paid_amount = totalDue
       }
+      currentInvoice.remaining_amount = Math.max(0, totalDue - currentInvoice.paid_amount)
+      // Seul le montant NOUVEAU est encaissé dans cette session de caisse
+      const newPaymentAmount = Math.max(0, Number(currentInvoice.paid_amount || 0) - alreadyPaid)
+      // Statut dérivé du montant réellement payé (le mode affiché pouvait rester
+      // 'draft' et enregistrer une vente payée comme brouillon).
+      const derivedInvoiceStatus = currentInvoice.paid_amount >= totalDue - 0.0001
+        ? 'paid'
+        : currentInvoice.paid_amount > 0 ? 'sent' : 'draft'
 
       const buildInvoiceInsert = (num: string, includeDiscounts = true) => ({
         invoice_number: num,
@@ -2426,9 +2471,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         // Priorité au vendeur d'origine de la commande (le caissier sinon)
         employee_id: orderEmployeeId || cashSession.employee_id,
         warehouse_id: cashSession.warehouse_id,
-        status: currentInvoice.status === 'credit' ? 'draft' :
-                currentInvoice.status === 'partial' ? 'sent' :
-                currentInvoice.status === 'paid' ? 'paid' : 'draft',
+        status: derivedInvoiceStatus,
         items: currentInvoice.lines?.filter(line => !line.deleted).map(line => ({
           product_id: line.product_id,
           primary_variant_id: (line as any).primary_variant_id,
@@ -2444,19 +2487,26 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         }))
       })
 
-      const rawInvoiceId = String(currentInvoice.id || '')
-      const isEditingExistingInvoice = Boolean(
-        rawInvoiceId &&
-        !rawInvoiceId.startsWith('temp_') &&
-        !rawInvoiceId.startsWith('draft-') &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawInvoiceId)
-      )
+      const isEditingExistingInvoice = isEditingExistingEarly
+
+      // Reprise d'une facture : on conserve sa date, sa session de caisse, son
+      // dépôt et son vendeur d'origine (sinon la vente d'hier basculait dans la
+      // session du jour et faussait la clôture de caisse).
+      const buildInvoiceUpdate = (num: string, includeDiscounts = true) => {
+        const payload: any = buildInvoiceInsert(num, includeDiscounts)
+        if (existingInvoiceRow?.invoice_date) delete payload.invoice_date
+        if (existingInvoiceRow?.cash_session_id) delete payload.cash_session_id
+        if (existingInvoiceRow?.warehouse_id) delete payload.warehouse_id
+        if (existingInvoiceRow?.employee_id) delete payload.employee_id
+        delete payload.due_date
+        return payload
+      }
 
       let invoice: any = null
       let invoiceError: any = null
 
       if (isEditingExistingInvoice) {
-        const updatePayload = buildInvoiceInsert(invoiceNumber, true)
+        const updatePayload = buildInvoiceUpdate(invoiceNumber, true)
         const updateRes = await supabase
           .from('invoices')
           .update(updatePayload)
@@ -2491,7 +2541,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         } else if (invoiceError && String(invoiceError?.message || '').toLowerCase().includes('discount')) {
           const retryUpdate = await supabase
             .from('invoices')
-            .update(buildInvoiceInsert(invoiceNumber, false))
+            .update(buildInvoiceUpdate(invoiceNumber, false))
             .eq('id', currentInvoice.id)
             .select()
             .maybeSingle()
@@ -2568,7 +2618,18 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           ? 'check'
           : 'credit'
 
-      if (currentInvoice.paid_amount > 0 && invoice?.id) {
+      // Rattacher les acomptes de la commande à la facture créée (ils comptent
+      // désormais dans son paid_amount ; ils ne doivent pas être ré-encaissés).
+      if (orderDepositPaymentIds.length > 0 && invoice?.id) {
+        const { error: linkErr } = await supabase
+          .from('payments')
+          .update({ invoice_id: invoice.id })
+          .in('id', orderDepositPaymentIds)
+        if (linkErr) console.warn('Rattachement des acomptes à la facture impossible:', linkErr)
+      }
+
+      // N'encaisser que le montant NOUVEAU (différence avec le déjà payé).
+      if (newPaymentAmount > 0 && invoice?.id) {
 
         const { error: paymentError } = await supabase
           .from('payments')
@@ -2576,7 +2637,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             invoice_id: invoice.id,
             client_id: clientId,
             payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            amount: currentInvoice.paid_amount,
+            amount: newPaymentAmount,
             payment_method: normalizedPaymentMethod,
             payment_date: new Date().toISOString(),
             status: 'completed',
@@ -2678,13 +2739,34 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         }
       }
 
-      // Mettre à jour le stock
-      for (const line of currentInvoice.lines?.filter(line => !line.deleted) || []) {
-        const saleQty = Number(line.quantity) || 0
-        if (saleQty <= 0) continue
+      // Mettre à jour le stock — par ÉCART (delta) entre les nouvelles lignes et,
+      // en cas de reprise, les lignes déjà enregistrées. Avant : chaque reprise
+      // re-déduisait TOUTES les lignes (facture de 10 → reprise à 8 = -18) et une
+      // ligne supprimée n'était jamais rendue au stock.
+      // qty > 0 : à déduire ; qty < 0 : à remettre en stock.
+      const stockWarehouseId: string | null = existingInvoiceRow?.warehouse_id || cashSession?.warehouse_id || null
+      const stockDeltas = new Map<string, { product_id: string; primary_variant_id: string; unit_type: string; qty: number }>()
+      const addStockDelta = (pid: any, pvid: any, ut: any, qty: number) => {
+        if (!pid || !qty) return
+        const key = `${pid}|${pvid || ''}|${ut || 'unit'}`
+        const prev = stockDeltas.get(key)
+        if (prev) prev.qty += qty
+        else stockDeltas.set(key, { product_id: String(pid), primary_variant_id: String(pvid || ''), unit_type: String(ut || 'unit'), qty })
+      }
+      for (const l of currentInvoice.lines?.filter(l => !l.deleted) || []) {
+        addStockDelta(l.product_id, (l as any).primary_variant_id, (l as any).unit_type, Number(l.quantity) || 0)
+      }
+      for (const it of ((existingInvoiceRow?.items || []) as any[])) {
+        addStockDelta(it?.product_id, it?.primary_variant_id, it?.unit_type, -(Number(it?.quantity) || 0))
+      }
 
-        const primaryVariantId = String((line as any).primary_variant_id || '')
-        const unitType = String((line as any).unit_type || 'unit')
+      for (const delta of stockDeltas.values()) {
+        const line = { product_id: delta.product_id }
+        const saleQty = delta.qty
+        if (!saleQty) continue
+
+        const primaryVariantId = delta.primary_variant_id
+        const unitType = delta.unit_type
 
         const { data: variants } = await supabase
           .from('product_variants')
@@ -2796,27 +2878,37 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           }
         }
 
-        // Also decrement warehouse_stock.quantity (read by StockPage when warehouse selected)
-        {
-          const { data: wsRows } = await supabase
+        // warehouse_stock.quantity — UNIQUEMENT le dépôt de la vente (celui de la
+        // facture d'origine en cas de reprise, sinon celui de la session de caisse).
+        // Avant : si ce dépôt n'avait pas de ligne pour le produit, on décrémentait
+        // la première ligne trouvée, c'est-à-dire le stock d'un AUTRE dépôt.
+        if (stockWarehouseId) {
+          const { data: wsRow, error: wsErr } = await supabase
             .from('warehouse_stock')
-            .select('id, quantity, warehouse_id')
+            .select('id, quantity')
             .eq('product_id', line.product_id)
+            .eq('warehouse_id', stockWarehouseId)
+            .maybeSingle()
 
-          if (Array.isArray(wsRows) && wsRows.length > 0) {
-            // Prefer current cash session warehouse if it matches one of the rows
-            const cashWh = cashSession?.warehouse_id
-            const wsRow = (cashWh ? wsRows.find((r: any) => r.warehouse_id === cashWh) : null)
-              || wsRows[0]
-            if (wsRow?.id) {
-              await supabase
-                .from('warehouse_stock')
-                .update({
-                  quantity: Math.max(0, Number(wsRow.quantity || 0) - baseDelta),
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', wsRow.id)
-            }
+          if (wsErr) {
+            console.error('[STOCK] warehouse_stock read failed', wsErr)
+          } else if (wsRow?.id) {
+            const { error: wsUpdErr } = await supabase
+              .from('warehouse_stock')
+              .update({
+                quantity: Math.max(0, Number(wsRow.quantity || 0) - baseDelta),
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', wsRow.id)
+            if (wsUpdErr) console.error('[STOCK] warehouse_stock update failed', wsUpdErr)
+          } else if (baseDelta < 0) {
+            // Remise en stock dans un dépôt qui n'avait pas encore ce produit
+            const { error: wsInsErr } = await supabase
+              .from('warehouse_stock')
+              .insert({ warehouse_id: stockWarehouseId, product_id: line.product_id, quantity: -baseDelta, min_alert_level: 0 })
+            if (wsInsErr) console.error('[STOCK] warehouse_stock insert failed', wsInsErr)
+          } else {
+            console.warn('[STOCK] produit absent du dépôt de la vente, warehouse_stock non modifié', line.product_id, stockWarehouseId)
           }
         }
       }
