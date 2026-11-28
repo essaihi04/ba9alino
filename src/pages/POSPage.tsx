@@ -2889,8 +2889,21 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           </div>
         </div>
       `
-    } else if (type === 'ticket') {
-      // Ticket 80mm - Format compact (model-like)
+    } else if (type === 'ticket' || type === 'order') {
+      // Ticket 80mm - Format compact (model-like). Le bon de commande utilise
+      // EXACTEMENT la même mise en page que le ticket de vente (demande client),
+      // seul le titre du document change.
+      const docTitle = type === 'order' ? 'بون الطلب' : 'تذكرة البيع'
+      const unitLabel = (u?: string) => {
+        switch (String(u || 'unit')) {
+          case 'carton': return 'كرتون'
+          case 'kilo': case 'kg': return 'كيلو'
+          case 'litre': return 'لتر'
+          case 'paquet': case 'pack': return 'باكيت'
+          case 'sac': return 'كيس'
+          default: return 'وحدة'
+        }
+      }
       const ticketDate = new Date(confirmedInvoice.created_at)
       const ticketDateStr = ticketDate.toLocaleDateString('fr-FR')
       const ticketTimeStr = ticketDate.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -2903,7 +2916,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         <div style="direction: rtl; font-family: monospace; color: #000; width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; padding: 3mm; font-size: 14px; line-height: 1.35; font-weight: bold;">
           <div style="text-align: center; margin-bottom: 6px;">
             <div style="font-size: 20px; font-weight: bold;">${companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'}</div>
-            <div style="font-size: 16px; font-weight: bold;">${companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'}</div>
+            <div style="font-size: 16px; font-weight: bold;">${docTitle}</div>
             ${companyInfo.address_ar ? `<div style=\"font-size: 12px;\">${companyInfo.address_ar}</div>` : ''}
             ${companyInfo.phone ? `<div style=\"font-size: 12px;\">${companyInfo.phone}</div>` : ''}
           </div>
@@ -2952,7 +2965,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               ${confirmedInvoice.lines.filter(l => !l.deleted).map(line => `
                 <tr>
                   <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${line.quantity}</td>
-                  <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">وحدة</td>
+                  <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${unitLabel((line as any).unit_type)}</td>
                   <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${(line.unit_price || 0).toFixed(2)}</td>
                   <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${line.product_name_ar}</td>
                   <td style=\"padding: 4px 2px; text-align: left; word-break: break-word; border: 1px solid #000;\">${(line.total || 0).toFixed(2)}</td>
@@ -3001,52 +3014,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
           <div style="text-align: center; margin-top: 10px; border-top: 1px dashed #000; padding-top: 8px; font-size: 12px;">
             شكرا لثقتكم بنا
-          </div>
-        </div>
-      `
-    } else if (type === 'order') {
-      // Commande - Format simplifié
-      printContent = `
-        <div style="direction: rtl; font-family: Arial, sans-serif; color: black; max-width: 80mm; margin: 0 auto; padding: 15px;">
-          <div style="text-align: center; margin-bottom: 20px; border-bottom: 2px solid black; padding-bottom: 10px;">
-            <h1 style="font-size: 20px; margin: 0; color: black;">طلب شراء</h1>
-            <p style="margin: 5px 0; color: black;">${companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'}</p>
-          </div>
-          
-          <div style="margin-bottom: 15px;">
-            <p style="margin: 3px 0; color: black;"><strong>رقم الطلب:</strong> ${confirmedInvoice.invoice_number}</p>
-            <p style="margin: 3px 0; color: black;"><strong>التاريخ:</strong> ${new Date(confirmedInvoice.created_at).toLocaleDateString('ar-DZ')}</p>
-            <p style="margin: 3px 0; color: black;"><strong>العميل:</strong> ${confirmedInvoice.client_name}</p>
-          </div>
-          
-          <div style="margin-bottom: 15px;">
-            <h3 style="margin: 5px 0; color: black; text-decoration: underline;">المنتجات:</h3>
-            ${confirmedInvoice.lines.filter(l => !l.deleted).map((line, index) => `
-              <div style="margin-bottom: 8px; padding: 5px; border-bottom: 1px dotted black;">
-                <div style="color: black; font-weight: bold;">${index + 1}. ${line.product_name_ar}</div>
-                <div style="color: black; font-size: 12px;">الكمية: ${line.quantity} | الثمن: ${(line.unit_price || 0).toFixed(2)} MAD | الإجمالي: ${(line.total || 0).toFixed(2)} MAD</div>
-              </div>
-            `).join('')}
-          </div>
-          
-          <div style="border-top: 2px solid black; padding-top: 10px;">
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-              <span style="color: black;">الإجمالي:</span>
-              <span style="color: black;">${confirmedInvoice.subtotal.toFixed(2)} MAD</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-              <span style="color: black;">الدفع:</span>
-              <span style="color: black;">${confirmedInvoice.paid_amount.toFixed(2)} MAD</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 16px;">
-              <span style="color: black;">الباقي:</span>
-              <span style="color: black;">${(confirmedInvoice.total_with_tva - confirmedInvoice.paid_amount).toFixed(2)} MAD</span>
-            </div>
-          </div>
-          
-          <div style="text-align: center; margin-top: 20px;">
-            <p style="margin: 5px 0; color: black;">_________________________</p>
-            <p style="margin: 5px 0; color: black; font-size: 12px;">توقيع العميل</p>
           </div>
         </div>
       `

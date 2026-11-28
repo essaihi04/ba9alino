@@ -1885,66 +1885,96 @@ export default function OrdersPage() {
       const printWindow = window.open('', '_blank', 'width=420,height=900')
       if (!printWindow) return
 
+      // Même mise en page que le ticket de vente de la caisse (demande client :
+      // « le bon des commandes comme celui des ventes »).
+      let companyInfo: any = {}
+      try { companyInfo = JSON.parse(localStorage.getItem('companyInfo') || '{}') || {} } catch { companyInfo = {} }
+      const companyName = companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'
+      const unitLabel = (u?: string) => {
+        switch (String(u || 'unit')) {
+          case 'carton': return 'كرتون'
+          case 'kilo': case 'kg': return 'كيلو'
+          case 'litre': return 'لتر'
+          case 'paquet': case 'pack': return 'باكيت'
+          case 'sac': return 'كيس'
+          default: return 'وحدة'
+        }
+      }
+      const cell = 'padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;'
+
       const html = `
         <html>
           <head>
-            <title>Ticket ${order.order_number}</title>
-            <style>
-              @page { size: 80mm auto; margin: 0; }
-              body { font-family: monospace; direction: rtl; margin: 0; padding: 3mm; color: #000; box-sizing: border-box; }
-              .ticket { width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; font-size: 13px; font-weight: bold; }
-              .center { text-align: center; }
-              .row { display: flex; justify-content: space-between; gap: 8px; }
-              .sep { border-top: 1px dashed #000; margin: 6px 0; padding-top: 6px; }
-              table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
-              th, td { border: 1px solid #000; padding: 3px; word-break: break-word; }
-              th { background: #f5f5f5; }
-              col.c-qty { width: 14%; }
-              col.c-price { width: 18%; }
-              col.c-name { width: 44%; }
-              col.c-total { width: 24%; }
-            </style>
+            <title>بون الطلب ${order.order_number || ''}</title>
+            <style>@page { size: 80mm auto; margin: 0; } body { margin: 0; }</style>
           </head>
           <body>
-            <div class="ticket">
-              <div class="center">
-                <div style="font-size:18px;">BA9ALINO</div>
-                <div>طلب / Ticket</div>
+            <div style="direction: rtl; font-family: monospace; color: #000; width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; padding: 3mm; font-size: 14px; line-height: 1.35; font-weight: bold;">
+              <div style="text-align: center; margin-bottom: 6px;">
+                <div style="font-size: 20px; font-weight: bold;">${companyName}</div>
+                <div style="font-size: 16px; font-weight: bold;">بون الطلب</div>
+                ${companyInfo.address_ar ? `<div style="font-size: 12px;">${companyInfo.address_ar}</div>` : ''}
+                ${companyInfo.phone ? `<div style="font-size: 12px;">${companyInfo.phone}</div>` : ''}
               </div>
-              <div class="sep">
-                <div class="row"><span>رقم الطلب</span><span>${order.order_number || ''}</span></div>
-                <div class="row"><span>التاريخ</span><span>${createdAt.toLocaleDateString('fr-FR')} ${createdAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></div>
-                <div class="row"><span>الزبون</span><span>${order.client?.company_name_ar || ''}</span></div>
+
+              <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 6px 0; margin: 6px 0;">
+                <div style="display: flex; justify-content: space-between;">
+                  <div>رقم الطلب :</div>
+                  <div>${order.order_number || ''}</div>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                  <div>التاريخ :</div>
+                  <div>${createdAt.toLocaleDateString('fr-FR')} - ${createdAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                  <div>الزبون :</div>
+                  <div style="max-width: 46mm; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${order.client?.company_name_ar || ''}</div>
+                </div>
               </div>
-              <table>
+
+              <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; border: 1px solid #000;">
                 <colgroup>
-                  <col class="c-qty" />
-                  <col class="c-price" />
-                  <col class="c-name" />
-                  <col class="c-total" />
+                  <col style="width: 12%;" />
+                  <col style="width: 12%;" />
+                  <col style="width: 16%;" />
+                  <col style="width: 38%;" />
+                  <col style="width: 22%;" />
                 </colgroup>
                 <thead>
-                  <tr>
-                    <th>الكمية</th>
-                    <th>الثمن</th>
-                    <th>الاسم</th>
-                    <th>المجموع</th>
+                  <tr style="background: #f9f9f9;">
+                    <th style="${cell}">الكمية</th>
+                    <th style="${cell}">الوحدة</th>
+                    <th style="${cell}">الثمن</th>
+                    <th style="${cell}">الاسم</th>
+                    <th style="${cell} text-align: left;">المجموع</th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${items.map((item) => `
+                  ${items.map((item: any) => `
                     <tr>
-                      <td>${Number(item.quantity || 0)}</td>
-                      <td>${Number(item.unit_price || 0).toFixed(2)}</td>
-                      <td>${getOrderItemDisplayName(item)}</td>
-                      <td>${Number(item.line_total || 0).toFixed(2)}</td>
+                      <td style="${cell}">${Number(item.quantity || 0)}</td>
+                      <td style="${cell}">${unitLabel(item.unit_type)}</td>
+                      <td style="${cell}">${Number(item.unit_price || 0).toFixed(2)}</td>
+                      <td style="${cell}">${getOrderItemDisplayName(item)}</td>
+                      <td style="${cell} text-align: left;">${Number(item.line_total || 0).toFixed(2)}</td>
                     </tr>
                   `).join('')}
                 </tbody>
               </table>
-              <div class="sep">
-                <div class="row"><span>عدد المواد</span><span>${totalQty}</span></div>
-                <div class="row" style="font-size:16px;"><span>المجموع</span><span>${total.toFixed(2)} MAD</span></div>
+
+              <div style="border-top: 1px dashed #000; margin-top: 6px; padding-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px;">
+                  <div>المجموع</div>
+                  <div>${total.toFixed(2)} DH</div>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-top: 6px;">
+                  <div>مجموع المواد</div>
+                  <div>${totalQty}</div>
+                </div>
+              </div>
+
+              <div style="text-align: center; margin-top: 10px; border-top: 1px dashed #000; padding-top: 8px; font-size: 12px;">
+                شكرا لثقتكم بنا
               </div>
             </div>
             <script>
