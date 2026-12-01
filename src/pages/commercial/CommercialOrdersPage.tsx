@@ -5,7 +5,7 @@ import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save
 import { normalizeSearch } from '../../utils/searchNormalize'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
-import CommercialClientSummary, { SummaryClient } from '../../components/commercial/CommercialClientSummary'
+import ClientSummaryCard, { SummaryClient } from '../../components/ClientSummaryCard'
 
 type OrderStatusFilter = 'all' | 'pending' | 'confirmed' | 'delivered' | 'rejected' | 'cancelled'
 
@@ -519,10 +519,12 @@ export default function CommercialOrdersPage() {
 
         {/* Fiche du client choisi : commandes, payé, reste à payer... */}
         {selectedClient && (
-          <CommercialClientSummary
+          <ClientSummaryCard
             client={selectedClient}
             orders={baseOrders}
             onClear={() => selectClient(null)}
+            onNewOrder={() => navigate(`/commercial/orders/new?client=${selectedClient.id}`)}
+            onPayment={() => navigate(`/commercial/payments?client=${selectedClient.id}`)}
           />
         )}
         {/* Orders List */}

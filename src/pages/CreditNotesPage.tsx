@@ -57,7 +57,7 @@ export default function CreditNotesPage() {
       </div>
 
       {/* Search */}
-      <div className="bg-white rounded-xl shadow-md p-4">
+      <div className="sticky top-0 z-20 bg-white rounded-xl shadow-md p-4">
         <div className="flex items-center space-x-3 bg-gray-50 rounded-lg px-4 py-3">
           <Search size={20} className="text-gray-400" />
           <input

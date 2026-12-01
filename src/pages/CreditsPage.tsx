@@ -816,7 +816,7 @@ export default function CreditsPage() {
       </div>
 
       {/* Filtres */}
-      <div className="bg-white rounded-lg shadow p-2">
+      <div className="sticky top-0 z-20 bg-white rounded-lg shadow p-2">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-2">
           <div className="relative md:col-span-2">
             <Search className="absolute right-2 top-2 text-gray-400" size={14} />

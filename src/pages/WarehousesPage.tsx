@@ -403,7 +403,7 @@ export default function WarehousesPage() {
       </div>
 
       {/* Search */}
-      <div className="bg-white rounded-xl shadow-lg p-6">
+      <div className="sticky top-0 z-20 bg-white rounded-xl shadow-lg p-6">
         <div className="relative">
           <Search className="absolute right-3 top-3 text-gray-400" size={20} />
           <input

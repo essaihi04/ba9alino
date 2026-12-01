@@ -250,7 +250,7 @@ export default function FamiliesPage() {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="bg-white rounded-xl shadow-lg p-6">
+      <div className="sticky top-0 z-20 bg-white rounded-xl shadow-lg p-6">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <h1 className="text-2xl font-bold text-gray-800">العائلات</h1>
           <div className="relative w-full md:w-96">

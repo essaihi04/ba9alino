@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { supabase } from '../../lib/supabase'
+import { supabase } from '../lib/supabase'
 import { Phone, MapPin, Plus, Wallet, X, FileText, Receipt } from 'lucide-react'
 
 // Fiche résumé d'un client pour le commercial : commandes, montants facturés,
@@ -19,7 +18,7 @@ export interface SummaryOrder {
   id: string
   total_amount: number | null
   order_date: string
-  created_at: string
+  created_at?: string
   status: string
 }
 
@@ -27,6 +26,9 @@ interface Props {
   client: SummaryClient
   orders: SummaryOrder[]
   onClear: () => void
+  onNewOrder?: () => void
+  onPayment?: () => void
+  paymentLabel?: string
 }
 
 const money = (n: number) => `${(Number(n) || 0).toFixed(2)} MAD`
@@ -54,8 +56,7 @@ const invoiceRemaining = (inv: any) => {
   return Math.max(0, Number(inv.remaining_amount ?? inv.amount_due ?? total) || 0)
 }
 
-export default function CommercialClientSummary({ client, orders, onClear }: Props) {
-  const navigate = useNavigate()
+export default function ClientSummaryCard({ client, orders, onClear, onNewOrder, onPayment, paymentLabel }: Props) {
   const [invoices, setInvoices] = useState<any[]>([])
   const [payments, setPayments] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -160,21 +161,27 @@ export default function CommercialClientSummary({ client, orders, onClear }: Pro
         </div>
       </div>
 
-      {/* Actions rapides */}
-      <div className="flex gap-2 px-3 pb-3">
-        <button
-          onClick={() => navigate(`/commercial/orders/new?client=${client.id}`)}
-          className="flex-1 bg-orange-600 text-white py-2 rounded-lg font-bold text-sm flex items-center justify-center gap-1 active:bg-orange-700"
-        >
-          <Plus size={16} /> طلب جديد
-        </button>
-        <button
-          onClick={() => navigate(`/commercial/payments?client=${client.id}`)}
-          className="flex-1 bg-green-600 text-white py-2 rounded-lg font-bold text-sm flex items-center justify-center gap-1 active:bg-green-700"
-        >
-          <Wallet size={16} /> تسجيل دفعة
-        </button>
-      </div>
+      {/* Actions rapides (fournies par la page : commercial ou admin) */}
+      {(onNewOrder || onPayment) && (
+        <div className="flex gap-2 px-3 pb-3">
+          {onNewOrder && (
+            <button
+              onClick={onNewOrder}
+              className="flex-1 bg-orange-600 text-white py-2 rounded-lg font-bold text-sm flex items-center justify-center gap-1 active:bg-orange-700"
+            >
+              <Plus size={16} /> طلب جديد
+            </button>
+          )}
+          {onPayment && (
+            <button
+              onClick={onPayment}
+              className="flex-1 bg-green-600 text-white py-2 rounded-lg font-bold text-sm flex items-center justify-center gap-1 active:bg-green-700"
+            >
+              <Wallet size={16} /> {paymentLabel || 'تسجيل دفعة'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Factures non soldées */}
       <div className="border-t px-3 py-2">

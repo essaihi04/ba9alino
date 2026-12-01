@@ -1,11 +1,12 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
-import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer } from 'lucide-react'
+import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer, User } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useNavigate } from 'react-router-dom'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch } from '../utils/searchNormalize'
+import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 
 interface Order {
   id: string
@@ -133,6 +134,8 @@ export default function OrdersPage() {
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showCreateClientModal, setShowCreateClientModal] = useState(false)
   const [clients, setClients] = useState<any[]>([])
+  // Client choisi dans la recherche : affiche sa fiche et filtre ses commandes
+  const [selectedClient, setSelectedClient] = useState<SummaryClient | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('')
   const [productSearchTerm, setProductSearchTerm] = useState('')
@@ -607,7 +610,8 @@ export default function OrdersPage() {
       const { data, error } = await supabase
         .from('clients')
         .select('id, company_name_ar, company_name_en, address, city, contact_person_phone, subscription_tier')
-        .eq('is_active', true)
+        // is_active est NULL pour beaucoup de clients : ne pas les exclure
+        .or('is_active.is.null,is_active.eq.true')
         .order('company_name_ar')
       
       if (error) throw error
@@ -2047,15 +2051,21 @@ export default function OrdersPage() {
   const filteredOrders = useMemo(() => {
     let filtered = orders
 
-    // Search filter
-    const s = searchTerm.trim().toLowerCase()
-    if (s) {
-      filtered = filtered.filter(order => {
-        const number = String(order.order_number || '').toLowerCase()
-        const clientName = String(order.client?.company_name_ar || '').toLowerCase()
-        const email = String(order.client?.contact_person_email || '').toLowerCase()
-        return number.includes(s) || clientName.includes(s) || email.includes(s)
-      })
+    // Client choisi (fiche client) : seulement ses commandes
+    if (selectedClient) {
+      filtered = filtered.filter(order => order.client_id === selectedClient.id)
+    }
+
+    // Search filter (arabe normalisé : أ/إ/ا, ى/ي, ة/ه...) — numéro, client, téléphone
+    const s = normalizeSearch(searchTerm)
+    if (s && !selectedClient) {
+      filtered = filtered.filter(order =>
+        normalizeSearch(order.order_number).includes(s) ||
+        normalizeSearch(order.client?.company_name_ar).includes(s) ||
+        normalizeSearch(order.client?.contact_person_phone).includes(s) ||
+        normalizeSearch((order as any).phone).includes(s) ||
+        normalizeSearch(order.client?.contact_person_email).includes(s)
+      )
     }
 
     // Status filter
@@ -2081,7 +2091,37 @@ export default function OrdersPage() {
     }
 
     return filtered
-  }, [orders, searchTerm, filterStatus, filterPayment, dateRange])
+  }, [orders, searchTerm, filterStatus, filterPayment, dateRange, selectedClient])
+
+  // Toutes les commandes du client choisi (sans les autres filtres) pour sa fiche
+  const selectedClientOrders = useMemo(
+    () => (selectedClient ? orders.filter(o => o.client_id === selectedClient.id) : []),
+    [orders, selectedClient]
+  )
+
+  // Suggestions de clients pendant la recherche : un clic ouvre sa fiche
+  const clientSuggestions = useMemo(() => {
+    const s = normalizeSearch(searchTerm)
+    if (!s || selectedClient) return []
+    return clients
+      .filter((c: any) =>
+        normalizeSearch(c.company_name_ar).includes(s) ||
+        normalizeSearch(c.contact_person_phone).includes(s))
+      .slice(0, 8)
+  }, [clients, searchTerm, selectedClient])
+
+  const selectClientForOrders = (client: SummaryClient | null) => {
+    setSelectedClient(client)
+    setSearchTerm('')
+    setCurrentPage(1)
+    clearSelection()
+  }
+
+  // « Nouvelle commande » depuis la fiche : ouvre le formulaire avec ce client
+  const openCreateOrderForClient = (clientId: string) => {
+    setShowCreateModal(true)
+    handleClientChange(clientId)
+  }
 
   const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE))
   const safeOrderPage = Math.min(currentPage, totalOrderPages)
@@ -2200,35 +2240,104 @@ export default function OrdersPage() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="bg-white rounded-lg shadow p-3">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-          <div className="relative">
-            <Search className="absolute right-3 top-2.5 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="البحث عن طلب..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pr-9 pl-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <div className="absolute left-2 top-1.5 flex gap-1">
-              <button 
-                onClick={() => setShowCreateModal(true)}
-                className="bg-green-600 text-white px-2 py-1 rounded text-xs flex items-center gap-1 hover:bg-green-700"
+      {/* Recherche FIXE en haut (ne passe plus sous l'en-tête en défilant) :
+          client (nom / téléphone) ou numéro de commande */}
+      <div className="sticky top-0 z-20 bg-white rounded-lg shadow-md p-3 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!selectedClient ? (
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="absolute right-3 top-2.5 w-4 h-4 text-gray-400" />
+              <input
+                type="search"
+                placeholder="ابحث عن عميل (الاسم أو الهاتف) أو رقم طلب..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pr-9 pl-8 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute left-2 top-2 text-gray-400 hover:text-gray-600"
+                  aria-label="مسح البحث"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex-1 min-w-[220px] flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+              <User className="w-4 h-4 text-blue-600 flex-shrink-0" />
+              <span className="flex-1 min-w-0 text-sm font-bold text-gray-800 truncate">
+                طلبات {selectedClient.company_name_ar} ({selectedClientOrders.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => selectClientForOrders(null)}
+                className="text-gray-400 hover:text-gray-600"
+                aria-label="إلغاء اختيار العميل"
               >
-                <Plus className="w-3 h-3" />
-                طلب جديد
-              </button>
-              <button 
-                onClick={() => setShowDraftsModal(true)}
-                className="bg-orange-600 text-white px-2 py-1 rounded text-xs flex items-center gap-1 hover:bg-orange-700"
-              >
-                <Save className="w-3 h-3" />
-                المسودات ({drafts.length})
+                <X className="w-4 h-4" />
               </button>
             </div>
+          )}
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="bg-green-600 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1 hover:bg-green-700"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            طلب جديد
+          </button>
+          <button
+            onClick={() => setShowDraftsModal(true)}
+            className="bg-orange-600 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1 hover:bg-orange-700"
+          >
+            <Save className="w-3.5 h-3.5" />
+            المسودات ({drafts.length})
+          </button>
+        </div>
+
+        {/* Suggestions de clients : un clic ouvre sa fiche */}
+        {clientSuggestions.length > 0 && (
+          <div className="border rounded-lg divide-y max-h-64 overflow-y-auto">
+            {clientSuggestions.map((c: any) => {
+              const count = orders.filter(o => o.client_id === c.id).length
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => selectClientForOrders(c)}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-right hover:bg-blue-50"
+                >
+                  <User className="w-4 h-4 text-blue-500 flex-shrink-0" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-gray-800 truncate">{c.company_name_ar}</span>
+                    {c.contact_person_phone && (
+                      <span className="block text-xs text-gray-500">{c.contact_person_phone}</span>
+                    )}
+                  </span>
+                  <span className="text-xs text-gray-500 whitespace-nowrap">{count} طلب</span>
+                </button>
+              )
+            })}
           </div>
+        )}
+      </div>
+
+      {/* Fiche du client choisi : commandes, facturé, payé, reste à payer... */}
+      {selectedClient && (
+        <ClientSummaryCard
+          client={selectedClient}
+          orders={selectedClientOrders}
+          onClear={() => selectClientForOrders(null)}
+          onNewOrder={() => openCreateOrderForClient(selectedClient.id)}
+          onPayment={() => navigate(`/client-tracking/${selectedClient.id}`)}
+          paymentLabel="الحساب والدفعات"
+        />
+      )}
+
+      {/* Filters */}
+      <div className="bg-white rounded-lg shadow p-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}

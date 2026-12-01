@@ -472,7 +472,7 @@ export default function PaymentsPage() {
       </div>
 
       {/* البحث والفلاتر */}
-      <div className="bg-white rounded-xl shadow-lg p-4">
+      <div className="sticky top-0 z-20 bg-white rounded-xl shadow-lg p-4">
         <div className="flex flex-wrap items-center gap-3">
           {/* بحث */}
           <div className="relative flex-1 min-w-[200px]">
