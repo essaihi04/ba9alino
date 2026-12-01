@@ -108,8 +108,10 @@ export default function ExpensesPage() {
         source: 'expense'
       }))
 
-      const merged = [...salaryExpenses, ...normalExpenses].sort((a, b) =>
-        String(b.date).localeCompare(String(a.date))
+      // Les plus récentes EN HAUT : par date, puis par heure de création
+      const merged = [...salaryExpenses, ...normalExpenses].sort((a: any, b: any) =>
+        String(b.date).localeCompare(String(a.date)) ||
+        String(b.created_at || '').localeCompare(String(a.created_at || ''))
       )
 
       setEmployees(employeesRes.data || [])

@@ -91,12 +91,14 @@ export default function SupplierCreditsPage() {
         .select('*')
         .eq('status', 'received')
         .order('purchase_date', { ascending: false })
+        .order('created_at', { ascending: false, nullsFirst: false })
 
       // Load payments
       const { data: paymentsData } = await supabase
         .from('supplier_payments')
         .select('*')
         .order('payment_date', { ascending: false })
+        .order('created_at', { ascending: false, nullsFirst: false })
 
       setSuppliers(suppliersData || [])
       setPurchases(purchasesData || [])

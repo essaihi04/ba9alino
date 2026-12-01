@@ -273,6 +273,8 @@ export default function PurchasesPage() {
       const { data, error } = await supabase
         .from('purchases')
         .select('*, supplier:suppliers(*)')
+        // Les plus récents EN HAUT
+        .order('created_at', { ascending: false, nullsFirst: false })
         .order('purchase_date', { ascending: false })
 
       if (error) throw error

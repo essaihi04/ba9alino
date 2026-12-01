@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout, { CommercialSecondaryNav } from '../../components/commercial/CommercialLayout'
 import { 
   ShoppingCart, 
@@ -90,7 +91,7 @@ export default function CommercialDashboardPage() {
       const { data: myClients, error: clientsError } = await supabase
         .from('clients')
         .select('id')
-        .eq('created_by', commercialId)
+        .or(commercialClientsFilter(commercialId))
 
       if (clientsError) {
         console.error('Error fetching clients:', clientsError)

@@ -470,6 +470,9 @@ export default function OrdersPage() {
       let { data, error } = await supabase
         .from('orders')
         .select(baseSelect)
+        // Les plus récentes EN HAUT : tri par création (order_date peut être une
+        // simple date sans heure, ce qui mélangeait les commandes du même jour).
+        .order('created_at', { ascending: false, nullsFirst: false })
         .order('order_date', { ascending: false })
 
       if (error) throw error

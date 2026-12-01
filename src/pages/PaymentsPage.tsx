@@ -166,7 +166,10 @@ export default function PaymentsPage() {
     // Sort
     result.sort((a, b) => {
       switch (sortBy) {
-        case 'date_desc': return new Date(b.invoice_date || b.created_at).getTime() - new Date(a.invoice_date || a.created_at).getTime()
+        case 'date_desc':
+          // Les plus récentes EN HAUT (date de facture, puis heure de création)
+          return (new Date(b.invoice_date || b.created_at).getTime() - new Date(a.invoice_date || a.created_at).getTime())
+            || (new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
         case 'date_asc': return new Date(a.invoice_date || a.created_at).getTime() - new Date(b.invoice_date || b.created_at).getTime()
         case 'amount_desc': return (b.total_amount || 0) - (a.total_amount || 0)
         case 'amount_asc': return (a.total_amount || 0) - (b.total_amount || 0)

@@ -149,6 +149,7 @@ export default function ClientTrackingPage() {
         `)
         .eq('client_id', clientId)
         .order('invoice_date', { ascending: false })
+        .order('created_at', { ascending: false, nullsFirst: false })
       
       if (ordersError) throw ordersError
       

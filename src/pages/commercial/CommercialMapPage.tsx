@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, Navigation, Phone, Plus } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 
@@ -50,12 +51,13 @@ export default function CommercialMapPage() {
     }
   }
 
-  const loadClients = async (_commercialId: string) => {
+  const loadClients = async (commercialId: string) => {
     setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('*')
+        .or(commercialClientsFilter(commercialId))
         .order('company_name_ar')
 
       if (error) throw error

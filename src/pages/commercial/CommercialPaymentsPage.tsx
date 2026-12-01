@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { DollarSign, CheckCircle } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 
@@ -47,12 +48,13 @@ export default function CommercialPaymentsPage() {
     loadClients(commercialId)
   }, [navigate])
 
-  const loadClients = async (_commercialId: string) => {
+  const loadClients = async (commercialId: string) => {
     setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('*')
+        .or(commercialClientsFilter(commercialId))
         .order('company_name_ar')
 
       if (error) throw error

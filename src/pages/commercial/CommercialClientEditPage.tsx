@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, MapPinOff, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 
@@ -58,13 +59,15 @@ export default function CommercialClientEditPage() {
     loadClient(id, commercialId)
   }, [id, navigate])
 
-  const loadClient = async (clientId: string, _commercialId: string) => {
+  const loadClient = async (clientId: string, commercialId: string) => {
     setLoading(true)
     try {
+      // Un commercial ne peut ouvrir que ses propres clients
       const { data, error } = await supabase
         .from('clients')
         .select('*')
         .eq('id', clientId)
+        .or(commercialClientsFilter(commercialId))
         .single()
 
       if (error || !data) {
@@ -184,6 +187,7 @@ export default function CommercialClientEditPage() {
           credit_limit: formData.credit_limit ? parseFloat(formData.credit_limit) : 0
         })
         .eq('id', id)
+        .or(commercialClientsFilter(localStorage.getItem('commercial_id') || ''))
 
       if (error) throw error
 

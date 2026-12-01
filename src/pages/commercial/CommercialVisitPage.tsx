@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, Camera, Clock, Save, Navigation, Plus } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 
@@ -62,10 +63,13 @@ export default function CommercialVisitPage() {
 
   const loadClient = async (id: string) => {
     try {
+      const commercialId = localStorage.getItem('commercial_id') || ''
+      // Un commercial ne peut visiter/ouvrir que ses propres clients
       const { data, error } = await supabase
         .from('clients')
         .select('*')
         .eq('id', id)
+        .or(commercialClientsFilter(commercialId))
         .single()
 
       if (error) throw error

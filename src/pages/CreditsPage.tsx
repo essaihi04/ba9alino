@@ -243,7 +243,8 @@ export default function CreditsPage() {
         payments (*)
       `)
       .eq('client_id', clientId)
-      .order('created_at', { ascending: true })
+      // Factures du client : les plus récentes EN HAUT
+      .order('created_at', { ascending: false })
 
     if (data) {
       const invoicesWithPayments = data.map(invoice => ({

@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch } from '../../utils/searchNormalize'
@@ -104,7 +105,8 @@ export default function CommercialNewOrderPage() {
   const inputPad = useInputPad()
   const [searchParams] = useSearchParams()
   const preselectedClientId = searchParams.get('client')
-  const CACHE_KEY = 'commercial_new_order_cache'
+  // v2 : l'ancien cache contenait TOUS les clients (avant le filtre par commercial)
+  const CACHE_KEY = 'commercial_new_order_cache_v2'
   const CACHE_TTL_MS = 2 * 60 * 1000
   // Brouillon de panier persistant : survit à la fermeture de l'app (WebView
   // détruite par Android). On garde le panier et le client sélectionné.
@@ -418,7 +420,7 @@ export default function CommercialNewOrderPage() {
         fetchAllPages('products', 'id, name_ar, sku, price, price_a, price_b, price_c, price_d, price_e, stock, category_id, image_url, is_active_for_commercial', [{ col: 'is_active', val: true }]),
         fetchAllPages('product_variants', 'product_id, price_a, price_b, price_c, price_d, price_e, purchase_price, stock, unit_type, quantity_contained', [{ col: 'is_active', val: true }]),
         supabase.from('product_categories').select('id, name_ar').eq('is_active', true).order('name_ar'),
-        supabase.from('clients').select('*').order('company_name_ar'),
+        supabase.from('clients').select('*').or(commercialClientsFilter(commercialId)).order('company_name_ar'),
         supabase.from('promotions').select('*').eq('is_active', true).order('created_at', { ascending: false })
       ])
 

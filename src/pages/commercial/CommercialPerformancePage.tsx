@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { TrendingUp, DollarSign, ShoppingCart, Users, Calendar } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 
@@ -63,7 +64,7 @@ export default function CommercialPerformancePage() {
         supabase
           .from('clients')
           .select('id')
-          .eq('commercial_id', commercialId)
+          .or(commercialClientsFilter(commercialId))
       ])
 
       if (ordersRes.error) throw ordersRes.error

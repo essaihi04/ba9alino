@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, Users } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
@@ -59,14 +60,14 @@ export default function CommercialClientsPage() {
     loadClients(commercialId)
   }, [navigate])
 
-  const loadClients = async (_commercialId: string) => {
+  const loadClients = async (commercialId: string) => {
     setLoading(true)
     try {
-      // Liste partagée : le commercial voit tous les clients de l'organisation,
-      // comme l'admin (l'isolation entre organisations est assurée par le RLS).
+      // Le commercial ne voit que ses clients (créés par lui ou attribués).
       const { data, error } = await supabase
         .from('clients')
         .select('*')
+        .or(commercialClientsFilter(commercialId))
         .order('created_at', { ascending: false })
 
       if (error) throw error
