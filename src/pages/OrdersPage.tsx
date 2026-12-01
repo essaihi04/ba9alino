@@ -1491,24 +1491,19 @@ export default function OrdersPage() {
         return
       }
 
-      // Sortie de "livré" alors qu'une facture de vente existe : on AUTORISE le
-      // changement (process flexible) après confirmation, mais sans toucher au
-      // stock ni à la facture : la vente a déjà déduit le stock et encaissé,
-      // remettre du stock ici créerait du stock fantôme. Pour annuler la vente
-      // elle-même (stock + paiements), passer par la facture (المبيعات).
-      let skipStockChange = false
+      // Sortie de "livré" : AUTORISÉE (process flexible) après confirmation.
+      // Le statut ne touche jamais au stock : c'est la vente en caisse qui le
+      // déduit. Remettre du stock ici créait du stock fantôme. Pour annuler la
+      // vente elle-même (stock + paiements), passer par la facture (المبيعات).
       if (previousStatus === 'delivered' && newStatus !== 'delivered') {
         const linkedInvoice = await loadLinkedInvoiceForOrder(selectedOrder)
-        if (linkedInvoice?.id) {
-          const ok = window.confirm(
-            `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` +
-            `تغيير الحالة لن يلغي الفاتورة ولن يغير المخزون.\n` +
-            `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
-            `هل تريد تغيير الحالة على أي حال؟`
-          )
-          if (!ok) return
-          skipStockChange = true
-        }
+        const ok = window.confirm(
+          (linkedInvoice?.id ? `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` : '') +
+          `تغيير الحالة لن يلغي الفاتورة ولن يغير المخزون.\n` +
+          `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
+          `هل تريد تغيير الحالة؟`
+        )
+        if (!ok) return
       }
 
       const { error } = await supabase
@@ -1521,10 +1516,6 @@ export default function OrdersPage() {
       if (error) {
         console.error('Update error:', error)
         throw error
-      }
-
-      if (!skipStockChange) {
-        await updateStockOnStatusChange(selectedOrder, previousStatus, newStatus as Order['status'])
       }
 
       try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
@@ -1669,7 +1660,8 @@ export default function OrdersPage() {
             .from('invoices')
             .select('id, total_amount, paid_amount, order_id, order_number')
             .eq('order_number', selectedOrder.order_number)
-          
+            .is('order_id', null)
+
           if (invoicesByNumber && invoicesByNumber.length > 0) {
             invoicesList.push(...invoicesByNumber)
           }
@@ -1733,99 +1725,6 @@ export default function OrdersPage() {
     }
   }
 
-  const updateStockOnStatusChange = async (
-    order: Order,
-    fromStatus: Order['status'],
-    toStatus: Order['status']
-  ) => {
-    if (fromStatus === toStatus) return
-
-    // Entering delivered => deduct stock
-    if (fromStatus !== 'delivered' && toStatus === 'delivered') {
-      await updateStockForDeliveredTransition(order, 'deduct')
-      return
-    }
-
-    // Leaving delivered => restock
-    if (fromStatus === 'delivered' && toStatus !== 'delivered') {
-      await updateStockForDeliveredTransition(order, 'restock')
-      return
-    }
-  }
-
-  const updateStockForDeliveredTransition = async (order: Order, mode: 'deduct' | 'restock') => {
-    try {
-      // Fetch order items — order_items has: product_id, variant_id, quantity
-      let orderItems = order.items
-      if (!orderItems || !Array.isArray(orderItems)) {
-        const { data: items, error: itemsError } = await supabase
-          .from('order_items')
-          .select('product_id, variant_id, quantity')
-          .eq('order_id', order.id)
-        if (itemsError) {
-          console.error('Error fetching order items for stock update:', itemsError)
-          return
-        }
-        orderItems = items || []
-      }
-
-      for (const item of orderItems) {
-        const qty = Number(item.quantity) || 0
-        if (qty <= 0) continue
-        const delta = mode === 'deduct' ? -qty : qty
-
-        // Resolve primary_variant_id from product_variants (same logic as POSPage)
-        // product_variants.primary_variant_id links packaging variant → stock table key
-        let primaryVariantId: string | null = null
-        if (item.variant_id) {
-          const { data: pv } = await supabase
-            .from('product_variants')
-            .select('id, stock, primary_variant_id')
-            .eq('id', item.variant_id)
-            .maybeSingle()
-          if (pv?.id) {
-            primaryVariantId = pv.primary_variant_id || null
-            // Update legacy product_variants.stock column
-            await supabase
-              .from('product_variants')
-              .update({ stock: Math.max(0, Number(pv.stock || 0) + delta) })
-              .eq('id', pv.id)
-          }
-        }
-
-        // Update stock.quantity_in_stock — fetch all stock rows for product, pick best match in JS
-        const { data: stockRows } = await supabase
-          .from('stock')
-          .select('id, quantity_in_stock, primary_variant_id')
-          .eq('product_id', item.product_id)
-
-        let stockRow: any = null
-        if (Array.isArray(stockRows) && stockRows.length > 0) {
-          stockRow = (primaryVariantId
-            ? stockRows.find((r: any) => r.primary_variant_id === primaryVariantId)
-            : null)
-            || stockRows.find((r: any) => r.primary_variant_id === null)
-            || stockRows[0]
-        }
-
-        if (stockRow?.id) {
-          await supabase
-            .from('stock')
-            .update({ quantity_in_stock: Math.max(0, Number(stockRow.quantity_in_stock || 0) + delta) })
-            .eq('id', stockRow.id)
-        } else if (mode === 'restock') {
-          await supabase.from('stock').insert({
-            product_id: item.product_id,
-            primary_variant_id: primaryVariantId || null,
-            quantity_in_stock: qty,
-          })
-        }
-      }
-    } catch (error) {
-      console.error('Error updating stock on delivery:', error)
-    }
-  }
-
   const generateInvoice = () => {
     if (!selectedOrder) return
     
@@ -1884,10 +1783,14 @@ export default function OrdersPage() {
       return invoicesByOrderId[0]
     }
 
+    // Repli par numéro UNIQUEMENT pour les anciennes factures sans order_id :
+    // des commandes ont le même numéro (doublons), et une facture rattachée à
+    // une AUTRE commande ne doit jamais être prise (la caisse l'écrasait).
     const { data: invoicesByOrderNumber, error: invoicesByOrderNumberError } = await supabase
       .from('invoices')
       .select('id, invoice_number, order_id, order_number, paid_amount, total_amount, created_at')
       .eq('order_number', order.order_number)
+      .is('order_id', null)
       .order('created_at', { ascending: false })
       .limit(1)
 
@@ -2022,22 +1925,18 @@ export default function OrdersPage() {
     if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
     try {
       const previousStatus = order.status
-      // Commande déjà vendue en caisse : on autorise l'annulation après
-      // confirmation, sans remettre de stock (la facture de vente reste valable
-      // tant qu'elle n'est pas annulée depuis la page المبيعات).
-      let skipStockChange = false
+      // Commande livrée : annulation autorisée après confirmation, sans toucher
+      // au stock (la vente en caisse l'a déduit ; la facture reste valable tant
+      // qu'elle n'est pas annulée depuis la page المبيعات).
       if (previousStatus === 'delivered') {
         const linkedInvoice = await loadLinkedInvoiceForOrder(order)
-        if (linkedInvoice?.id) {
-          const ok = window.confirm(
-            `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` +
-            `إلغاء الطلب لن يلغي الفاتورة ولن يرجع المخزون.\n` +
-            `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
-            `هل تريد إلغاء الطلب على أي حال؟`
-          )
-          if (!ok) return
-          skipStockChange = true
-        }
+        const ok = window.confirm(
+          (linkedInvoice?.id ? `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` : '') +
+          `إلغاء الطلب لن يلغي الفاتورة ولن يرجع المخزون.\n` +
+          `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
+          `هل تريد إلغاء الطلب؟`
+        )
+        if (!ok) return
       }
       const { error } = await supabase
         .from('orders')
@@ -2045,10 +1944,6 @@ export default function OrdersPage() {
         .eq('id', order.id)
       if (error) throw error
 
-      // Restock si la commande était livrée sans facture de vente (ancien flux)
-      if (!skipStockChange) {
-        await updateStockOnStatusChange(order, previousStatus, 'cancelled')
-      }
 
       try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
       clearSelection()

@@ -808,19 +808,10 @@ export default function CommercialNewOrderPage() {
     if (submitting) return
     setSubmitting(true)
     try {
-      // Générer un numéro de commande
-      const { data: lastOrder } = await supabase
-        .from('orders')
-        .select('order_number')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single()
-
-      let orderNumber = 'ORD-0001'
-      if (lastOrder?.order_number) {
-        const lastNum = parseInt(lastOrder.order_number.split('-')[1])
-        orderNumber = `ORD-${String(lastNum + 1).padStart(4, '0')}`
-      }
+      // Générer un numéro de commande unique (même format que la page Commandes).
+      // Avant : « dernière commande + 1 », qui retombait toujours sur le même
+      // numéro (ex. ORD-1769727242249782) et créait des doublons.
+      const orderNumber = `ORD-${Date.now()}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`
 
       // Créer la commande
       const totalAmount = promotionSummary.finalTotal
