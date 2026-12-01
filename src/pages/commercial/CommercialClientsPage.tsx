@@ -225,7 +225,8 @@ export default function CommercialClientsPage() {
       }
     >
       <div className="space-y-3">
-        {/* Search */}
+        {/* Search — fixe en haut (ne passe plus sous l'en-tête en défilant) */}
+        <div className="sticky top-0 z-20 -mx-3 -mt-3 px-3 pt-3 pb-2 bg-gray-100">
         <div className="relative">
           <Search className="absolute right-3 top-3.5 text-gray-400" size={18} />
           <input
@@ -235,6 +236,7 @@ export default function CommercialClientsPage() {
             className="w-full bg-white pr-10 pl-4 py-3 rounded-xl border border-gray-200 text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-300"
             placeholder="ابحث عن عميل..."
           />
+        </div>
         </div>
         {/* Clients List */}
         <div className="space-y-2">

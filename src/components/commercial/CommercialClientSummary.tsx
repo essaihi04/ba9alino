@@ -142,7 +142,7 @@ export default function CommercialClientSummary({ client, orders, onClear }: Pro
         </div>
         <div className="bg-gray-50 rounded-lg p-2">
           <p className="text-xs text-gray-500">آخر طلب</p>
-          <p className="font-bold text-gray-800 text-sm">{shortDate(lastOrder?.created_at || lastOrder?.order_date)}</p>
+          <p className="font-bold text-gray-800 text-sm">{shortDate(lastOrder?.order_date || lastOrder?.created_at)}</p>
         </div>
         <div className="bg-blue-50 rounded-lg p-2">
           <p className="text-xs text-gray-500">المفوتر</p>

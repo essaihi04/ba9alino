@@ -224,6 +224,8 @@ export default function CommercialProductsPage() {
       subtitle="عرض المنتجات والأسعار"
     >
       <div className="space-y-3">
+        {/* Recherche + familles — fixes en haut (ne passent plus sous l'en-tête) */}
+        <div className="sticky top-0 z-20 -mx-3 -mt-3 px-3 pt-3 pb-2 bg-gray-100 space-y-2">
         {/* Search */}
         <div className="relative">
           <Search className="absolute right-3 top-3.5 text-gray-400" size={18} />
@@ -237,7 +239,7 @@ export default function CommercialProductsPage() {
         </div>
 
       {/* Categories Filter */}
-      <div className="bg-white p-3 shadow-sm">
+      <div className="bg-white p-3 shadow-sm rounded-xl">
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-gray-700 whitespace-nowrap">العائلات:</span>
           <select
@@ -259,6 +261,7 @@ export default function CommercialProductsPage() {
             })}
           </select>
         </div>
+      </div>
       </div>
 
       {/* Products Grid - Card View */}

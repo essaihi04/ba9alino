@@ -105,6 +105,20 @@ export default function CommercialNewOrderPage() {
   const inputPad = useInputPad()
   const [searchParams] = useSearchParams()
   const preselectedClientId = searchParams.get('client')
+  // Hauteur réelle de l'en-tête fixe : la recherche produit se colle JUSTE
+  // en dessous (avant, elle se collait à top:0 et cachait l'en-tête).
+  const headerRef = useRef<HTMLDivElement>(null)
+  const [headerHeight, setHeaderHeight] = useState(0)
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    const update = () => setHeaderHeight(el.offsetHeight)
+    update()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    window.addEventListener('resize', update)
+    return () => { ro?.disconnect(); window.removeEventListener('resize', update) }
+  }, [])
   // v2 : l'ancien cache contenait TOUS les clients (avant le filtre par commercial)
   const CACHE_KEY = 'commercial_new_order_cache_v2'
   const CACHE_TTL_MS = 2 * 60 * 1000
@@ -894,7 +908,7 @@ export default function CommercialNewOrderPage() {
   return (
     <div className="min-h-screen bg-gray-50" dir="rtl">
       {/* Header */}
-      <div className="bg-gradient-to-r from-green-600 to-green-700 text-white p-4 shadow-lg sticky top-0 z-10">
+      <div ref={headerRef} className="bg-gradient-to-r from-green-600 to-green-700 text-white p-4 shadow-lg sticky top-0 z-30">
         <div className="flex items-center gap-4">
           <button
             onClick={() => goBack(navigate, '/commercial/orders')}
@@ -945,7 +959,7 @@ export default function CommercialNewOrderPage() {
       </div>
 
       {/* Products Search - sticky */}
-      <div className="sticky top-0 z-20 bg-white border-b p-4 shadow-sm">
+      <div className="sticky z-20 bg-white border-b p-4 shadow-sm" style={{ top: headerHeight }}>
         <input
           type="text"
           value={searchQuery}

@@ -84,6 +84,9 @@ export default function CommercialOrdersPage() {
           )
         `)
         .eq('created_by', commercialId)
+        // Les plus récentes EN HAUT, selon la date affichée (order_date) ;
+        // created_at ne suit pas toujours le même ordre dans les données.
+        .order('order_date', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
 
       if (error) throw error
@@ -422,8 +425,11 @@ export default function CommercialOrdersPage() {
       }
     >
       <div className="space-y-3">
+        {/* Barre FIXE en haut (ne défile pas sous l'en-tête) : recherche ou
+            client choisi, puis onglets de statut */}
+        <div className="sticky top-0 z-20 -mx-3 -mt-3 px-3 pt-3 pb-2 bg-gray-100 space-y-2 shadow-sm">
         {/* Recherche : client (nom / téléphone) ou numéro de commande */}
-        {!selectedClient && (
+        {!selectedClient ? (
           <div className="relative">
             <Search size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -446,7 +452,7 @@ export default function CommercialOrdersPage() {
 
             {/* Suggestions de clients : un appui ouvre sa fiche */}
             {clientSuggestions.length > 0 && (
-              <div className="mt-2 bg-white rounded-xl shadow-md border divide-y">
+              <div className="mt-2 bg-white rounded-xl shadow-md border divide-y max-h-64 overflow-y-auto">
                 {clientSuggestions.map((c) => {
                   const count = orders.filter(o => o.client_id === c.id).length
                   return (
@@ -469,19 +475,26 @@ export default function CommercialOrdersPage() {
               </div>
             )}
           </div>
-        )}
-
-        {/* Fiche du client choisi : commandes, payé, reste à payer... */}
-        {selectedClient && (
-          <CommercialClientSummary
-            client={selectedClient}
-            orders={baseOrders}
-            onClear={() => selectClient(null)}
-          />
+        ) : (
+          // Client choisi : rappel compact, toujours visible
+          <div className="flex items-center gap-2 bg-white rounded-xl border px-3 py-2">
+            <User size={16} className="text-emerald-600 flex-shrink-0" />
+            <span className="flex-1 min-w-0 text-sm font-bold text-gray-800 truncate">
+              طلبات {selectedClient.company_name_ar}
+            </span>
+            <button
+              type="button"
+              onClick={() => selectClient(null)}
+              className="p-1 text-gray-400 active:text-gray-600"
+              aria-label="إلغاء اختيار العميل"
+            >
+              <X size={18} />
+            </button>
+          </div>
         )}
 
         {/* Filter Tabs */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {statusTabs.map((tab) => {
             const count = tab.key === 'all'
               ? baseOrders.length
@@ -491,10 +504,10 @@ export default function CommercialOrdersPage() {
               <button
                 key={tab.key}
                 onClick={() => setFilter(tab.key)}
-                className={`px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
+                className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors ${
                   filter === tab.key
-                    ? 'bg-white text-orange-600'
-                    : 'bg-white/20 text-white hover:bg-white/30'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'bg-white text-gray-600 border border-gray-200 active:bg-gray-50'
                 }`}
               >
                 {tab.label} ({count})
@@ -502,8 +515,15 @@ export default function CommercialOrdersPage() {
             )
           })}
         </div>
+        </div>
+
+        {/* Fiche du client choisi : commandes, payé, reste à payer... */}
         {selectedClient && (
-          <h3 className="text-sm font-bold text-white/90 px-1">طلبات {selectedClient.company_name_ar}</h3>
+          <CommercialClientSummary
+            client={selectedClient}
+            orders={baseOrders}
+            onClear={() => selectClient(null)}
+          />
         )}
         {/* Orders List */}
         <div className="space-y-3">
