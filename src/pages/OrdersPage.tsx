@@ -256,7 +256,7 @@ export default function OrdersPage() {
             <DollarSign className="w-4 h-4" />
             إضافة دفعة
           </button>
-          {order.status !== 'delivered' && (
+          {order.status !== 'cancelled' && (
             <button
               onClick={() => editOrderInPOS(order)}
               className="bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-orange-700"
@@ -1491,15 +1491,23 @@ export default function OrdersPage() {
         return
       }
 
-      // Sortie de "livré" alors qu'une facture de vente existe : la vente a déjà
-      // déduit le stock et encaissé ; remettre du stock ici créerait du stock
-      // fantôme sans annuler la facture. On bloque : la vente se corrige depuis
-      // la facture (المبيعات).
+      // Sortie de "livré" alors qu'une facture de vente existe : on AUTORISE le
+      // changement (process flexible) après confirmation, mais sans toucher au
+      // stock ni à la facture : la vente a déjà déduit le stock et encaissé,
+      // remettre du stock ici créerait du stock fantôme. Pour annuler la vente
+      // elle-même (stock + paiements), passer par la facture (المبيعات).
+      let skipStockChange = false
       if (previousStatus === 'delivered' && newStatus !== 'delivered') {
         const linkedInvoice = await loadLinkedInvoiceForOrder(selectedOrder)
         if (linkedInvoice?.id) {
-          alert(`لا يمكن تغيير حالة طلب تم بيعه.\nهذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\nلتعديل البيع أو إلغائه، افتح الفاتورة من صفحة المبيعات.`)
-          return
+          const ok = window.confirm(
+            `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` +
+            `تغيير الحالة لن يلغي الفاتورة ولن يغير المخزون.\n` +
+            `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
+            `هل تريد تغيير الحالة على أي حال؟`
+          )
+          if (!ok) return
+          skipStockChange = true
         }
       }
 
@@ -1515,8 +1523,11 @@ export default function OrdersPage() {
         throw error
       }
 
-      await updateStockOnStatusChange(selectedOrder, previousStatus, newStatus as Order['status'])
+      if (!skipStockChange) {
+        await updateStockOnStatusChange(selectedOrder, previousStatus, newStatus as Order['status'])
+      }
 
+      try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
       setShowStatusModal(false)
       setSelectedOrder(null)
       setNewStatus('')
@@ -2011,13 +2022,21 @@ export default function OrdersPage() {
     if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
     try {
       const previousStatus = order.status
-      // Commande déjà vendue en caisse : l'annuler ici remettrait du stock sans
-      // annuler la facture ni les paiements. La vente se corrige depuis la facture.
+      // Commande déjà vendue en caisse : on autorise l'annulation après
+      // confirmation, sans remettre de stock (la facture de vente reste valable
+      // tant qu'elle n'est pas annulée depuis la page المبيعات).
+      let skipStockChange = false
       if (previousStatus === 'delivered') {
         const linkedInvoice = await loadLinkedInvoiceForOrder(order)
         if (linkedInvoice?.id) {
-          alert(`لا يمكن إلغاء طلب تم بيعه.\nهذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\nلإلغاء البيع، افتح الفاتورة من صفحة المبيعات.`)
-          return
+          const ok = window.confirm(
+            `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` +
+            `إلغاء الطلب لن يلغي الفاتورة ولن يرجع المخزون.\n` +
+            `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
+            `هل تريد إلغاء الطلب على أي حال؟`
+          )
+          if (!ok) return
+          skipStockChange = true
         }
       }
       const { error } = await supabase
@@ -2026,8 +2045,10 @@ export default function OrdersPage() {
         .eq('id', order.id)
       if (error) throw error
 
-      // Restock si la commande était livrée (sinon aucun impact stock)
-      await updateStockOnStatusChange(order, previousStatus, 'cancelled')
+      // Restock si la commande était livrée sans facture de vente (ancien flux)
+      if (!skipStockChange) {
+        await updateStockOnStatusChange(order, previousStatus, 'cancelled')
+      }
 
       try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
       clearSelection()
@@ -2798,6 +2819,17 @@ export default function OrdersPage() {
                   <option value="delivered">تم التسليم</option>
                   <option value="cancelled">ملغي</option>
                 </select>
+                {newStatus === 'delivered' && selectedOrder.status !== 'delivered' && (
+                  <p className="mt-2 text-xs text-gray-600 bg-yellow-50 border border-yellow-200 rounded p-2">
+                    سيتم فتح الكايس لإتمام البيع (الفاتورة + خصم المخزون). يمكنك اختيار الدفع نقدا أو بالكريدي.
+                    إذا أغلقت الكايس بدون تأكيد البيع، يبقى الطلب بحالته الحالية.
+                  </p>
+                )}
+                {selectedOrder.status === 'delivered' && (
+                  <p className="mt-2 text-xs text-gray-600 bg-blue-50 border border-blue-200 rounded p-2">
+                    يمكنك تغيير حالة هذا الطلب. تغيير الحالة لا يلغي فاتورة البيع ولا يغير المخزون.
+                  </p>
+                )}
               </div>
               <div className="flex gap-4 justify-end">
                 <button

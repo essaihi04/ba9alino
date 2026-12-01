@@ -261,6 +261,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // États pour popup type de paiement
   const [showPaymentTypeModal, setShowPaymentTypeModal] = useState(false)
   const [processingSale, setProcessingSale] = useState(false)
+  const [savingOrderChanges, setSavingOrderChanges] = useState(false)
   const [addingClient, setAddingClient] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'check' | 'debt'>('cash')
   const [paymentDetails, setPaymentDetails] = useState({
@@ -2352,6 +2353,166 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     setPaidAmount(currentInvoice.paid_amount)
   }
 
+  // Remplace les lignes d'une commande par les lignes actives de la caisse
+  const replaceOrderItems = async (orderId: string, activeLines: any[]) => {
+    const { error: deleteOrderItemsError } = await supabase
+      .from('order_items')
+      .delete()
+      .eq('order_id', orderId)
+
+    if (deleteOrderItemsError) throw deleteOrderItemsError
+    if (activeLines.length === 0) return
+
+    const replacementItems = activeLines.map((line) => ({
+      order_id: orderId,
+      product_id: line.product_id,
+      product_name_ar: line.product_name_ar,
+      quantity: Number(line.quantity || 0),
+      unit_price: Number(line.unit_price || 0),
+      line_total: Number(line.total || 0),
+      variant_id: (line as any).primary_variant_id || null,
+      created_at: new Date().toISOString(),
+    }))
+
+    let { error: insertOrderItemsError } = await supabase
+      .from('order_items')
+      .insert(replacementItems)
+
+    if (insertOrderItemsError) {
+      const msg = String((insertOrderItemsError as any)?.message || '')
+      const code = String((insertOrderItemsError as any)?.code || '')
+      const missingCols = code === 'PGRST204' || code === '42703' || msg.includes("Could not find the '")
+
+      if (missingCols) {
+        const strippedItems = replacementItems.map((item) => ({
+          order_id: item.order_id,
+          product_id: item.product_id,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          line_total: item.line_total,
+        }))
+
+        const retry = await supabase
+          .from('order_items')
+          .insert(strippedItems)
+        insertOrderItemsError = retry.error
+      }
+    }
+
+    if (insertOrderItemsError) throw insertOrderItemsError
+  }
+
+  // Enregistrer les modifications d'une commande SANS la vendre : pas de
+  // paiement, pas de déduction de stock, le statut de la commande ne change pas.
+  // Avant, la seule sortie possible depuis la caisse était « تأكيد البيع », qui
+  // passait la commande à « livrée ».
+  const saveOrderChanges = async () => {
+    if (!currentInvoice?.order_id) return
+    if (savingOrderChanges || processingSale) return
+
+    const activeLines = currentInvoice.lines?.filter(line => !line.deleted) || []
+    if (activeLines.length === 0) {
+      alert('❌ لا يمكن حفظ طلب بدون منتجات')
+      return
+    }
+
+    setSavingOrderChanges(true)
+    try {
+      const orderId = currentInvoice.order_id
+      const { data: orderRow, error: orderReadError } = await supabase
+        .from('orders')
+        .select('id, status')
+        .eq('id', orderId)
+        .maybeSingle()
+
+      if (orderReadError) throw orderReadError
+      if (!orderRow) {
+        alert('❌ الطلب غير موجود')
+        return
+      }
+      if (orderRow.status === 'delivered') {
+        alert('هذا الطلب تم تسليمه وبيعه.\nلتعديل البيع استعمل «تأكيد البيع» (سيتم تحديث الفاتورة والمخزون).')
+        return
+      }
+
+      const nextTotal = Number(currentInvoice.total_amount || 0)
+      const nextSubtotal = Number(currentInvoice.subtotal ?? nextTotal)
+      const nextDiscount = Number(currentInvoice.discount_amount || 0)
+
+      const orderAttempts: any[] = [
+        { subtotal: nextSubtotal, total_amount: nextTotal, discount_amount: nextDiscount },
+        { total_amount: nextTotal },
+      ]
+      let orderUpdateError: any = null
+      for (const payload of orderAttempts) {
+        const res = await supabase.from('orders').update(payload).eq('id', orderId)
+        orderUpdateError = res.error
+        if (!orderUpdateError) break
+      }
+      if (orderUpdateError) throw orderUpdateError
+
+      await replaceOrderItems(orderId, activeLines)
+
+      // Garder la facture préparée de la commande (si elle existe et n'est pas
+      // encore une vente) alignée sur les nouvelles lignes.
+      const rawId = String(currentInvoice.id || '')
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)
+      if (isUuid) {
+        const { data: linkedInvoice } = await supabase
+          .from('invoices')
+          .select('id, paid_amount, cash_session_id')
+          .eq('id', rawId)
+          .maybeSingle()
+
+        if (linkedInvoice?.id && !linkedInvoice.cash_session_id) {
+          const paid = Number(linkedInvoice.paid_amount || 0)
+          const items = activeLines.map(line => ({
+            product_id: line.product_id,
+            primary_variant_id: (line as any).primary_variant_id,
+            unit_type: (line as any).unit_type || 'unit',
+            pricing_tier: (line as any).pricing_tier || null,
+            product_name: line.product_name_ar,
+            quantity: line.quantity,
+            unit_price: line.unit_price,
+            total: line.total,
+            discount_percent: line.discount_percent || 0,
+            is_gift: !!line.is_gift,
+            original_unit_price: line.original_unit_price || line.unit_price
+          }))
+          const invoiceAttempts: any[] = [
+            { items, subtotal: nextSubtotal, total_amount: nextTotal, discount_amount: nextDiscount, remaining_amount: Math.max(0, nextTotal - paid) },
+            { items, total_amount: nextTotal },
+            { total_amount: nextTotal },
+          ]
+          for (const payload of invoiceAttempts) {
+            const res = await supabase.from('invoices').update(payload).eq('id', linkedInvoice.id)
+            if (!res.error) break
+            console.warn('Mise à jour de la facture de la commande impossible, nouvel essai:', res.error)
+          }
+        }
+      }
+
+      try { sessionStorage.removeItem('orders_page_cache') } catch {}
+
+      setCurrentInvoice(null)
+      setInvoiceNumber('')
+      setSelectedClient(null)
+      setPaidAmount(0)
+      setOrderEmployeeId(null)
+      alert('✅ تم حفظ تعديلات الطلب (بدون بيع)')
+
+      if (returnToOrdersAfterSale) {
+        setReturnToOrdersAfterSale(false)
+        navigate('/orders')
+      }
+    } catch (error: any) {
+      console.error('Error saving order changes:', error)
+      alert(`❌ حدث خطأ أثناء حفظ الطلب: ${error?.message || ''}`)
+    } finally {
+      setSavingOrderChanges(false)
+    }
+  }
+
   // Ouvrir le modal de confirmation
   const handleCheckout = () => {
     if (!cashSession) {
@@ -2428,6 +2589,17 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       let existingInvoiceRow: any = null
       let alreadyPaid = 0
       let orderDepositPaymentIds: string[] = []
+      // Statut de la commande AVANT cette vente : sert à savoir si le stock a
+      // déjà été déduit pour elle (une commande jamais livrée n'a rien déduit).
+      let orderWasDeliveredBefore = false
+      if (currentInvoice.order_id) {
+        const { data: orderBefore } = await supabase
+          .from('orders')
+          .select('status')
+          .eq('id', currentInvoice.order_id)
+          .maybeSingle()
+        orderWasDeliveredBefore = orderBefore?.status === 'delivered'
+      }
       if (isEditingExistingEarly) {
         const { data: existingRow } = await supabase
           .from('invoices')
@@ -2712,52 +2884,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
         if (orderUpdateError) throw orderUpdateError
 
-        const { error: deleteOrderItemsError } = await supabase
-          .from('order_items')
-          .delete()
-          .eq('order_id', currentInvoice.order_id)
-
-        if (deleteOrderItemsError) throw deleteOrderItemsError
-
-        if (activeLines.length > 0) {
-          const replacementItems = activeLines.map((line) => ({
-            order_id: currentInvoice.order_id,
-            product_id: line.product_id,
-            product_name_ar: line.product_name_ar,
-            quantity: Number(line.quantity || 0),
-            unit_price: Number(line.unit_price || 0),
-            line_total: Number(line.total || 0),
-            variant_id: (line as any).primary_variant_id || null,
-            created_at: new Date().toISOString(),
-          }))
-
-          let { error: insertOrderItemsError } = await supabase
-            .from('order_items')
-            .insert(replacementItems)
-
-          if (insertOrderItemsError) {
-            const msg = String((insertOrderItemsError as any)?.message || '')
-            const code = String((insertOrderItemsError as any)?.code || '')
-            const missingCols = code === 'PGRST204' || code === '42703' || msg.includes("Could not find the '")
-
-            if (missingCols) {
-              const strippedItems = replacementItems.map((item) => ({
-                order_id: item.order_id,
-                product_id: item.product_id,
-                quantity: item.quantity,
-                unit_price: item.unit_price,
-                line_total: item.line_total,
-              }))
-
-              const retry = await supabase
-                .from('order_items')
-                .insert(strippedItems)
-              insertOrderItemsError = retry.error
-            }
-          }
-
-          if (insertOrderItemsError) throw insertOrderItemsError
-        }
+        await replaceOrderItems(currentInvoice.order_id, activeLines)
       }
 
       // Mettre à jour le stock — par ÉCART (delta) entre les nouvelles lignes et,
@@ -2777,7 +2904,16 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       for (const l of currentInvoice.lines?.filter(l => !l.deleted) || []) {
         addStockDelta(l.product_id, (l as any).primary_variant_id, (l as any).unit_type, Number(l.quantity) || 0)
       }
-      for (const it of ((existingInvoiceRow?.items || []) as any[])) {
+      // La facture créée automatiquement avec une commande (page Commandes) n'est
+      // pas une vente : elle n'a jamais déduit de stock (pas de session de caisse,
+      // commande pas encore livrée). On ne la prend donc pas comme base, sinon la
+      // première vente de la commande déduisait 0 (lignes identiques).
+      const existingInvoiceDeductedStock = Boolean(existingInvoiceRow) && !(
+        currentInvoice.order_id &&
+        !existingInvoiceRow?.cash_session_id &&
+        !orderWasDeliveredBefore
+      )
+      for (const it of (existingInvoiceDeductedStock ? (existingInvoiceRow?.items || []) : []) as any[]) {
         addStockDelta(it?.product_id, it?.primary_variant_id, it?.unit_type, -(Number(it?.quantity) || 0))
       }
 
@@ -4064,12 +4200,22 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               >
                 قائمة الانتظار ({onHoldInvoices.length})
               </button>
+              {currentInvoice.order_id && (
+                <button
+                  onClick={saveOrderChanges}
+                  disabled={savingOrderChanges || !currentInvoice.lines || currentInvoice.lines.length === 0}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-50 transition-all w-full"
+                  title="حفظ التعديلات على الطلب بدون بيع وبدون تغيير الحالة"
+                >
+                  {savingOrderChanges ? '...' : 'حفظ تعديلات الطلب (بدون بيع)'}
+                </button>
+              )}
               <button
                 onClick={handleCheckout}
                 disabled={!currentInvoice.lines || currentInvoice.lines.length === 0}
                 className="bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50 transition-all w-full"
               >
-                تأكيد البيع
+                {currentInvoice.order_id ? 'تأكيد البيع والتسليم' : 'تأكيد البيع'}
               </button>
             </div>
           </>
