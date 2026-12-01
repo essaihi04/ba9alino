@@ -1,20 +1,26 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2 } from 'lucide-react'
+import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User } from 'lucide-react'
+import { normalizeSearch } from '../../utils/searchNormalize'
+import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
+import CommercialClientSummary, { SummaryClient } from '../../components/commercial/CommercialClientSummary'
+
+type OrderStatusFilter = 'all' | 'pending' | 'confirmed' | 'delivered' | 'rejected' | 'cancelled'
 
 interface Order {
   id: string
   order_number: string
   client_id: string
   order_date: string
-  status: 'pending' | 'confirmed' | 'rejected' | 'completed'
+  status: string
   total_amount: number
   created_by?: string
   created_at: string
   clients?: {
     company_name_ar: string
+    contact_person_phone?: string
     subscription_tier?: string
   }
 }
@@ -34,9 +40,14 @@ interface OrderItem {
 
 export default function CommercialOrdersPage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'rejected'>('all')
+  const [filter, setFilter] = useState<OrderStatusFilter>('all')
+  // Recherche par client / numéro, et fiche du client choisi
+  const [myClients, setMyClients] = useState<SummaryClient[]>([])
+  const [orderSearch, setOrderSearch] = useState('')
+  const [selectedClient, setSelectedClient] = useState<SummaryClient | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [orderItems, setOrderItems] = useState<OrderItem[]>([])
   const [showOrderModal, setShowOrderModal] = useState(false)
@@ -46,6 +57,7 @@ export default function CommercialOrdersPage() {
   const [showProductSelector, setShowProductSelector] = useState(false)
   const [availableProducts, setAvailableProducts] = useState<any[]>([])
   const [loadingProducts, setLoadingProducts] = useState(false)
+  const [productSearch, setProductSearch] = useState('')
 
   useEffect(() => {
     const commercialId = localStorage.getItem('commercial_id')
@@ -55,6 +67,7 @@ export default function CommercialOrdersPage() {
     }
 
     loadOrders(commercialId)
+    loadMyClients(commercialId)
   }, [navigate])
 
   const loadOrders = async (commercialId: string) => {
@@ -65,7 +78,9 @@ export default function CommercialOrdersPage() {
         .select(`
           *,
           clients (
-            company_name_ar
+            company_name_ar,
+            contact_person_phone,
+            subscription_tier
           )
         `)
         .eq('created_by', commercialId)
@@ -80,10 +95,74 @@ export default function CommercialOrdersPage() {
     }
   }
 
-  const filteredOrders = orders.filter(order => {
+  const loadMyClients = async (commercialId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('clients')
+        .select('id, company_name_ar, contact_person_phone, city, address, subscription_tier')
+        .or(commercialClientsFilter(commercialId))
+        .order('company_name_ar')
+      if (error) throw error
+      setMyClients((data || []) as SummaryClient[])
+    } catch (error) {
+      console.error('Error loading clients:', error)
+    }
+  }
+
+  // Client présélectionné via l'URL (?client=<id>), ex. depuis la fiche client
+  const clientParam = searchParams.get('client')
+  useEffect(() => {
+    if (!clientParam || myClients.length === 0) return
+    const found = myClients.find(c => c.id === clientParam)
+    if (found) setSelectedClient(found)
+  }, [clientParam, myClients])
+
+  const selectClient = (client: SummaryClient | null) => {
+    setSelectedClient(client)
+    setOrderSearch('')
+    setFilter('all')
+    const next = new URLSearchParams(searchParams)
+    if (client) next.set('client', client.id)
+    else next.delete('client')
+    setSearchParams(next, { replace: true })
+  }
+
+  // Commandes du client choisi, ou correspondant à la recherche (client,
+  // téléphone, numéro de commande). Les onglets de statut s'appliquent ensuite.
+  const baseOrders = useMemo(() => {
+    if (selectedClient) return orders.filter(o => o.client_id === selectedClient.id)
+    const q = normalizeSearch(orderSearch)
+    if (!q) return orders
+    return orders.filter(o =>
+      normalizeSearch(o.order_number).includes(q) ||
+      normalizeSearch(o.clients?.company_name_ar).includes(q) ||
+      normalizeSearch(o.clients?.contact_person_phone).includes(q)
+    )
+  }, [orders, selectedClient, orderSearch])
+
+  const clientSuggestions = useMemo(() => {
+    const q = normalizeSearch(orderSearch)
+    if (!q || selectedClient) return []
+    return myClients
+      .filter(c =>
+        normalizeSearch(c.company_name_ar).includes(q) ||
+        normalizeSearch(c.contact_person_phone).includes(q))
+      .slice(0, 6)
+  }, [myClients, orderSearch, selectedClient])
+
+  const filteredOrders = baseOrders.filter(order => {
     if (filter === 'all') return true
     return order.status === filter
   })
+
+  const statusTabs: { key: OrderStatusFilter; label: string }[] = [
+    { key: 'all', label: 'الكل' },
+    { key: 'pending', label: 'قيد الانتظار' },
+    { key: 'confirmed', label: 'مؤكد' },
+    { key: 'delivered', label: 'تم التسليم' },
+    { key: 'rejected', label: 'مرفوض' },
+    { key: 'cancelled', label: 'ملغي' },
+  ]
 
   const loadOrderItems = async (orderId: string) => {
     setLoadingItems(true)
@@ -210,17 +289,27 @@ export default function CommercialOrdersPage() {
 
   const loadAvailableProducts = async () => {
     setLoadingProducts(true)
+    setProductSearch('')
     try {
-      const { data, error } = await supabase
-        .from('products')
-        .select('id, name_ar, price, price_a, price_b, price_c, price_d, price_e, image_url, is_active_for_commercial')
-        .eq('is_active', true)
-        .order('name_ar')
+      // Charger TOUS les produits par pages de 1000 (limite Supabase), sinon
+      // une partie du catalogue n'apparaissait jamais.
+      const pageSize = 1000
+      let data: any[] = []
+      for (let from = 0; ; from += pageSize) {
+        const { data: page, error } = await supabase
+          .from('products')
+          .select('id, name_ar, sku, price, price_a, price_b, price_c, price_d, price_e, image_url, is_active_for_commercial')
+          .eq('is_active', true)
+          .order('name_ar')
+          .range(from, from + pageSize - 1)
+        if (error) throw error
+        data = data.concat(page || [])
+        if (!page || page.length < pageSize) break
+      }
 
-      if (error) throw error
       // Filter out products already in the order
       const existingIds = editedItems.map(item => item.product_id)
-      const filtered = (data || []).filter(p => !existingIds.includes(p.id) && p.is_active_for_commercial !== false)
+      const filtered = data.filter(p => !existingIds.includes(p.id) && p.is_active_for_commercial !== false)
       setAvailableProducts(filtered)
       setShowProductSelector(true)
     } catch (error) {
@@ -286,6 +375,30 @@ export default function CommercialOrdersPage() {
           text: 'مكتمل',
           className: 'bg-blue-100 text-blue-700'
         }
+      case 'processing':
+        return {
+          icon: <Clock size={16} />,
+          text: 'قيد المعالجة',
+          className: 'bg-blue-100 text-blue-700'
+        }
+      case 'shipped':
+        return {
+          icon: <Truck size={16} />,
+          text: 'تم الشحن',
+          className: 'bg-indigo-100 text-indigo-700'
+        }
+      case 'delivered':
+        return {
+          icon: <CheckCircle size={16} />,
+          text: 'تم التسليم',
+          className: 'bg-emerald-100 text-emerald-700'
+        }
+      case 'cancelled':
+        return {
+          icon: <XCircle size={16} />,
+          text: 'ملغي',
+          className: 'bg-gray-200 text-gray-700'
+        }
       default:
         return {
           icon: <AlertCircle size={16} />,
@@ -309,49 +422,89 @@ export default function CommercialOrdersPage() {
       }
     >
       <div className="space-y-3">
+        {/* Recherche : client (nom / téléphone) ou numéro de commande */}
+        {!selectedClient && (
+          <div className="relative">
+            <Search size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="search"
+              value={orderSearch}
+              onChange={(e) => setOrderSearch(e.target.value)}
+              placeholder="ابحث عن عميل أو رقم طلب..."
+              className="w-full pr-10 pl-10 py-2.5 rounded-xl border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+            />
+            {orderSearch && (
+              <button
+                type="button"
+                onClick={() => setOrderSearch('')}
+                className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-gray-400"
+                aria-label="مسح البحث"
+              >
+                <X size={16} />
+              </button>
+            )}
+
+            {/* Suggestions de clients : un appui ouvre sa fiche */}
+            {clientSuggestions.length > 0 && (
+              <div className="mt-2 bg-white rounded-xl shadow-md border divide-y">
+                {clientSuggestions.map((c) => {
+                  const count = orders.filter(o => o.client_id === c.id).length
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => selectClient(c)}
+                      className="w-full flex items-center gap-2 px-3 py-2.5 text-right active:bg-orange-50"
+                    >
+                      <User size={16} className="text-orange-500 flex-shrink-0" />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-gray-800 truncate">{c.company_name_ar}</span>
+                        {c.contact_person_phone && (
+                          <span className="block text-xs text-gray-500">{c.contact_person_phone}</span>
+                        )}
+                      </span>
+                      <span className="text-xs text-gray-500 whitespace-nowrap">{count} طلب</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Fiche du client choisi : commandes, payé, reste à payer... */}
+        {selectedClient && (
+          <CommercialClientSummary
+            client={selectedClient}
+            orders={baseOrders}
+            onClear={() => selectClient(null)}
+          />
+        )}
+
         {/* Filter Tabs */}
         <div className="flex gap-2 overflow-x-auto pb-1">
-          <button
-            onClick={() => setFilter('all')}
-            className={`px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filter === 'all'
-                ? 'bg-white text-orange-600'
-                : 'bg-white/20 text-white hover:bg-white/30'
-            }`}
-          >
-            الكل ({orders.length})
-          </button>
-          <button
-            onClick={() => setFilter('pending')}
-            className={`px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filter === 'pending'
-                ? 'bg-white text-orange-600'
-                : 'bg-white/20 text-white hover:bg-white/30'
-            }`}
-          >
-            قيد الانتظار ({orders.filter(o => o.status === 'pending').length})
-          </button>
-          <button
-            onClick={() => setFilter('confirmed')}
-            className={`px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filter === 'confirmed'
-                ? 'bg-white text-orange-600'
-                : 'bg-white/20 text-white hover:bg-white/30'
-            }`}
-          >
-            مؤكد ({orders.filter(o => o.status === 'confirmed').length})
-          </button>
-          <button
-            onClick={() => setFilter('rejected')}
-            className={`px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filter === 'rejected'
-                ? 'bg-white text-orange-600'
-                : 'bg-white/20 text-white hover:bg-white/30'
-            }`}
-          >
-            مرفوض ({orders.filter(o => o.status === 'rejected').length})
-          </button>
+          {statusTabs.map((tab) => {
+            const count = tab.key === 'all'
+              ? baseOrders.length
+              : baseOrders.filter(o => o.status === tab.key).length
+            if (tab.key !== 'all' && count === 0 && filter !== tab.key) return null
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setFilter(tab.key)}
+                className={`px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
+                  filter === tab.key
+                    ? 'bg-white text-orange-600'
+                    : 'bg-white/20 text-white hover:bg-white/30'
+                }`}
+              >
+                {tab.label} ({count})
+              </button>
+            )
+          })}
         </div>
+        {selectedClient && (
+          <h3 className="text-sm font-bold text-white/90 px-1">طلبات {selectedClient.company_name_ar}</h3>
+        )}
         {/* Orders List */}
         <div className="space-y-3">
         {loading ? (
@@ -389,13 +542,15 @@ export default function CommercialOrdersPage() {
                         <span>{statusBadge.text}</span>
                       </div>
                     </div>
-                    <p className="text-sm text-gray-600">
-                      {order.clients?.company_name_ar || 'عميل غير محدد'}
-                    </p>
+                    {!selectedClient && (
+                      <p className="text-sm text-gray-600">
+                        {order.clients?.company_name_ar || 'عميل غير محدد'}
+                      </p>
+                    )}
                   </div>
                   <div className="text-left">
                     <p className="text-xl font-bold text-green-600">
-                      {order.total_amount.toFixed(2)} MAD
+                      {(Number(order.total_amount) || 0).toFixed(2)} MAD
                     </p>
                   </div>
                 </div>
@@ -610,15 +765,48 @@ export default function CommercialOrdersPage() {
                 </button>
               </div>
             </div>
-            
+
+            {/* Recherche produit (nom ou code), toujours visible en haut */}
+            <div className="p-3 border-b bg-white">
+              <div className="relative">
+                <Search size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="search"
+                  autoFocus
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="البحث عن منتج بالاسم أو الرمز..."
+                  className="w-full pr-10 pl-10 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                />
+                {productSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setProductSearch('')}
+                    className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+                    aria-label="مسح البحث"
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="flex-1 overflow-y-auto p-4">
-              {loadingProducts ? (
+              {(() => {
+                const q = normalizeSearch(productSearch)
+                const shownProducts = q
+                  ? availableProducts.filter((p) =>
+                      normalizeSearch(p.name_ar).includes(q) || normalizeSearch(p.sku).includes(q))
+                  : availableProducts
+                return loadingProducts ? (
                 <div className="text-center py-8 text-gray-500">جاري التحميل...</div>
-              ) : availableProducts.length === 0 ? (
-                <div className="text-center py-8 text-gray-500">لا توجد منتجات متاحة</div>
+              ) : shownProducts.length === 0 ? (
+                <div className="text-center py-8 text-gray-500">
+                  {q ? 'لا توجد نتائج لهذا البحث' : 'لا توجد منتجات متاحة'}
+                </div>
               ) : (
                 <div className="space-y-2">
-                  {availableProducts.map((product) => (
+                  {shownProducts.map((product) => (
                     <button
                       key={product.id}
                       onClick={() => addProductToOrder(product)}
@@ -639,7 +827,8 @@ export default function CommercialOrdersPage() {
                     </button>
                   ))}
                 </div>
-              )}
+              )
+              })()}
             </div>
           </div>
         </div>

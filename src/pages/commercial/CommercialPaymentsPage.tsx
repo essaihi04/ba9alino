@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { DollarSign, CheckCircle } from 'lucide-react'
@@ -47,6 +47,19 @@ export default function CommercialPaymentsPage() {
 
     loadClients(commercialId)
   }, [navigate])
+
+  // Client présélectionné via ?client=<id> (bouton « تسجيل دفعة » de la fiche client)
+  const [searchParams] = useSearchParams()
+  const preselectedClientId = searchParams.get('client')
+  const preselectDone = useRef(false)
+  useEffect(() => {
+    if (preselectDone.current || !preselectedClientId || clients.length === 0) return
+    const found = clients.find(c => c.id === preselectedClientId)
+    if (found) {
+      preselectDone.current = true
+      handleSelectClient(found)
+    }
+  }, [preselectedClientId, clients])
 
   const loadClients = async (commercialId: string) => {
     setLoading(true)
