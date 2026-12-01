@@ -12,53 +12,28 @@ jobs:
   deploy-vps:
     runs-on: ubuntu-latest
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
-
-    - name: Install dependencies
-      run: npm ci
-
-    - name: Build web app
-      run: npm run build
-      env:
-        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-
-    - name: Deploy dist to VPS via SSH
-      uses: appleboy/scp-action@v0.1.7
-      with:
-        host: 87.106.1.128
-        username: root
-        key: ${{ secrets.VPS_SSH_KEY }}
-        port: 22
-        source: "dist/"
-        target: /var/www/ba9alino/
-        strip_components: 0
-
-    - name: Configure nginx & reload on VPS
+    # Même procédure que le déploiement manuel : le serveur tire main, compile
+    # avec son propre .env et remplace les fichiers servis par nginx.
+    # La config nginx (HTTPS duckdns) n'est PAS modifiée ici.
+    - name: Deploy web app on VPS
       uses: appleboy/ssh-action@v1.0.3
       with:
-        host: 87.106.1.128
+        host: 87.106.246.77
         username: root
         key: ${{ secrets.VPS_SSH_KEY }}
         port: 22
+        command_timeout: 15m
         script: |
-          setenforce 0 2>/dev/null || true
-          sed -i 's/SELINUX=enforcing/SELINUX=disabled/' /etc/selinux/config 2>/dev/null || true
-          mkdir -p /var/www/ba9alino/dist
-          chown -R nginx:nginx /var/www/ba9alino
-          chmod -R 755 /var/www/ba9alino
-          mkdir -p /etc/nginx/conf.d
-          printf 'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    root /var/www/ba9alino/dist;\n    index index.html;\n    server_name _;\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n}\n' > /etc/nginx/conf.d/ba9alino.conf
-          sed -i '/^    server {/,/^    }/d' /etc/nginx/nginx.conf || true
-          nginx -t && nginx -s reload
-          echo "✅ VPS deployment done"
+          set -e
+          cd /root/ba9alino
+          git pull origin main
+          npm run build
+          rm -rf /var/www/ba9alino/assets
+          cp dist/index.html /var/www/ba9alino/index.html
+          cp -r dist/assets /var/www/ba9alino/
+          chown -R www-data:www-data /var/www/ba9alino
+          systemctl reload nginx
+          echo ROOT_DEPLOY_OK
 
   # ─────────────────────────────────────────
   # JOB 2 : Build & release APK
