@@ -178,10 +178,22 @@ export default function CommercialOrdersPage() {
   // ENREGISTRÉ conservé, comme côté admin.
   const todayIso = new Date().toISOString().slice(0, 10)
   const payInfoOf = (order: Order): PayInfo | null => {
-    const b = balances.get(order.id)
-    if (!b) return null
-    if (order.status !== 'delivered' && b.paid <= 0.009) return null
     const stored = (order as any).payment_status as string | undefined
+    const b = balances.get(order.id)
+    if (!b) {
+      // Solde pas (encore) calculé : statut enregistré de la commande livrée
+      if (order.status !== 'delivered' || !(stored === 'paid' || stored === 'partial' || stored === 'unpaid')) return null
+      const total = Number(order.total_amount) || 0
+      const due = (order as any).debt_due_date || null
+      return {
+        state: stored,
+        paid: stored === 'paid' ? total : 0,
+        remaining: stored === 'paid' ? 0 : (stored === 'unpaid' ? total : 0),
+        dueDate: stored === 'paid' ? null : due,
+        overdue: stored !== 'paid' && !!due && String(due).slice(0, 10) < todayIso,
+      }
+    }
+    if (order.status !== 'delivered' && b.paid <= 0.009) return null
     let state: PayInfo['state'] = b.state
     let remaining = b.remaining
     let paid = b.paid
@@ -214,6 +226,36 @@ export default function CommercialOrdersPage() {
     if (filter === 'all') return true
     return order.status === filter
   })
+
+  const renderPayInfo = (info: PayInfo | null | undefined, big = false) => {
+    if (!info) return null
+    const badge = info.state === 'paid'
+      ? { text: 'مدفوع', cls: 'bg-green-100 text-green-700' }
+      : info.state === 'partial'
+        ? { text: 'مدفوع جزئيا', cls: 'bg-orange-100 text-orange-700' }
+        : { text: 'غير مدفوع', cls: 'bg-red-100 text-red-700' }
+    return (
+      <div className={`flex flex-wrap items-center gap-2 ${big ? 'text-sm' : 'text-xs'}`}>
+        <span className={`flex items-center gap-1 px-2 py-1 rounded-full font-semibold ${badge.cls}`}>
+          <Wallet size={big ? 15 : 13} /> {badge.text}
+        </span>
+        {info.state !== 'paid' && (
+          <span className="text-gray-700">
+            الباقي: <b className="text-red-600">{info.remaining.toFixed(2)} MAD</b>
+            {info.paid > 0.009 && <span className="text-gray-500"> (مدفوع {info.paid.toFixed(2)})</span>}
+          </span>
+        )}
+        {info.state !== 'paid' && (
+          <span className={`flex items-center gap-1 ${info.overdue ? 'text-red-700 font-bold' : 'text-gray-600'}`}>
+            <CalendarClock size={big ? 15 : 13} />
+            {info.dueDate
+              ? `الأداء القادم: ${new Date(info.dueDate).toLocaleDateString('fr-FR')}${info.overdue ? ' (متأخر)' : ''}`
+              : 'موعد الأداء غير محدد'}
+          </span>
+        )}
+      </div>
+    )
+  }
 
   const paymentTabs: { key: PaymentFilter; label: string; active: string }[] = [
     { key: 'all', label: 'كل الأداءات', active: 'bg-slate-700 text-white' },
@@ -673,36 +715,9 @@ export default function CommercialOrdersPage() {
                 </div>
 
                 {/* État de paiement + reste + prochaine échéance */}
-                {(() => {
-                  const info = payInfoMap.get(order.id)
-                  if (!info) return null
-                  const badge = info.state === 'paid'
-                    ? { text: 'مدفوع', cls: 'bg-green-100 text-green-700' }
-                    : info.state === 'partial'
-                      ? { text: 'مدفوع جزئيا', cls: 'bg-orange-100 text-orange-700' }
-                      : { text: 'غير مدفوع', cls: 'bg-red-100 text-red-700' }
-                  return (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      <span className={`flex items-center gap-1 px-2 py-1 rounded-full font-semibold ${badge.cls}`}>
-                        <Wallet size={13} /> {badge.text}
-                      </span>
-                      {info.state !== 'paid' && (
-                        <span className="text-gray-700">
-                          الباقي: <b className="text-red-600">{info.remaining.toFixed(2)} MAD</b>
-                          {info.paid > 0.009 && <span className="text-gray-500"> (مدفوع {info.paid.toFixed(2)})</span>}
-                        </span>
-                      )}
-                      {info.state !== 'paid' && (
-                        <span className={`flex items-center gap-1 ${info.overdue ? 'text-red-700 font-bold' : 'text-gray-600'}`}>
-                          <CalendarClock size={13} />
-                          {info.dueDate
-                            ? `الأداء القادم: ${new Date(info.dueDate).toLocaleDateString('fr-FR')}${info.overdue ? ' (متأخر)' : ''}`
-                            : 'موعد الأداء غير محدد'}
-                        </span>
-                      )}
-                    </div>
-                  )
-                })()}
+                {payInfoMap.get(order.id) && (
+                  <div className="mt-2">{renderPayInfo(payInfoMap.get(order.id))}</div>
+                )}
 
                 {order.status === 'pending' && (
                   <div className="mt-3 pt-3 border-t">
@@ -767,6 +782,41 @@ export default function CommercialOrdersPage() {
                   </button>
                 </div>
               )}
+
+              {/* Paiement de la commande : état, payé, reste, prochaine échéance */}
+              {(() => {
+                const info = payInfoMap.get(selectedOrder.id)
+                return (
+                  <div className="mb-4 bg-gray-50 border rounded-xl p-3">
+                    <h3 className="font-bold text-gray-800 mb-2 flex items-center gap-1">
+                      <Wallet size={16} /> الأداء
+                    </h3>
+                    {info ? (
+                      <>
+                        {renderPayInfo(info, true)}
+                        <div className="grid grid-cols-3 gap-2 mt-3 text-center text-xs">
+                          <div className="bg-white rounded-lg border p-2">
+                            <p className="text-gray-500">المجموع</p>
+                            <p className="font-bold text-gray-800">{(Number(selectedOrder.total_amount) || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="bg-white rounded-lg border p-2">
+                            <p className="text-gray-500">المدفوع</p>
+                            <p className="font-bold text-green-700">{info.paid.toFixed(2)}</p>
+                          </div>
+                          <div className="bg-white rounded-lg border p-2">
+                            <p className="text-gray-500">الباقي</p>
+                            <p className={`font-bold ${info.remaining > 0.009 ? 'text-red-600' : 'text-gray-700'}`}>{info.remaining.toFixed(2)}</p>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-gray-500">
+                        {selectedOrder.status === 'delivered' ? 'معلومات الأداء غير متوفرة' : 'لم يتم تسليم الطلب بعد : لا يوجد أداء'}
+                      </p>
+                    )}
+                  </div>
+                )
+              })()}
 
               {/* Order Items */}
               <h3 className="font-bold text-gray-800 mb-3">منتجات الطلب</h3>
