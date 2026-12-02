@@ -366,13 +366,22 @@ export default function OrdersPage() {
 
   useEffect(() => {
     fetchClients()
+    fetchWarehouses()
+  }, [])
+
+  // Performance : le catalogue (11 000 produits + variantes, stock, commandes
+  // réservées, coupons) ne sert qu'au formulaire « nouvelle commande ». Avant,
+  // il était chargé à chaque ouverture de la page Commandes.
+  const catalogLoadedRef = useRef(false)
+  useEffect(() => {
+    if (!showCreateModal || catalogLoadedRef.current) return
+    catalogLoadedRef.current = true
     fetchCategories()
     fetchProducts()
     fetchProductVariants()
     fetchCoupons()
     fetchStockData()
-    fetchWarehouses()
-  }, [])
+  }, [showCreateModal])
 
   useEffect(() => {
     if (!showCreateModal) return

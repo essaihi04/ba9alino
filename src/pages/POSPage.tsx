@@ -963,27 +963,87 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         return allRows
       }
 
-      // Paginate to fetch all products (kept in memory), UI displays 30/page
-      console.time('⏱️ fetch products')
-      let allProducts: any[] = []
-      let from = 0
-      const pageSize = 1000
-      while (true) {
-        const { data: page, error: pageError } = await supabase
-          .from('products')
-          .select('id, name_ar, sku, category_id, image_url, stock, price_a, price_b, price_c, price_d, price_e, cost_price')
-          .eq('is_active', true)
-          .order('name_ar')
-          .range(from, from + pageSize - 1)
-
-        if (pageError) throw pageError
-        if (!page || page.length === 0) break
-
-        allProducts = allProducts.concat(page)
-        if (page.length < pageSize) break
-        from += pageSize
+      // Performance : avant, produits (par pages de 1000), variantes primaires,
+      // stock puis emballages étaient chargés L'UN APRÈS L'AUTRE, et les pages
+      // de produits aussi. Tout part maintenant en parallèle : 1re page avec le
+      // nombre total, puis les pages restantes en même temps.
+      const fetchAllPagesParallel = async (
+        table: string,
+        columns: string,
+        applyFilters: (q: any) => any,
+        orderCols: string[],
+        pageSize: number,
+      ): Promise<any[]> => {
+        const pageQuery = (from: number) => {
+          let q = applyFilters(supabase.from(table).select(columns))
+          for (const col of orderCols) q = q.order(col)
+          return q.range(from, from + pageSize - 1)
+        }
+        // Nombre total (requête « head », sans données) pour lancer toutes les pages ensemble
+        const countRes = await applyFilters(supabase.from(table).select('id', { count: 'exact', head: true }))
+        const total = countRes?.error ? null : (typeof countRes?.count === 'number' ? countRes.count : null)
+        if (total == null) {
+          // Nombre inconnu : page par page (ancien comportement)
+          const rows: any[] = []
+          for (let from = 0; ; from += pageSize) {
+            const r = await pageQuery(from)
+            if (r.error) throw r.error
+            rows.push(...(r.data || []))
+            if ((r.data || []).length < pageSize) break
+          }
+          return rows
+        }
+        const starts: number[] = []
+        for (let from = 0; from < Math.max(total, 1); from += pageSize) starts.push(from)
+        const pages = await Promise.all(starts.map(pageQuery))
+        const rows: any[] = []
+        for (const r of pages) {
+          if (r.error) throw r.error
+          rows.push(...(r.data || []))
+        }
+        return rows
       }
-      console.timeEnd('⏱️ fetch products')
+
+      console.time('⏱️ fetch catalogue (parallel)')
+      const [allProducts, primaryVariants, stockRows, productVariantRows] = await Promise.all([
+        fetchAllPagesParallel(
+          'products',
+          'id, name_ar, sku, category_id, image_url, stock, price_a, price_b, price_c, price_d, price_e, cost_price',
+          q => q.eq('is_active', true),
+          ['name_ar', 'id'],
+          1000,
+        ),
+        fetchAllPagesParallel(
+          'product_primary_variants',
+          'id, product_id, variant_name, barcode, price_a, price_b, price_c, price_d, price_e, is_active, is_default',
+          q => q.eq('is_active', true),
+          ['id'],
+          1000,
+        ),
+        // Stock de l'organisation (RLS) ; en cas d'erreur : stock de base du produit
+        fetchAllPagesParallel(
+          'stock',
+          'product_id, primary_variant_id, quantity_in_stock',
+          q => q,
+          ['id'],
+          2000,
+        ).catch((stockError: any) => {
+          console.warn('Stock query failed, fallback to base product stock:', stockError)
+          return [] as any[]
+        }),
+        // Emballages (carton/paquet/sac...) avec leur prix d'achat
+        fetchAllPagesParallel(
+          'product_variants',
+          'id, product_id, primary_variant_id, unit_type, quantity_contained, barcode, purchase_price, price_a, price_b, price_c, price_d, price_e, is_active',
+          q => q.eq('is_active', true),
+          ['id'],
+          1000,
+        ).catch((variantsError: any) => {
+          console.warn('product_variants query failed, packaging variants unavailable:', variantsError)
+          return [] as any[]
+        }),
+      ])
+      console.timeEnd('⏱️ fetch catalogue (parallel)')
       console.log(`📦 ${allProducts.length} products fetched`)
 
       const productIds = allProducts.map(p => p.id)
@@ -992,75 +1052,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         setPackagingVariantsByPrimaryId({})
         setPackagingVariantsFlat([])
         return
-      }
-
-      // Fetch ALL active primary variants via pagination (no IN filter = no URL limit issues)
-      console.time('⏱️ fetch primary variants')
-      const primaryVariants: any[] = []
-      let pvFrom = 0
-      const pvPageSize = 1000
-      while (true) {
-        const { data: pvPage, error: pvErr } = await supabase
-          .from('product_primary_variants')
-          .select('id, product_id, variant_name, barcode, price_a, price_b, price_c, price_d, price_e, is_active, is_default')
-          .eq('is_active', true)
-          .range(pvFrom, pvFrom + pvPageSize - 1)
-        if (pvErr) throw pvErr
-        if (!pvPage || pvPage.length === 0) break
-        primaryVariants.push(...pvPage)
-        if (pvPage.length < pvPageSize) break
-        pvFrom += pvPageSize
-      }
-      console.timeEnd('⏱️ fetch primary variants')
-
-      // Fetch ALL stock for this org in pages — RLS filters by organization_id automatically.
-      // This replaces the old batch-by-primary_variant_id approach that generated ~180 HTTP
-      // requests (one per 30 IDs). Now it's 1–2 requests total regardless of product count.
-      let stockRows: any[] = []
-      try {
-        console.time('⏱️ fetch stock scoped')
-        let sFrom = 0
-        const sPageSize = 2000
-        while (true) {
-          const { data: sPage, error: sErr } = await supabase
-            .from('stock')
-            .select('product_id, primary_variant_id, quantity_in_stock')
-            .range(sFrom, sFrom + sPageSize - 1)
-          if (sErr) throw sErr
-          if (!sPage || sPage.length === 0) break
-          stockRows = stockRows.concat(sPage)
-          if (sPage.length < sPageSize) break
-          sFrom += sPageSize
-        }
-        console.timeEnd('⏱️ fetch stock scoped')
-      } catch (stockError) {
-        console.warn('Stock query failed, fallback to base product stock:', stockError)
-        stockRows = []
-      }
-
-      // Fetch packaging variants (carton/paquet/sac/...) with their purchase_price so the POS
-      // can show the real cost/margin per unit type instead of the base product's cost_price.
-      let productVariantRows: any[] = []
-      try {
-        console.time('⏱️ fetch product variants')
-        let vFrom = 0
-        const vPageSize = 1000
-        while (true) {
-          const { data: vPage, error: vErr } = await supabase
-            .from('product_variants')
-            .select('id, product_id, primary_variant_id, unit_type, quantity_contained, barcode, purchase_price, price_a, price_b, price_c, price_d, price_e, is_active')
-            .eq('is_active', true)
-            .range(vFrom, vFrom + vPageSize - 1)
-          if (vErr) throw vErr
-          if (!vPage || vPage.length === 0) break
-          productVariantRows = productVariantRows.concat(vPage)
-          if (vPage.length < vPageSize) break
-          vFrom += vPageSize
-        }
-        console.timeEnd('⏱️ fetch product variants')
-      } catch (variantsError) {
-        console.warn('product_variants query failed, packaging variants unavailable:', variantsError)
-        productVariantRows = []
       }
 
       const packagingFlat: PackagingVariant[] = productVariantRows.map((v: any) => ({

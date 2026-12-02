@@ -209,27 +209,34 @@ export async function fetchOrderBalances(
   const invoicesByOrder = new Map<string, any[]>()
   const paymentsByOrder = new Map<string, any[]>()
 
-  for (const part of chunk(ids, 150)) {
-    const [invRes, payRes] = await Promise.all([
-      supabase
-        .from('invoices')
-        .select('id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status)')
-        .in('order_id', part),
-      supabase
-        .from('payments')
-        .select('order_id, invoice_id, amount, status')
-        .in('order_id', part),
-    ])
+  const invSelect = 'id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status)'
+  const paySelect = 'order_id, invoice_id, amount, status'
+  const add = (map: Map<string, any[]>, row: any) => {
+    const k = String(row?.order_id)
+    const list = map.get(k)
+    if (list) list.push(row)
+    else map.set(k, [row])
+  }
+
+  // Performance : avant, 2 requêtes par lot de 150 commandes, l'une après
+  // l'autre (16 allers-retours pour 1 100 commandes). Pour une grande liste on
+  // charge en 2 requêtes toutes les factures / paiements liés à une commande ;
+  // sinon les lots partent en parallèle.
+  const results: { data: any[] | null; error: any }[][] = ids.length > 300
+    ? [await Promise.all([
+        supabase.from('invoices').select(invSelect).not('order_id', 'is', null),
+        supabase.from('payments').select(paySelect).not('order_id', 'is', null),
+      ]) as any]
+    : await Promise.all(chunk(ids, 150).map(part => Promise.all([
+        supabase.from('invoices').select(invSelect).in('order_id', part),
+        supabase.from('payments').select(paySelect).in('order_id', part),
+      ]) as any))
+
+  for (const [invRes, payRes] of results) {
     if (invRes.error) throw invRes.error
     if (payRes.error) throw payRes.error
-    for (const inv of invRes.data || []) {
-      const k = String((inv as any).order_id)
-      invoicesByOrder.set(k, [...(invoicesByOrder.get(k) || []), inv])
-    }
-    for (const p of payRes.data || []) {
-      const k = String((p as any).order_id)
-      paymentsByOrder.set(k, [...(paymentsByOrder.get(k) || []), p])
-    }
+    for (const inv of invRes.data || []) add(invoicesByOrder, inv)
+    for (const p of payRes.data || []) add(paymentsByOrder, p)
   }
 
   for (const o of orders) {

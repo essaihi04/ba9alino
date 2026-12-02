@@ -28,9 +28,11 @@ jobs:
           cd /root/ba9alino
           git pull origin main
           npm run build
-          rm -rf /var/www/ba9alino/assets
+          # Pages découpées (chargées à la demande) : garder les anciens fichiers
+          # pour les applications déjà ouvertes ; index.html copié EN DERNIER.
+          mkdir -p /var/www/ba9alino/assets
+          cp -r dist/assets/. /var/www/ba9alino/assets/
           cp dist/index.html /var/www/ba9alino/index.html
-          cp -r dist/assets /var/www/ba9alino/
           chown -R www-data:www-data /var/www/ba9alino
           systemctl reload nginx
           echo ROOT_DEPLOY_OK

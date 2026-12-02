@@ -1,59 +1,91 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from './store/auth'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
 import LoginPage from './pages/LoginPage'
-import DashboardPage from './pages/DashboardPage'
-import POSPage from './pages/POSPage'
-import CreditsPage from './pages/CreditsPage'
-import ClientsPage from './pages/ClientsPage'
-import OrdersPage from './pages/OrdersPage'
-import InvoicesPage from './pages/InvoicesPage'
-import InvoicePage from './pages/InvoicePage'
-import DeliveryNotePage from './pages/DeliveryNotePage'
-import DeliveryNotesPage from './pages/DeliveryNotesPage'
-import ProfilePage from './pages/ProfilePage'
-import SupplierCreditsPage from './pages/SupplierCreditsPage'
-import ExpensesPage from './pages/ExpensesPage'
-import EmployeesPage from './pages/EmployeesPage'
-import CreditNotesPage from './pages/CreditNotesPage'
-import CouponsPage from './pages/CouponsPage'
-import PromotionsPage from './pages/PromotionsPage'
-import ProductsPage from './pages/ProductsPage'
-import FamiliesPage from './pages/FamiliesPage'
-import EmployeeAddProductPage from './pages/employee/EmployeeAddProductPage'
-import StockPage from './pages/StockPage'
-import PaymentsPage from './pages/PaymentsPage'
-import SuppliersPage from './pages/SuppliersPage'
-import PurchasesPage from './pages/PurchasesPage'
-import WarehousesPage from './pages/WarehousesPage'
-import StockTransfersPage from './pages/StockTransfersPage'
-import UserAccountsPage from './pages/UserAccountsPage'
-import ClientTrackingPage from './pages/ClientTrackingPage'
-import CommercialDashboardPage from './pages/commercial/CommercialDashboardPage'
-import CommercialProductsPage from './pages/commercial/CommercialProductsPage'
-import CommercialClientsPage from './pages/commercial/CommercialClientsPage'
-import CommercialClientEditPage from './pages/commercial/CommercialClientEditPage'
-import CommercialOrdersPage from './pages/commercial/CommercialOrdersPage'
-import CommercialNewOrderPage from './pages/commercial/CommercialNewOrderPage'
-import CommercialMapPage from './pages/commercial/CommercialMapPage'
-import CommercialVisitPage from './pages/commercial/CommercialVisitPage'
-import CommercialPaymentsPage from './pages/commercial/CommercialPaymentsPage'
-import CommercialPerformancePage from './pages/commercial/CommercialPerformancePage'
-import CommercialPromotionsPage from './pages/commercial/CommercialPromotionsPage'
-import CommercialOrdersManagementPage from './pages/CommercialOrdersManagementPage'
-import EmployeeDashboardPage from './pages/employee/EmployeeDashboardPage'
-import EmployeeOrdersPage from './pages/employee/EmployeeOrdersPage'
-import EmployeeInvoicesPage from './pages/employee/EmployeeInvoicesPage'
-import EmployeeProductsPage from './pages/employee/EmployeeProductsPage'
-import EmployeeClientsPage from './pages/employee/EmployeeClientsPage'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import EmployeeProtectedRoute from './components/EmployeeProtectedRoute'
 import SuperAdminProtectedRoute from './components/SuperAdminProtectedRoute'
-import SuperAdminDashboardPage from './pages/superadmin/SuperAdminDashboardPage'
-import SuperAdminCreateOrgPage from './pages/superadmin/SuperAdminCreateOrgPage'
+
+// Performance : chaque page est un fichier séparé, téléchargé à sa première
+// ouverture (avant : un seul fichier de 2,7 Mo pour toute l'application).
+// Si une page n'est plus trouvée (nouvelle version déployée pendant que l'app
+// était ouverte), on recharge une fois pour récupérer la nouvelle version.
+function lazyPage<T extends ComponentType<any>>(loader: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      const mod = await loader()
+      try { sessionStorage.removeItem('chunk_reload_done') } catch {}
+      return mod
+    } catch (error) {
+      let alreadyReloaded = false
+      try { alreadyReloaded = sessionStorage.getItem('chunk_reload_done') === '1' } catch {}
+      if (!alreadyReloaded) {
+        try { sessionStorage.setItem('chunk_reload_done', '1') } catch {}
+        window.location.reload()
+        return new Promise<{ default: T }>(() => {})
+      }
+      throw error
+    }
+  })
+}
+
+function PageLoading() {
+  return (
+    <div className="flex items-center justify-center min-h-[50vh]">
+      <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600" />
+    </div>
+  )
+}
+
+const DashboardPage = lazyPage(() => import('./pages/DashboardPage'))
+const POSPage = lazyPage(() => import('./pages/POSPage'))
+const CreditsPage = lazyPage(() => import('./pages/CreditsPage'))
+const ClientsPage = lazyPage(() => import('./pages/ClientsPage'))
+const OrdersPage = lazyPage(() => import('./pages/OrdersPage'))
+const InvoicesPage = lazyPage(() => import('./pages/InvoicesPage'))
+const InvoicePage = lazyPage(() => import('./pages/InvoicePage'))
+const DeliveryNotePage = lazyPage(() => import('./pages/DeliveryNotePage'))
+const DeliveryNotesPage = lazyPage(() => import('./pages/DeliveryNotesPage'))
+const ProfilePage = lazyPage(() => import('./pages/ProfilePage'))
+const SupplierCreditsPage = lazyPage(() => import('./pages/SupplierCreditsPage'))
+const ExpensesPage = lazyPage(() => import('./pages/ExpensesPage'))
+const EmployeesPage = lazyPage(() => import('./pages/EmployeesPage'))
+const CreditNotesPage = lazyPage(() => import('./pages/CreditNotesPage'))
+const CouponsPage = lazyPage(() => import('./pages/CouponsPage'))
+const PromotionsPage = lazyPage(() => import('./pages/PromotionsPage'))
+const ProductsPage = lazyPage(() => import('./pages/ProductsPage'))
+const FamiliesPage = lazyPage(() => import('./pages/FamiliesPage'))
+const EmployeeAddProductPage = lazyPage(() => import('./pages/employee/EmployeeAddProductPage'))
+const StockPage = lazyPage(() => import('./pages/StockPage'))
+const PaymentsPage = lazyPage(() => import('./pages/PaymentsPage'))
+const SuppliersPage = lazyPage(() => import('./pages/SuppliersPage'))
+const PurchasesPage = lazyPage(() => import('./pages/PurchasesPage'))
+const WarehousesPage = lazyPage(() => import('./pages/WarehousesPage'))
+const StockTransfersPage = lazyPage(() => import('./pages/StockTransfersPage'))
+const UserAccountsPage = lazyPage(() => import('./pages/UserAccountsPage'))
+const ClientTrackingPage = lazyPage(() => import('./pages/ClientTrackingPage'))
+const CommercialDashboardPage = lazyPage(() => import('./pages/commercial/CommercialDashboardPage'))
+const CommercialProductsPage = lazyPage(() => import('./pages/commercial/CommercialProductsPage'))
+const CommercialClientsPage = lazyPage(() => import('./pages/commercial/CommercialClientsPage'))
+const CommercialClientEditPage = lazyPage(() => import('./pages/commercial/CommercialClientEditPage'))
+const CommercialOrdersPage = lazyPage(() => import('./pages/commercial/CommercialOrdersPage'))
+const CommercialNewOrderPage = lazyPage(() => import('./pages/commercial/CommercialNewOrderPage'))
+const CommercialMapPage = lazyPage(() => import('./pages/commercial/CommercialMapPage'))
+const CommercialVisitPage = lazyPage(() => import('./pages/commercial/CommercialVisitPage'))
+const CommercialPaymentsPage = lazyPage(() => import('./pages/commercial/CommercialPaymentsPage'))
+const CommercialPerformancePage = lazyPage(() => import('./pages/commercial/CommercialPerformancePage'))
+const CommercialPromotionsPage = lazyPage(() => import('./pages/commercial/CommercialPromotionsPage'))
+const CommercialOrdersManagementPage = lazyPage(() => import('./pages/CommercialOrdersManagementPage'))
+const EmployeeDashboardPage = lazyPage(() => import('./pages/employee/EmployeeDashboardPage'))
+const EmployeeOrdersPage = lazyPage(() => import('./pages/employee/EmployeeOrdersPage'))
+const EmployeeInvoicesPage = lazyPage(() => import('./pages/employee/EmployeeInvoicesPage'))
+const EmployeeProductsPage = lazyPage(() => import('./pages/employee/EmployeeProductsPage'))
+const EmployeeClientsPage = lazyPage(() => import('./pages/employee/EmployeeClientsPage'))
+const SuperAdminDashboardPage = lazyPage(() => import('./pages/superadmin/SuperAdminDashboardPage'))
+const SuperAdminCreateOrgPage = lazyPage(() => import('./pages/superadmin/SuperAdminCreateOrgPage'))
 
 const LAST_ROUTE_KEY = 'last_route'
 
@@ -119,6 +151,7 @@ function App() {
     <Router>
       <RoutePersistence />
       <AutoInputPad />
+      <Suspense fallback={<PageLoading />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
 
@@ -506,6 +539,7 @@ function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </Router>
   )
 }
