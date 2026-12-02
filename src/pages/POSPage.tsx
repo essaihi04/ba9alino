@@ -2790,6 +2790,24 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           null
         )
         if (balErr) console.warn('Solde facture non synchronisé:', balErr)
+
+        // Vente à crédit : la date d'échéance était demandée mais jamais
+        // enregistrée. On la garde sur la facture et sur la commande liée
+        // (« prochain paiement » affiché au commercial et à l'admin).
+        if (paymentMethod === 'debt' && paymentDetails.debt_due_date) {
+          const { error: dueErr } = await supabase
+            .from('invoices')
+            .update({ debt_due_date: paymentDetails.debt_due_date })
+            .eq('id', invoice.id)
+          if (dueErr) console.warn('Échéance non enregistrée sur la facture:', dueErr)
+          if (currentInvoice.order_id) {
+            const { error: dueOrderErr } = await supabase
+              .from('orders')
+              .update({ debt_due_date: paymentDetails.debt_due_date })
+              .eq('id', currentInvoice.order_id)
+            if (dueOrderErr) console.warn('Échéance non enregistrée sur la commande:', dueOrderErr)
+          }
+        }
       }
 
       // Temporairement désactivé à cause de la politique RLS (42501)

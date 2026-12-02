@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User } from 'lucide-react'
+import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User, Wallet, CalendarClock } from 'lucide-react'
+import { fetchOrderBalances, isLegacyOrder, OrderBalance } from '../../lib/invoiceBalance'
 import { normalizeSearch } from '../../utils/searchNormalize'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import ClientSummaryCard, { SummaryClient } from '../../components/ClientSummaryCard'
 
 type OrderStatusFilter = 'all' | 'pending' | 'confirmed' | 'delivered' | 'rejected' | 'cancelled'
+type PaymentFilter = 'all' | 'paid' | 'partial' | 'unpaid' | 'overdue'
+
+// État de paiement d'une commande pour le commercial
+interface PayInfo {
+  state: 'paid' | 'partial' | 'unpaid'
+  paid: number
+  remaining: number
+  dueDate: string | null
+  overdue: boolean
+}
 
 interface Order {
   id: string
@@ -48,6 +59,9 @@ export default function CommercialOrdersPage() {
   const [myClients, setMyClients] = useState<SummaryClient[]>([])
   const [orderSearch, setOrderSearch] = useState('')
   const [selectedClient, setSelectedClient] = useState<SummaryClient | null>(null)
+  // Soldes calculés (factures + paiements) et filtre par état de paiement
+  const [balances, setBalances] = useState<Map<string, OrderBalance>>(new Map())
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [orderItems, setOrderItems] = useState<OrderItem[]>([])
   const [showOrderModal, setShowOrderModal] = useState(false)
@@ -91,6 +105,12 @@ export default function CommercialOrdersPage() {
 
       if (error) throw error
       setOrders(data || [])
+      // État de paiement réel de chaque commande (règle commune)
+      try {
+        setBalances(await fetchOrderBalances((data || []) as any))
+      } catch (balanceError) {
+        console.warn('Order balances could not be computed:', balanceError)
+      }
     } catch (error) {
       console.error('Error loading orders:', error)
     } finally {
@@ -153,10 +173,57 @@ export default function CommercialOrdersPage() {
       .slice(0, 6)
   }, [myClients, orderSearch, selectedClient])
 
-  const filteredOrders = baseOrders.filter(order => {
+  // État de paiement : seulement pour une commande livrée (vendue) ou ayant
+  // déjà reçu un paiement. Anciennes commandes (avant le 2026-12-02) : statut
+  // ENREGISTRÉ conservé, comme côté admin.
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const payInfoOf = (order: Order): PayInfo | null => {
+    const b = balances.get(order.id)
+    if (!b) return null
+    if (order.status !== 'delivered' && b.paid <= 0.009) return null
+    const stored = (order as any).payment_status as string | undefined
+    let state: PayInfo['state'] = b.state
+    let remaining = b.remaining
+    let paid = b.paid
+    if (isLegacyOrder(order) && (stored === 'paid' || stored === 'partial' || stored === 'unpaid')) {
+      state = stored
+      if (stored === 'paid') { remaining = 0; paid = b.total }
+    }
+    const dueDate = state === 'paid' ? null : (b.dueDate || (order as any).debt_due_date || null)
+    const overdue = state !== 'paid' && remaining > 0.009 && !!dueDate && String(dueDate).slice(0, 10) < todayIso
+    return { state, paid, remaining, dueDate, overdue }
+  }
+  const payInfoMap = useMemo(() => {
+    const m = new Map<string, PayInfo | null>()
+    for (const o of orders) m.set(o.id, payInfoOf(o))
+    return m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, balances])
+
+  const matchesPaymentFilter = (order: Order, pf: PaymentFilter) => {
+    if (pf === 'all') return true
+    const info = payInfoMap.get(order.id)
+    if (!info) return false
+    if (pf === 'overdue') return info.overdue
+    return info.state === pf
+  }
+
+  const payFilteredOrders = baseOrders.filter(o => matchesPaymentFilter(o, paymentFilter))
+
+  const filteredOrders = payFilteredOrders.filter(order => {
     if (filter === 'all') return true
     return order.status === filter
   })
+
+  const paymentTabs: { key: PaymentFilter; label: string; active: string }[] = [
+    { key: 'all', label: 'كل الأداءات', active: 'bg-slate-700 text-white' },
+    { key: 'paid', label: 'مدفوع', active: 'bg-green-600 text-white' },
+    { key: 'partial', label: 'جزئي', active: 'bg-orange-500 text-white' },
+    { key: 'unpaid', label: 'غير مدفوع', active: 'bg-red-600 text-white' },
+    { key: 'overdue', label: 'متأخر', active: 'bg-red-800 text-white' },
+  ]
+  // Total restant à encaisser sur les commandes affichées
+  const remainingShown = filteredOrders.reduce((s, o) => s + (payInfoMap.get(o.id)?.remaining || 0), 0)
 
   const statusTabs: { key: OrderStatusFilter; label: string }[] = [
     { key: 'all', label: 'الكل' },
@@ -493,12 +560,36 @@ export default function CommercialOrdersPage() {
           </div>
         )}
 
+        {/* Filtre par état de paiement */}
+        <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {paymentTabs.map((tab) => {
+            const count = baseOrders.filter(o => matchesPaymentFilter(o, tab.key)).length
+            if (tab.key !== 'all' && count === 0 && paymentFilter !== tab.key) return null
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setPaymentFilter(tab.key)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                  paymentFilter === tab.key ? tab.active : 'bg-white text-gray-600 border border-gray-200'
+                }`}
+              >
+                {tab.label} ({count})
+              </button>
+            )
+          })}
+        </div>
+        {remainingShown > 0.009 && (
+          <p className="text-xs text-gray-600 px-1">
+            الباقي للتحصيل في هذه اللائحة: <b className="text-red-600">{remainingShown.toFixed(2)} MAD</b>
+          </p>
+        )}
+
         {/* Filter Tabs */}
         <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {statusTabs.map((tab) => {
             const count = tab.key === 'all'
-              ? baseOrders.length
-              : baseOrders.filter(o => o.status === tab.key).length
+              ? payFilteredOrders.length
+              : payFilteredOrders.filter(o => o.status === tab.key).length
             if (tab.key !== 'all' && count === 0 && filter !== tab.key) return null
             return (
               <button
@@ -580,6 +671,38 @@ export default function CommercialOrdersPage() {
                 <div className="text-sm text-gray-500">
                   <p>التاريخ: {new Date(order.order_date).toLocaleDateString('ar-MA')}</p>
                 </div>
+
+                {/* État de paiement + reste + prochaine échéance */}
+                {(() => {
+                  const info = payInfoMap.get(order.id)
+                  if (!info) return null
+                  const badge = info.state === 'paid'
+                    ? { text: 'مدفوع', cls: 'bg-green-100 text-green-700' }
+                    : info.state === 'partial'
+                      ? { text: 'مدفوع جزئيا', cls: 'bg-orange-100 text-orange-700' }
+                      : { text: 'غير مدفوع', cls: 'bg-red-100 text-red-700' }
+                  return (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className={`flex items-center gap-1 px-2 py-1 rounded-full font-semibold ${badge.cls}`}>
+                        <Wallet size={13} /> {badge.text}
+                      </span>
+                      {info.state !== 'paid' && (
+                        <span className="text-gray-700">
+                          الباقي: <b className="text-red-600">{info.remaining.toFixed(2)} MAD</b>
+                          {info.paid > 0.009 && <span className="text-gray-500"> (مدفوع {info.paid.toFixed(2)})</span>}
+                        </span>
+                      )}
+                      {info.state !== 'paid' && (
+                        <span className={`flex items-center gap-1 ${info.overdue ? 'text-red-700 font-bold' : 'text-gray-600'}`}>
+                          <CalendarClock size={13} />
+                          {info.dueDate
+                            ? `الأداء القادم: ${new Date(info.dueDate).toLocaleDateString('fr-FR')}${info.overdue ? ' (متأخر)' : ''}`
+                            : 'موعد الأداء غير محدد'}
+                        </span>
+                      )}
+                    </div>
+                  )
+                })()}
 
                 {order.status === 'pending' && (
                   <div className="mt-3 pt-3 border-t">

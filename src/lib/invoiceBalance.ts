@@ -161,6 +161,8 @@ export interface OrderBalance {
   remaining: number
   state: PaymentState
   hasInvoice: boolean
+  // Prochaine échéance (date du crédit) d'une facture non soldée, si connue
+  dueDate: string | null
 }
 
 export const computeOrderBalance = (
@@ -178,7 +180,18 @@ export const computeOrderBalance = (
     Math.max(viaInvoices, viaOrderPayments, 0)
   ))
   const remaining = round2(Math.max(0, total - paid))
-  return { total: round2(total), paid, remaining, state: paymentStateOf(total, paid), hasInvoice: billable.length > 0 }
+  const dueDates = billable
+    .filter(i => invoiceRemaining(i) > EPS && i?.debt_due_date)
+    .map(i => String(i.debt_due_date))
+    .sort()
+  return {
+    total: round2(total),
+    paid,
+    remaining,
+    state: paymentStateOf(total, paid),
+    hasInvoice: billable.length > 0,
+    dueDate: remaining > EPS ? (dueDates[0] || null) : null,
+  }
 }
 
 const chunk = <T,>(arr: T[], size: number) => {
@@ -200,7 +213,7 @@ export async function fetchOrderBalances(
     const [invRes, payRes] = await Promise.all([
       supabase
         .from('invoices')
-        .select('id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, payments(amount, status)')
+        .select('id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status)')
         .in('order_id', part),
       supabase
         .from('payments')
