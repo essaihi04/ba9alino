@@ -106,15 +106,22 @@ WITH inv AS (
 ),
 dep AS (
   SELECT order_id,
+         SUM(CASE WHEN invoice_id IS NULL THEN
+               CASE WHEN COALESCE(status,'completed') = 'completed' THEN amount
+                    WHEN status = 'refunded' THEN -amount ELSE 0 END
+             ELSE 0 END) AS unlinked_net,
          SUM(CASE WHEN COALESCE(status,'completed') = 'completed' THEN amount
-                  WHEN status = 'refunded' THEN -amount ELSE 0 END) AS net
-  FROM payments WHERE order_id IS NOT NULL AND invoice_id IS NULL
+                  WHEN status = 'refunded' THEN -amount ELSE 0 END) AS all_net
+  FROM payments WHERE order_id IS NOT NULL
   GROUP BY order_id
 ),
+-- Payé = MAX(factures + acomptes non rattachés, tous les paiements de la
+-- commande) : la caisse rattachait des ventes à la facture d'une AUTRE
+-- commande (numéros en double) mais le paiement garde le bon order_id.
 bal AS (
   SELECT o.id,
          COALESCE(inv.total, o.total_amount, 0) AS total,
-         COALESCE(inv.paid, 0) + COALESCE(dep.net, 0) AS paid
+         GREATEST(COALESCE(inv.paid, 0) + COALESCE(dep.unlinked_net, 0), COALESCE(dep.all_net, 0)) AS paid
   FROM orders o
   LEFT JOIN inv ON inv.order_id = o.id
   LEFT JOIN dep ON dep.order_id = o.id

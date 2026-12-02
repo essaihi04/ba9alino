@@ -137,8 +137,13 @@ export async function addToInvoicePaid(
 }
 
 // ─── Commandes ────────────────────────────────────────────────────────────
-// Payé d'une commande = payé de ses factures (hors brouillons/annulées)
-// + acomptes enregistrés sur la commande et pas encore rattachés à une facture.
+// Payé d'une commande = le plus grand de :
+//   (a) payé de ses factures (hors brouillons/annulées) + acomptes de la
+//       commande pas encore rattachés à une facture ;
+//   (b) tous les paiements portant cette commande (order_id), quelle que soit
+//       leur facture. Nécessaire pour l'historique : à cause des numéros de
+//       commande en double, la caisse rattachait les ventes à la facture d'une
+//       AUTRE commande ; le paiement garde pourtant le bon order_id.
 
 export interface OrderBalance {
   total: number
@@ -151,13 +156,16 @@ export interface OrderBalance {
 export const computeOrderBalance = (
   orderTotal: number,
   invoices: any[],
-  unlinkedOrderPayments: any[]
+  orderPayments: any[]
 ): OrderBalance => {
   const billable = invoices.filter(isBillableInvoice)
   const total = billable.length > 0 ? billable.reduce((s, i) => s + invoiceTotal(i), 0) : num(orderTotal)
+  const unlinked = orderPayments.filter(p => !p?.invoice_id)
+  const viaInvoices = billable.reduce((s, i) => s + invoicePaid(i), 0) + paymentsNet(unlinked)
+  const viaOrderPayments = paymentsNet(orderPayments)
   const paid = round2(Math.min(
     total > 0 ? total : Number.POSITIVE_INFINITY,
-    billable.reduce((s, i) => s + invoicePaid(i), 0) + paymentsNet(unlinkedOrderPayments)
+    Math.max(viaInvoices, viaOrderPayments, 0)
   ))
   const remaining = round2(Math.max(0, total - paid))
   return { total: round2(total), paid, remaining, state: paymentStateOf(total, paid), hasInvoice: billable.length > 0 }
@@ -186,9 +194,8 @@ export async function fetchOrderBalances(
         .in('order_id', part),
       supabase
         .from('payments')
-        .select('order_id, amount, status')
-        .in('order_id', part)
-        .is('invoice_id', null),
+        .select('order_id, invoice_id, amount, status')
+        .in('order_id', part),
     ])
     if (invRes.error) throw invRes.error
     if (payRes.error) throw payRes.error
