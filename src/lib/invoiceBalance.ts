@@ -145,6 +145,16 @@ export async function addToInvoicePaid(
 //       commande en double, la caisse rattachait les ventes à la facture d'une
 //       AUTRE commande ; le paiement garde pourtant le bon order_id.
 
+// Commandes créées AVANT la règle commune (déployée le 2026-12-02) : on garde
+// leur statut de paiement ENREGISTRÉ (corrigé à la main si besoin) au lieu de
+// le recalculer, et on ne le modifie plus automatiquement.
+export const BALANCE_RULE_START = '2026-12-02T00:00:00Z'
+export const isLegacyOrder = (order: { created_at?: string | null; order_date?: string | null } | null | undefined) => {
+  const d = order?.created_at || order?.order_date
+  if (!d) return true
+  return new Date(d).getTime() < new Date(BALANCE_RULE_START).getTime()
+}
+
 export interface OrderBalance {
   total: number
   paid: number
@@ -232,6 +242,8 @@ export async function syncOrderPaymentStatus(orderId: string) {
     .eq('id', orderId)
     .maybeSingle()
   if (error || !order) return
+  // Anciennes commandes : statut enregistré conservé (modifié à la main seulement)
+  if (isLegacyOrder(order as any)) return
   const bal = await fetchOrderBalance(order as any)
   if ((order as any).payment_status === bal.state) return
   await supabase.from('orders').update({ payment_status: bal.state }).eq('id', orderId)

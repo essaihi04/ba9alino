@@ -8,7 +8,7 @@ import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
-import { fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
+import { isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
 interface Order {
   id: string
@@ -518,9 +518,18 @@ export default function OrdersPage() {
           const balances = await fetchOrderBalances(data as any)
           data = data.map((order: any) => {
             const b = balances.get(order.id)
-            return b
-              ? { ...order, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining }
-              : order
+            if (!b) return order
+            // Anciennes commandes (avant le 2026-12-02) : statut ENREGISTRÉ
+            // conservé tel quel (corrections manuelles visibles).
+            if (isLegacyOrder(order)) {
+              const storedPaid = order.payment_status === 'paid'
+              return {
+                ...order,
+                paid_amount: storedPaid ? b.total : b.paid,
+                remaining_amount: storedPaid ? 0 : b.remaining,
+              }
+            }
+            return { ...order, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining }
           })
         } catch (balanceError) {
           console.warn('Order balances could not be computed:', balanceError)
