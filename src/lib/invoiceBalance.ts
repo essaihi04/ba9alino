@@ -1,0 +1,235 @@
+// Solde des factures et des commandes : UNE seule règle pour tout le système.
+//
+// Problème corrigé (2026-12-02) : la table `invoices` a deux paires de colonnes
+// de paiement (`paid_amount`/`remaining_amount` et l'ancienne
+// `amount_paid`/`amount_due`). Chaque écran n'en mettait à jour qu'une partie
+// (parfois aucune, à cause d'une colonne `payment_status` qui n'existe pas sur
+// `invoices`), puis chaque écran lisait des champs différents : une dette payée
+// pouvait rester affichée ailleurs, et le statut de paiement des commandes
+// n'était presque jamais mis à jour.
+//
+// Lecture : montant payé = le plus grand de paid_amount, amount_paid et de la
+// somme des paiements de la facture (un écran qui a oublié un champ ne crée
+// plus de fausse dette).
+// Écriture : saveInvoicePaid() met à jour TOUS les champs + le statut, puis le
+// statut de paiement de la commande liée.
+
+import { supabase } from './supabase'
+
+const num = (v: any) => {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : 0
+}
+const round2 = (n: number) => Math.round(n * 100) / 100
+const EPS = 0.009
+
+export type PaymentState = 'paid' | 'partial' | 'unpaid'
+
+// Factures qui ne sont pas des dettes : brouillons (mise en attente caisse) et annulées
+export const isBillableInvoice = (inv: any) =>
+  !['draft', 'cancelled', 'canceled'].includes(String(inv?.status || ''))
+
+// Paiements encaissés moins remboursés
+export const paymentsNet = (payments?: any[] | null) => {
+  if (!Array.isArray(payments)) return 0
+  let net = 0
+  for (const p of payments) {
+    const st = String(p?.status || 'completed')
+    if (st === 'completed') net += num(p?.amount)
+    else if (st === 'refunded') net -= num(p?.amount)
+  }
+  return net
+}
+
+export const invoiceTotal = (inv: any) => num(inv?.total_amount ?? inv?.final_amount)
+
+const isChequeInvoice = (inv: any) => ['check', 'cheque'].includes(String(inv?.payment_method || ''))
+
+export const invoicePaid = (inv: any, payments: any[] | null | undefined = inv?.payments) => {
+  const total = invoiceTotal(inv)
+  const fromFields = Math.max(num(inv?.paid_amount), num(inv?.amount_paid))
+  // Chèques : suivis explicitement (encaissé / rejeté) via les champs de la
+  // facture ; la ligne de paiement du chèque reste même s'il est rejeté.
+  const paid = isChequeInvoice(inv) ? fromFields : Math.max(fromFields, paymentsNet(payments), 0)
+  return round2(total > 0 ? Math.min(paid, total) : paid)
+}
+
+export const invoiceRemaining = (inv: any, payments?: any[] | null) =>
+  round2(Math.max(0, invoiceTotal(inv) - invoicePaid(inv, payments ?? inv?.payments)))
+
+export const paymentStateOf = (total: number, paid: number): PaymentState => {
+  if (total > 0 && paid >= total - EPS) return 'paid'
+  if (paid > EPS) return 'partial'
+  return total <= EPS ? 'paid' : 'unpaid'
+}
+
+// Charge une facture avec ses paiements pour connaître son solde AVANT un paiement
+export async function fetchInvoiceBalance(invoiceId: string) {
+  const { data, error } = await supabase
+    .from('invoices')
+    .select('id, total_amount, paid_amount, amount_paid, status, order_id, payment_method, payments(amount, status)')
+    .eq('id', invoiceId)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return {
+    id: data.id as string,
+    total: invoiceTotal(data),
+    paid: invoicePaid(data),
+    status: (data as any).status as string | null,
+    order_id: (data as any).order_id as string | null,
+  }
+}
+
+const isRetryableColumnError = (error: any) => {
+  const code = String(error?.code || '')
+  const msg = String(error?.message || '')
+  return code === 'PGRST204' || code === '42703' || code === '428C9' || code === '23514' ||
+    msg.includes('column') || msg.includes("Could not find the '")
+}
+
+// Écrit le nouveau montant payé d'une facture dans TOUS les champs + statut,
+// puis met à jour le statut de paiement de la commande liée.
+export async function saveInvoicePaid(
+  invoiceId: string,
+  total: number,
+  newPaid: number,
+  prevStatus?: string | null,
+  orderId?: string | null
+): Promise<{ error: any | null }> {
+  const paid = round2(Math.max(0, newPaid))
+  const remaining = round2(Math.max(0, total - paid))
+  const keep = ['draft', 'cancelled', 'canceled'].includes(String(prevStatus || ''))
+  const status = remaining <= EPS
+    ? 'paid'
+    : keep
+      ? String(prevStatus)
+      : paid > EPS ? 'partial' : (prevStatus && prevStatus !== 'paid' ? String(prevStatus) : 'sent')
+
+  const attempts: any[] = [
+    { paid_amount: paid, remaining_amount: remaining, amount_paid: paid, amount_due: remaining, status },
+    { paid_amount: paid, remaining_amount: remaining, amount_paid: paid, status },
+    { paid_amount: paid, remaining_amount: remaining, status },
+    { paid_amount: paid, remaining_amount: remaining },
+    { paid_amount: paid },
+  ]
+  let lastError: any = null
+  for (const payload of attempts) {
+    const { error } = await supabase.from('invoices').update(payload).eq('id', invoiceId)
+    if (!error) { lastError = null; break }
+    lastError = error
+    if (!isRetryableColumnError(error)) break
+  }
+  if (lastError) return { error: lastError }
+
+  if (orderId) {
+    try { await syncOrderPaymentStatus(orderId) } catch (e) { console.warn('syncOrderPaymentStatus failed', e) }
+  }
+  return { error: null }
+}
+
+// Ajoute `amount` au payé d'une facture (solde lu AVANT l'insertion du paiement)
+export async function addToInvoicePaid(
+  before: { id: string; total: number; paid: number; status?: string | null; order_id?: string | null },
+  amount: number
+) {
+  return saveInvoicePaid(before.id, before.total, before.paid + amount, before.status, before.order_id)
+}
+
+// ─── Commandes ────────────────────────────────────────────────────────────
+// Payé d'une commande = payé de ses factures (hors brouillons/annulées)
+// + acomptes enregistrés sur la commande et pas encore rattachés à une facture.
+
+export interface OrderBalance {
+  total: number
+  paid: number
+  remaining: number
+  state: PaymentState
+  hasInvoice: boolean
+}
+
+export const computeOrderBalance = (
+  orderTotal: number,
+  invoices: any[],
+  unlinkedOrderPayments: any[]
+): OrderBalance => {
+  const billable = invoices.filter(isBillableInvoice)
+  const total = billable.length > 0 ? billable.reduce((s, i) => s + invoiceTotal(i), 0) : num(orderTotal)
+  const paid = round2(Math.min(
+    total > 0 ? total : Number.POSITIVE_INFINITY,
+    billable.reduce((s, i) => s + invoicePaid(i), 0) + paymentsNet(unlinkedOrderPayments)
+  ))
+  const remaining = round2(Math.max(0, total - paid))
+  return { total: round2(total), paid, remaining, state: paymentStateOf(total, paid), hasInvoice: billable.length > 0 }
+}
+
+const chunk = <T,>(arr: T[], size: number) => {
+  const out: T[][] = []
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size))
+  return out
+}
+
+// Soldes de plusieurs commandes en une fois (pour les listes)
+export async function fetchOrderBalances(
+  orders: { id: string; total_amount?: number | null; final_amount?: number | null }[]
+): Promise<Map<string, OrderBalance>> {
+  const result = new Map<string, OrderBalance>()
+  const ids = orders.map(o => o.id).filter(Boolean)
+  const invoicesByOrder = new Map<string, any[]>()
+  const paymentsByOrder = new Map<string, any[]>()
+
+  for (const part of chunk(ids, 150)) {
+    const [invRes, payRes] = await Promise.all([
+      supabase
+        .from('invoices')
+        .select('id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, payments(amount, status)')
+        .in('order_id', part),
+      supabase
+        .from('payments')
+        .select('order_id, amount, status')
+        .in('order_id', part)
+        .is('invoice_id', null),
+    ])
+    if (invRes.error) throw invRes.error
+    if (payRes.error) throw payRes.error
+    for (const inv of invRes.data || []) {
+      const k = String((inv as any).order_id)
+      invoicesByOrder.set(k, [...(invoicesByOrder.get(k) || []), inv])
+    }
+    for (const p of payRes.data || []) {
+      const k = String((p as any).order_id)
+      paymentsByOrder.set(k, [...(paymentsByOrder.get(k) || []), p])
+    }
+  }
+
+  for (const o of orders) {
+    result.set(o.id, computeOrderBalance(
+      num(o.final_amount ?? o.total_amount),
+      invoicesByOrder.get(o.id) || [],
+      paymentsByOrder.get(o.id) || []
+    ))
+  }
+  return result
+}
+
+export async function fetchOrderBalance(order: { id: string; total_amount?: number | null; final_amount?: number | null }) {
+  const map = await fetchOrderBalances([order])
+  return map.get(order.id)!
+}
+
+// Recalcule et enregistre orders.payment_status à partir de ses factures/acomptes
+export async function syncOrderPaymentStatus(orderId: string) {
+  const { data: order, error } = await supabase
+    .from('orders')
+    .select('*') // final_amount n'existe pas partout : '*' évite une erreur de colonne
+    .eq('id', orderId)
+    .maybeSingle()
+  if (error || !order) return
+  const bal = await fetchOrderBalance(order as any)
+  if ((order as any).payment_status === bal.state) return
+  await supabase.from('orders').update({ payment_status: bal.state }).eq('id', orderId)
+}
+
+// Numéro de paiement unique (l'ancien « dernier + 1 » créait des doublons)
+export const newPaymentNumber = () =>
+  `PAY-${Date.now()}-${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`

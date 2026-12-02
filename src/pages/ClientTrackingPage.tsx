@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter, Search, DollarSign, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { goBack } from '../lib/navigation'
+import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, paymentStateOf, newPaymentNumber } from '../lib/invoiceBalance'
 
 interface Client {
   id: string
@@ -144,7 +145,8 @@ export default function ClientTrackingPage() {
             id,
             amount,
             payment_method,
-            payment_date
+            payment_date,
+            status
           )
         `)
         .eq('client_id', clientId)
@@ -153,7 +155,8 @@ export default function ClientTrackingPage() {
       
       if (ordersError) throw ordersError
       
-      const orders = (ordersData || []).map((invoice: any) => {
+      // Brouillons / annulées exclus ; payé et reste selon la règle commune
+      const orders = (ordersData || []).filter(isBillableInvoice).map((invoice: any) => {
         const jsonItems = Array.isArray(invoice.items) ? invoice.items : []
 
         const merged = jsonItems.map((it: any) => ({
@@ -173,10 +176,9 @@ export default function ClientTrackingPage() {
           order_date: invoice.invoice_date || invoice.created_at,
           final_amount: invoice.total_amount,
           items: merged,
-          paid_amount: Number(invoice.paid_amount || 0),
-          remaining_amount: invoice.remaining_amount != null
-            ? Number(invoice.remaining_amount)
-            : Math.max(0, Number(invoice.total_amount || 0) - Number(invoice.paid_amount || 0))
+          paid_amount: invoicePaid(invoice),
+          remaining_amount: invoiceRemaining(invoice),
+          payment_status: paymentStateOf(invoiceTotal(invoice), invoicePaid(invoice))
         }
       })
 
@@ -195,12 +197,7 @@ export default function ClientTrackingPage() {
   const calculateStats = (ordersData: Order[]) => {
     const totalOrders = ordersData.length
     const totalAmount = ordersData.reduce((sum, order) => sum + (order.final_amount || order.total_amount || 0), 0)
-    const paidAmount = ordersData.reduce((sum, order) => {
-      const directPaidAmount = Number((order as any).paid_amount || 0)
-      if (directPaidAmount > 0) return sum + directPaidAmount
-      const orderPayments = order.payments || []
-      return sum + orderPayments.reduce((paymentSum, payment) => paymentSum + (payment.amount || 0), 0)
-    }, 0)
+    const paidAmount = ordersData.reduce((sum, order) => sum + Number((order as any).paid_amount || 0), 0)
     const remainingAmount = ordersData.reduce((sum, order) => sum + (Number((order as any).remaining_amount) || 0), 0)
     const totalProducts = ordersData.reduce((sum, order) => {
       const orderItems = order.items || []
@@ -212,7 +209,7 @@ export default function ClientTrackingPage() {
     const firstOrderDate = orderDates.length > 0 ? orderDates[0] : ''
     const lastOrderDate = orderDates.length > 0 ? orderDates[orderDates.length - 1] : ''
     
-    const creditOrders = ordersData.filter(order => order.payment_status === 'pending' || order.payment_status === 'credit').length
+    const creditOrders = ordersData.filter(order => Number((order as any).remaining_amount || 0) > 0.009).length
     const paidOrders = ordersData.filter(order => order.payment_status === 'paid').length
     const partialOrders = ordersData.filter(order => order.payment_status === 'partial').length
     
@@ -540,8 +537,8 @@ export default function ClientTrackingPage() {
               ) : (
                 filteredOrders.map((order) => {
                   const orderTotal = order.final_amount || order.total_amount || 0
-                  const paidAmount = Number((order as any).paid_amount || (order.payments || []).reduce((sum, payment) => sum + (payment.amount || 0), 0))
-                  const remainingAmount = Number((order as any).remaining_amount ?? (orderTotal - paidAmount))
+                  const paidAmount = Number((order as any).paid_amount || 0)
+                  const remainingAmount = Number((order as any).remaining_amount ?? Math.max(0, orderTotal - paidAmount))
                   
                   return (
                     <tr key={order.id} className="hover:bg-gray-50">
@@ -669,15 +666,21 @@ export default function ClientTrackingPage() {
                     const invoiceId = paymentInvoice.id
                     const amount = Number(paymentAmount)
 
-                    // Generate payment number
-                    const paymentNumber = `PAY-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`
-                    
+                    // Solde de la facture AVANT le paiement (règle commune)
+                    const before = await fetchInvoiceBalance(invoiceId)
+                    if (!before) throw new Error('Invoice not found')
+                    if (amount > before.total - before.paid + 0.01) {
+                      alert(`المبلغ أكبر من الباقي (${Math.max(0, before.total - before.paid).toFixed(2)} MAD)`)
+                      return
+                    }
+
                     // Insert payment
                     const { error: paymentError } = await supabase
                       .from('payments')
                       .insert({
-                        payment_number: paymentNumber,
+                        payment_number: newPaymentNumber(),
                         invoice_id: invoiceId,
+                        order_id: before.order_id || null,
                         client_id: clientId,
                         amount: amount,
                         payment_method: paymentMethod,
@@ -687,19 +690,8 @@ export default function ClientTrackingPage() {
 
                     if (paymentError) throw paymentError
 
-                    // Update invoice paid_amount and remaining_amount
-                    const totalAmount = paymentInvoice.final_amount || paymentInvoice.total_amount || 0
-                    const currentPaid = Number((paymentInvoice as any).paid_amount || (paymentInvoice.payments || []).reduce((sum, p) => sum + (p.amount || 0), 0))
-                    const newPaid = currentPaid + amount
-                    const newRemaining = Math.max(0, totalAmount - newPaid)
-
-                    const { error: updateError } = await supabase
-                      .from('invoices')
-                      .update({
-                        paid_amount: newPaid,
-                        remaining_amount: newRemaining
-                      })
-                      .eq('id', invoiceId)
+                    // Tous les champs de solde + statut de la facture et de sa commande
+                    const { error: updateError } = await addToInvoicePaid(before, amount)
 
                     if (updateError) throw updateError
 

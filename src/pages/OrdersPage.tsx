@@ -7,6 +7,7 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
+import { fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
 interface Order {
   id: string
@@ -506,11 +507,24 @@ export default function OrdersPage() {
         }
       }
       
-      console.log('Orders fetched successfully:', data?.length || 0, 'orders')
-      console.log('Sample order with employee and warehouse:', data?.[0])
-      console.log('Employee data:', data?.[0]?.employee)
-      console.log('Warehouse data:', data?.[0]?.warehouse)
-      
+      // Statut de paiement RÉEL de chaque commande, calculé depuis ses factures
+      // et acomptes (règle commune). La colonne orders.payment_status n'était
+      // pas mise à jour quand une dette était payée ailleurs (crédits, suivi
+      // client, factures, commercial...).
+      if (data && data.length > 0) {
+        try {
+          const balances = await fetchOrderBalances(data as any)
+          data = data.map((order: any) => {
+            const b = balances.get(order.id)
+            return b
+              ? { ...order, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining }
+              : order
+          })
+        } catch (balanceError) {
+          console.warn('Order balances could not be computed:', balanceError)
+        }
+      }
+
       setOrders(data || [])
       try {
         sessionStorage.setItem(
@@ -1540,24 +1554,13 @@ export default function OrdersPage() {
     }
   }
 
+  // Reste à payer d'une commande : factures (tous paiements, d'où qu'ils
+  // viennent) + acomptes non rattachés. Avant : seuls les paiements faits
+  // depuis cette page comptaient, une dette payée ailleurs restait affichée.
   const getOrderRemainingAmount = async (orderId: string, orderTotal: number): Promise<number> => {
     try {
-      const { data: payments } = await supabase
-        .from('payments')
-        .select('amount, status')
-        .eq('order_id', orderId)
-        .or('status.eq.completed,status.eq.refunded')
-
-      const rows = payments || []
-      const totalPaid = rows
-        .filter((p: any) => p.status === 'completed')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
-      const totalRefunded = rows
-        .filter((p: any) => p.status === 'refunded')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
-
-      const netPaid = Math.max(0, totalPaid - totalRefunded)
-      return orderTotal - netPaid
+      const bal = await fetchOrderBalance({ id: orderId, total_amount: orderTotal })
+      return bal.remaining
     } catch (error) {
       console.error('Error getting remaining amount:', error)
       return orderTotal
@@ -1578,31 +1581,29 @@ export default function OrdersPage() {
         return
       }
 
-      // Get existing payments for this order
-      const { data: existingPayments } = await supabase
-        .from('payments')
-        .select('amount, status')
-        .eq('order_id', selectedOrder.id)
-        .or('status.eq.completed,status.eq.refunded')
-
-      const rows = existingPayments || []
-      const totalPaid = rows
-        .filter((p: any) => p.status === 'completed')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
-      const totalRefunded = rows
-        .filter((p: any) => p.status === 'refunded')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
-      const netPaid = Math.max(0, totalPaid - totalRefunded)
-      const currentRemaining = Math.max(0, orderTotal - netPaid)
-
-      if (paymentAmount > currentRemaining) {
-        alert('المبلغ يتجاوز المبلغ المتبقي')
+      // Solde réel de la commande (factures + acomptes, d'où qu'ils viennent)
+      const balanceBefore = await fetchOrderBalance(selectedOrder as any)
+      if (paymentAmount > balanceBefore.remaining + 0.01) {
+        alert(`المبلغ يتجاوز المبلغ المتبقي (${balanceBefore.remaining.toFixed(2)} MAD)`)
         return
       }
 
+      // Facture de la commande à créditer (celle qui a encore un reste)
+      const { data: orderInvoices, error: orderInvoicesError } = await supabase
+        .from('invoices')
+        .select('id, total_amount, paid_amount, amount_paid, status, order_id, payment_method, created_at, payments(amount, status)')
+        .eq('order_id', selectedOrder.id)
+        .order('created_at', { ascending: true })
+      if (orderInvoicesError) throw orderInvoicesError
+      const billable = (orderInvoices || []).filter(isBillableInvoice)
+      const targetInvoice: any = billable.find((inv: any) => invoiceRemaining(inv) > 0.009) || null
+
       const paymentPayload: any = {
         order_id: selectedOrder.id,
-        payment_number: `PAY-${Date.now()}`,
+        // Rattaché à la facture quand elle existe : le paiement est alors vu
+        // partout (crédits, suivi client, factures, commercial...)
+        invoice_id: targetInvoice?.id || null,
+        payment_number: newPaymentNumber(),
         client_id: selectedOrder.client_id || null,
         amount: paymentAmount,
         payment_method: paymentData.payment_method,
@@ -1616,88 +1617,42 @@ export default function OrdersPage() {
         paymentPayload.check_deposit_date = chequeData.deposit_date || null
       }
 
-      const { error: paymentInsertError } = await supabase
+      let { error: paymentInsertError } = await supabase
         .from('payments')
         .insert(paymentPayload)
+
+      if (paymentInsertError && paymentData.payment_method === 'check') {
+        // Colonnes de détail du chèque absentes sur certaines installations
+        const { check_bank, check_deposit_date, ...minimal } = paymentPayload
+        void check_bank; void check_deposit_date
+        ;({ error: paymentInsertError } = await supabase.from('payments').insert(minimal))
+      }
 
       if (paymentInsertError) {
         console.error('❌ Error inserting payment:', paymentInsertError)
         throw paymentInsertError
       }
 
-      // Update order payment status
-      const newTotalPaid = netPaid + paymentAmount
-      let newPaymentStatus: Order['payment_status'] = 'partial'
-      if (newTotalPaid >= orderTotal) {
-        newPaymentStatus = 'paid'
-      } else if (newTotalPaid > 0) {
-        newPaymentStatus = 'partial'
+      // Facture (tous les champs de solde + statut) puis statut de la commande
+      if (targetInvoice) {
+        const { error: invErr } = await saveInvoicePaid(
+          targetInvoice.id,
+          invoiceTotal(targetInvoice),
+          invoicePaid(targetInvoice) + paymentAmount,
+          targetInvoice.status,
+          selectedOrder.id
+        )
+        if (invErr) throw invErr
       } else {
-        newPaymentStatus = 'unpaid'
+        await syncOrderPaymentStatus(selectedOrder.id)
       }
-
-      const { error: orderUpdateError } = await supabase
+      await supabase
         .from('orders')
-        .update({ 
-          payment_status: newPaymentStatus, 
-          payment_method: paymentData.payment_method 
-        })
+        .update({ payment_method: paymentData.payment_method })
         .eq('id', selectedOrder.id)
 
-      if (orderUpdateError) {
-        console.error('❌ Error updating order payment status:', orderUpdateError)
-        throw orderUpdateError
-      }
-
-      // Update corresponding invoice payment status if invoice exists
-      if (selectedOrder.id) {
-        const { data: invoices, error: invoiceError } = await supabase
-          .from('invoices')
-          .select('id, total_amount, paid_amount, order_id, order_number')
-          .eq('order_id', selectedOrder.id)
-
-        if (invoiceError) {
-          console.error('🔍 Error finding invoices:', invoiceError)
-        }
-
-        const invoicesList = [...(invoices || [])]
-
-        // Try alternative search if no invoices found with order_id
-        if (invoicesList.length === 0) {
-          const { data: invoicesByNumber } = await supabase
-            .from('invoices')
-            .select('id, total_amount, paid_amount, order_id, order_number')
-            .eq('order_number', selectedOrder.order_number)
-            .is('order_id', null)
-
-          if (invoicesByNumber && invoicesByNumber.length > 0) {
-            invoicesList.push(...invoicesByNumber)
-          }
-        }
-
-        if (invoicesList.length > 0) {
-          const invoice = invoicesList[0]
-          
-          const newInvoicePaidAmount = newTotalPaid
-          const newInvoiceRemainingAmount = Math.max(0, invoice.total_amount - newInvoicePaidAmount)
-          const newInvoiceStatus = newTotalPaid >= invoice.total_amount ? 'paid' : 'partial'
-          
-          const { error: invoiceUpdateError } = await supabase
-            .from('invoices')
-            .update({ 
-              paid_amount: newInvoicePaidAmount,
-              remaining_amount: newInvoiceRemainingAmount,
-              payment_status: newPaymentStatus,
-              status: newInvoiceStatus,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', invoice.id)
-
-          if (invoiceUpdateError) {
-            console.error('🔍 Error updating invoice payment status:', invoiceUpdateError)
-          }
-        }
-      }
+      const newTotalPaid = balanceBefore.paid + paymentAmount
+      const newPaymentStatus = paymentStateOf(balanceBefore.total, newTotalPaid)
 
       setShowPaymentModal(false)
       await fetchOrders(true)

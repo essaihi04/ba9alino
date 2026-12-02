@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ShoppingCart, DollarSign, AlertCircle, TrendingUp, Package, Users, TrendingDown, CreditCard, FileText, Calendar } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { invoicePaid, invoiceRemaining, isBillableInvoice } from '../lib/invoiceBalance'
 
 export default function DashboardPage() {
   const navigate = useNavigate()
@@ -69,15 +70,17 @@ export default function DashboardPage() {
       // 1. Ventes du jour
       const { data: todayInvoices, error: err1 } = await supabase
         .from('invoices')
-        .select('total_amount')
+        .select('total_amount, status')
         .gte('created_at', todayStr)
         .lt('created_at', tomorrowStr)
 
       if (err1) console.error('❌ Invoices error:', err1)
       else console.log('✅ Invoices fetched:', todayInvoices?.length)
 
-      const todaySales = todayInvoices?.reduce((sum, inv) => sum + (inv.total_amount || 0), 0) || 0
-      const todaySalesCount = todayInvoices?.length || 0
+      // Brouillons (mise en attente caisse) et annulées ne sont pas des ventes
+      const todayBillable = (todayInvoices || []).filter(isBillableInvoice)
+      const todaySales = todayBillable.reduce((sum, inv: any) => sum + (inv.total_amount || 0), 0)
+      const todaySalesCount = todayBillable.length
 
       // 2. Bénéfice du jour
       const todayProfit = todaySales * 0.3
@@ -85,17 +88,22 @@ export default function DashboardPage() {
       // 3. Crédits clients
       const { data: allInvoices, error: err2 } = await supabase
         .from('invoices')
-        .select('total_amount, paid_amount, status')
+        .select('total_amount, paid_amount, amount_paid, status, payment_method, created_at, client:clients(id, company_name_ar), payments(amount, status, payment_method)')
 
       if (err2) console.error('❌ All invoices error:', err2)
       else console.log('✅ All invoices fetched:', allInvoices?.length)
 
-      const totalCredits = allInvoices?.reduce((sum, inv) => {
-        if (inv.status === 'sent' || inv.status === 'partial') {
-          return sum + ((inv.total_amount || 0) - (inv.paid_amount || 0))
-        }
-        return sum
-      }, 0) || 0
+      // Dettes clients = même calcul que la page الديون : reste réel de chaque
+      // facture (règle commune), hors brouillons/annulées et hors chèques
+      // (suivis à part). Avant : seuls les statuts sent/partial comptaient et
+      // le payé ne tenait pas compte des paiements faits ailleurs.
+      const isChequeInv = (inv: any) => {
+        const method = inv.payment_method || inv.payments?.[0]?.payment_method
+        return method === 'check' || method === 'cheque'
+      }
+      const debtInvoices = (allInvoices || []).filter((inv: any) =>
+        isBillableInvoice(inv) && !isChequeInv(inv) && invoiceRemaining(inv) > 0.009)
+      const totalCredits = debtInvoices.reduce((sum, inv: any) => sum + invoiceRemaining(inv), 0)
 
       // 4. Stock faible
       const { data: allProducts, error: err3 } = await supabase
@@ -246,20 +254,10 @@ export default function DashboardPage() {
       const chequesCount = chequeInvoices.length
       const chequesTotal = chequeInvoices.reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0)
 
-      // 9. Clients avec dettes en retard (plus de 30 jours)
-      const { data: overdueInvoices, error: err9 } = await supabase
-        .from('invoices')
-        .select(`
-          total_amount,
-          paid_amount,
-          created_at,
-          client:clients(id, company_name_ar)
-        `)
-        .in('status', ['partial', 'credit'])
-        .lt('created_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
-
-      if (err9) console.error('❌ Overdue invoices error:', err9)
-      else console.log('✅ Overdue invoices fetched:', overdueInvoices?.length)
+      // 9. Clients avec dettes en retard (plus de 30 jours) : toutes les
+      // factures avec un reste réel (avant : seulement statut partial/credit)
+      const overdueLimit = Date.now() - 30 * 24 * 60 * 60 * 1000
+      const overdueInvoices = debtInvoices.filter((inv: any) => new Date(inv.created_at).getTime() < overdueLimit)
 
       // Grouper par client et calculer les dettes en retard
       const clientDebts = new Map<string, {name: string, debt: number, daysOverdue: number}>()
@@ -268,7 +266,7 @@ export default function DashboardPage() {
         const client = invoice.client as any
         const clientId = client?.id
         const clientName = client?.company_name_ar || 'عميل غير معروف'
-        const remaining = (invoice.total_amount || 0) - (invoice.paid_amount || 0)
+        const remaining = invoiceRemaining(invoice)
         
         if (remaining > 0 && clientId) {
           const daysOverdue = Math.floor((Date.now() - new Date(invoice.created_at).getTime()) / (1000 * 60 * 60 * 24))
@@ -298,7 +296,7 @@ export default function DashboardPage() {
           inv?.client_name ||
           'عميل غير معروف'
         const totalAmount = Number(inv?.total_amount ?? 0)
-        const paidAmount = Number(inv?.paid_amount ?? 0)
+        const paidAmount = invoicePaid(inv, null)
         const remainingAmount = Math.max(0, totalAmount - paidAmount)
         const checkNumber = inv?.check_number || payment?.check_number || 'غير محدد'
         const checkBank =

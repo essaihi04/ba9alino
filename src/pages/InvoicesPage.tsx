@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 
 interface Invoice {
@@ -376,10 +377,10 @@ export default function InvoicesPage() {
           .filter((p: any) => p?.status === 'completed')
           .reduce((sum: number, p: any) => sum + Number(p?.amount || 0), 0)
 
-        const totalAmount = Number(invoice.total_amount || 0)
-        const paidAmountFromInvoice = Number(invoice.paid_amount || 0)
-        const computedPaidAmount = paidAmountFromInvoice > 0 ? paidAmountFromInvoice : completedPaymentsTotal
-        const computedRemaining = Math.max(0, totalAmount - computedPaidAmount)
+        void completedPaymentsTotal
+        // Payé / reste selon la règle commune (paid_amount, amount_paid, paiements)
+        const computedPaidAmount = invoicePaid(invoice, payments)
+        const computedRemaining = invoiceRemaining(invoice, payments)
 
         const latestPayment = payments
           .slice()
@@ -538,7 +539,8 @@ export default function InvoicesPage() {
     }
   }
 
-  const remaining = (invoice: Invoice) => invoice.remaining_amount || ((invoice.total_amount || 0) - (invoice.paid_amount || 0))
+  // remaining_amount est recalculé au chargement (règle commune)
+  const remaining = (invoice: Invoice) => Number(invoice.remaining_amount ?? Math.max(0, (invoice.total_amount || 0) - (invoice.paid_amount || 0)))
 
   const getPaymentTypeDisplay = (paymentMethod: string | null | undefined) => {
     if (!paymentMethod) return '-'
@@ -1206,14 +1208,20 @@ export default function InvoicesPage() {
                     const invoiceId = paymentInvoice.id
                     const amount = Number(paymentAmount)
 
-                    // Generate payment number
-                    const paymentNumber = `PAY-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`
-                    
+                    // Solde de la facture AVANT le paiement (règle commune)
+                    const before = await fetchInvoiceBalance(invoiceId)
+                    if (!before) throw new Error('Invoice not found')
+                    if (amount > before.total - before.paid + 0.01) {
+                      alert(`المبلغ أكبر من الباقي (${Math.max(0, before.total - before.paid).toFixed(2)} MAD)`)
+                      return
+                    }
+
                     const { error: paymentError } = await supabase
                       .from('payments')
                       .insert({
-                        payment_number: paymentNumber,
+                        payment_number: newPaymentNumber(),
                         invoice_id: invoiceId,
+                        order_id: before.order_id || null,
                         client_id: paymentInvoice.client_id,
                         amount: amount,
                         payment_method: paymentMethod,
@@ -1223,18 +1231,8 @@ export default function InvoicesPage() {
 
                     if (paymentError) throw paymentError
 
-                    const totalAmount = paymentInvoice.total_amount || 0
-                    const currentPaid = paymentInvoice.paid_amount || 0
-                    const newPaid = currentPaid + amount
-                    const newRemaining = Math.max(0, totalAmount - newPaid)
-
-                    const { error: updateError } = await supabase
-                      .from('invoices')
-                      .update({
-                        paid_amount: newPaid,
-                        remaining_amount: newRemaining
-                      })
-                      .eq('id', invoiceId)
+                    // Tous les champs de solde + statut de la facture et de sa commande
+                    const { error: updateError } = await addToInvoicePaid(before, amount)
 
                     if (updateError) throw updateError
 

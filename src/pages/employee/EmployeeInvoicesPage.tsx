@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { invoicePaid, invoiceRemaining } from '../../lib/invoiceBalance'
 import { ArrowLeft, Plus, Eye, Printer, Search } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 
@@ -98,10 +99,10 @@ export default function EmployeeInvoicesPage() {
           .filter((p: any) => p?.status === 'completed')
           .reduce((sum: number, p: any) => sum + Number(p?.amount || 0), 0)
 
-        const totalAmount = Number(invoice.total_amount || 0)
-        const paidAmountFromInvoice = Number(invoice.paid_amount || 0)
-        const computedPaidAmount = paidAmountFromInvoice > 0 ? paidAmountFromInvoice : completedPaymentsTotal
-        const computedRemaining = Math.max(0, totalAmount - computedPaidAmount)
+        void completedPaymentsTotal
+        // Payé / reste selon la règle commune (paid_amount, amount_paid, paiements)
+        const computedPaidAmount = invoicePaid(invoice, payments)
+        const computedRemaining = invoiceRemaining(invoice, payments)
 
         const latestPayment = payments
           .slice()

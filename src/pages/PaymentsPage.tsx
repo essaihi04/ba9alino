@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 
@@ -101,12 +102,10 @@ export default function PaymentsPage() {
           .filter((p: any) => p?.status === 'completed')
           .reduce((sum: number, p: any) => sum + Number(p?.amount || 0), 0)
 
-        const paidAmountFromInvoice = Number(invoice.paid_amount || 0)
-        const totalAmount = Number(invoice.total_amount || 0)
-
-        // Use invoice.paid_amount if present (>0) otherwise fallback to sum(payments)
-        const computedPaidAmount = paidAmountFromInvoice > 0 ? paidAmountFromInvoice : completedPaymentsTotal
-        const computedRemaining = Math.max(0, totalAmount - computedPaidAmount)
+        void completedPaymentsTotal
+        // Payé / reste selon la règle commune (paid_amount, amount_paid, paiements)
+        const computedPaidAmount = invoicePaid(invoice, payments)
+        const computedRemaining = invoiceRemaining(invoice, payments)
 
         const latestPayment = payments
           .slice()
@@ -259,29 +258,22 @@ export default function PaymentsPage() {
       }
 
       const amount = parseFloat(paymentAmount)
-      const currentPaid = selectedInvoice.paid_amount || 0
-      const newPaidAmount = currentPaid + amount
-      const totalAmount = selectedInvoice.total_amount || 0
-      const newStatus = newPaidAmount >= totalAmount ? 'paid' : 'partial'
-
-      // Use payment method as-is (already normalized)
       const normalizedPaymentMethod = paymentMethod
 
-      // 1. Mettre à jour la facture
-      const { error: updateError } = await supabase
-        .from('invoices')
-        .update({
-          paid_amount: newPaidAmount
-        })
-        .eq('id', selectedInvoice.id)
+      // Solde de la facture AVANT le paiement (règle commune)
+      const before = await fetchInvoiceBalance(selectedInvoice.id)
+      if (!before) throw new Error('Invoice not found')
+      if (amount > before.total - before.paid + 0.01) {
+        alert(`المبلغ يتجاوز الباقي المستحق (${Math.max(0, before.total - before.paid).toFixed(2)} MAD)`)
+        return
+      }
 
-      if (updateError) throw updateError
-
-      // 2. Enregistrer le paiement avec les informations du chèque si applicable
+      // 1. Enregistrer D'ABORD le paiement (avant : la facture était marquée
+      // payée même si le paiement n'avait pas pu être enregistré)
       const paymentData: any = {
         invoice_id: selectedInvoice.id,
-        order_id: selectedInvoice.order_id || null,
-        payment_number: `PAY-${Date.now()}`,
+        order_id: before.order_id || selectedInvoice.order_id || null,
+        payment_number: newPaymentNumber(),
         client_id: selectedInvoice.client_id,
         amount: amount,
         payment_method: normalizedPaymentMethod,
@@ -303,47 +295,28 @@ export default function PaymentsPage() {
         paymentData.transfer_date = transferDate
       }
 
-      const { error: paymentError } = await supabase
-        .from('payments')
-        .insert(paymentData)
-
+      let { error: paymentError } = await supabase.from('payments').insert(paymentData)
       if (paymentError) {
-        console.warn('Could not save payment details:', paymentError)
-      }
-
-      // 2.b Update related order payment fields so OrdersPage reflects the payment
-      try {
-        const orderPaymentStatus = newPaidAmount >= totalAmount ? 'paid' : (newPaidAmount > 0 ? 'partial' : 'pending')
-        const orderId = selectedInvoice.order_id
-
-        if (orderId) {
-          await supabase
-            .from('orders')
-            .update({
-              payment_status: orderPaymentStatus,
-              payment_method: normalizedPaymentMethod
-            })
-            .eq('id', orderId)
-        } else if (selectedInvoice.order_number) {
-          const { data: orderByNumber } = await supabase
-            .from('orders')
-            .select('id')
-            .eq('order_number', selectedInvoice.order_number)
-            .maybeSingle()
-
-          if (orderByNumber?.id) {
-            await supabase
-              .from('orders')
-              .update({
-                payment_status: orderPaymentStatus,
-                payment_method: normalizedPaymentMethod
-              })
-              .eq('id', orderByNumber.id)
-          }
+        // Colonnes de détail absentes sur certaines installations : réessayer sans
+        console.warn('Payment insert with details failed, retrying minimal:', paymentError)
+        const minimal: any = {
+          invoice_id: paymentData.invoice_id,
+          order_id: paymentData.order_id,
+          payment_number: paymentData.payment_number,
+          client_id: paymentData.client_id,
+          amount: paymentData.amount,
+          payment_method: paymentData.payment_method,
+          payment_date: paymentData.payment_date,
+          status: 'completed',
+          ...(paymentMethod === 'check' && checkNumber ? { check_number: checkNumber } : {}),
         }
-      } catch (e) {
-        console.warn('Could not update order payment status from invoice payment:', e)
+        ;({ error: paymentError } = await supabase.from('payments').insert(minimal))
       }
+      if (paymentError) throw paymentError
+
+      // 2. Facture (tous les champs de solde + statut) et statut de sa commande
+      const { error: updateError } = await addToInvoicePaid(before, amount)
+      if (updateError) throw updateError
 
       // 3. Recharger les données
       await loadInvoices()

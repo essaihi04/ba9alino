@@ -3,6 +3,7 @@ import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, C
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { matchesSearch as textMatch } from '../utils/searchNormalize'
+import { invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, saveInvoicePaid } from '../lib/invoiceBalance'
 
 const toInputDateValue = (value?: string | null) => {
   if (!value) return ''
@@ -140,11 +141,12 @@ export default function CreditsPage() {
         
         // Filtrer les factures non soldées côté client (dettes)
         const unpaidInvoices = invoices.filter(invoice => {
-          const remaining = (invoice.total_amount || 0) - (invoice.paid_amount || 0)
+          if (!isBillableInvoice(invoice)) return false
+          const remaining = invoiceRemaining(invoice)
           const method = invoice.payment_method || invoice.payments?.[0]?.payment_method
-          const isUnpaid = invoice.payment_status === 'partial' || 
-                         invoice.payment_status === 'credit' || 
-                         remaining > 0
+          // Seul le solde réel compte (un statut « partial/credit » resté en
+          // place après paiement complet affichait une fausse dette)
+          const isUnpaid = remaining > 0.009
           
           console.log(`💳 Invoice ${invoice.invoice_number}: status=${invoice.payment_status}, remaining=${remaining}, isUnpaid=${isUnpaid}`)
           
@@ -153,7 +155,8 @@ export default function CreditsPage() {
 
         const unpaidInvoicesWithDetails = unpaidInvoices.map(invoice => ({
           ...invoice,
-          remaining: (invoice.total_amount || 0) - (invoice.paid_amount || 0),
+          paid_amount: invoicePaid(invoice),
+          remaining: invoiceRemaining(invoice),
           payment_method: invoice.payment_method || invoice.payments?.[0]?.payment_method || null
         }))
         setCreditInvoices(unpaidInvoicesWithDetails)
@@ -164,7 +167,7 @@ export default function CreditsPage() {
           remaining: invoice.remaining || 0, // Garder la valeur existante ou 0
           payment_method: invoice.payment_method || invoice.payments?.[0]?.payment_method || 'check',
           payment_status: invoice.payment_status || 'pending', // Par défaut non payé
-          paid_amount: invoice.paid_amount || 0 // Par défaut 0
+          paid_amount: invoicePaid(invoice)
         }))
         setChequePaidInvoices(chequePaidWithDetails)
         
@@ -190,7 +193,7 @@ export default function CreditsPage() {
         unpaidInvoices.forEach(invoice => {
           const clientId = invoice.client_id
           const clientName = invoice.client?.company_name_ar || 'عميل غير معروف'
-          const remaining = (invoice.total_amount || 0) - (invoice.paid_amount || 0)
+          const remaining = invoiceRemaining(invoice)
 
           if (!clientsMap.has(clientId)) {
             clientsMap.set(clientId, {
@@ -209,7 +212,7 @@ export default function CreditsPage() {
 
           const client = clientsMap.get(clientId)!
           client.total_debt += invoice.total_amount || 0
-          client.total_paid += invoice.paid_amount || 0
+          client.total_paid += invoicePaid(invoice)
           client.remaining += remaining
           client.invoices_count += 1
 
@@ -247,9 +250,11 @@ export default function CreditsPage() {
       .order('created_at', { ascending: false })
 
     if (data) {
-      const invoicesWithPayments = data.map(invoice => ({
+      // Brouillons / annulées exclus ; payé et reste selon la règle commune
+      const invoicesWithPayments = data.filter(isBillableInvoice).map(invoice => ({
         ...invoice,
-        remaining: (invoice.total_amount || 0) - (invoice.paid_amount || 0),
+        paid_amount: invoicePaid(invoice),
+        remaining: invoiceRemaining(invoice),
         payment_method: invoice.payment_method || invoice.payments?.[0]?.payment_method || null
       }))
       setClientInvoices(invoicesWithPayments)
@@ -331,16 +336,17 @@ export default function CreditsPage() {
       // Récupérer les factures non soldées, des plus anciennes aux plus récentes
       const { data: invs, error } = await supabase
         .from('invoices')
-        .select('*')
+        .select('*, payments(amount, status)')
         .eq('client_id', paymentClient.client_id)
         .order('created_at', { ascending: true })
 
       if (error) throw error
 
+      // Solde calculé par la règle commune (invoiceBalance) ; brouillons et
+      // factures annulées ne sont pas des dettes.
       const unpaid = (invs || []).filter(inv => {
-        const remaining = (inv.total_amount || 0) - (inv.paid_amount || 0)
         const method = inv.payment_method
-        return remaining > 0.009 && method !== 'check' && method !== 'cheque'
+        return isBillableInvoice(inv) && invoiceRemaining(inv) > 0.009 && method !== 'check' && method !== 'cheque'
       })
 
       const clientId = paymentClient.client_id
@@ -351,13 +357,12 @@ export default function CreditsPage() {
       let stillUnpaidCount = 0
 
       for (const inv of unpaid) {
-        const total = inv.total_amount || 0
-        const alreadyPaid = inv.paid_amount || 0
-        const invRemaining = total - alreadyPaid
+        const total = invoiceTotal(inv)
+        const alreadyPaid = invoicePaid(inv)
+        const invRemaining = invoiceRemaining(inv)
         const applied = leftover > 0.009 ? Math.min(invRemaining, leftover) : 0
         const newPaid = alreadyPaid + applied
         const newRemaining = Math.max(0, total - newPaid)
-        const newStatus = newRemaining <= 0.009 ? 'paid' : 'partial'
 
         if (newRemaining > 0.009) stillUnpaidCount += 1
 
@@ -373,24 +378,9 @@ export default function CreditsPage() {
           continue
         }
 
-        // 2) Puis mettre à jour la facture.
-        // Mise à jour progressive : certaines installations n'ont pas toutes
-        // les colonnes (payment_status / remaining_amount). On tente du payload
-        // le plus complet au plus minimal.
-        const updateAttempts: any[] = [
-          { paid_amount: newPaid, remaining_amount: newRemaining, payment_status: newStatus },
-          { paid_amount: newPaid, remaining_amount: newRemaining },
-          { paid_amount: newPaid },
-        ]
-        let updErr: any = null
-        for (const payload of updateAttempts) {
-          const res = await supabase.from('invoices').update(payload).eq('id', inv.id)
-          if (!res.error) { updErr = null; break }
-          updErr = res.error
-          // Si l'erreur ne concerne pas une colonne manquante, inutile de réessayer
-          const msg = String(res.error.message || '')
-          if (!msg.includes('column') && res.error.code !== 'PGRST204') break
-        }
+        // 2) Puis mettre à jour la facture (tous les champs de solde + statut)
+        // et le statut de paiement de sa commande.
+        const { error: updErr } = await saveInvoicePaid(inv.id, total, newPaid, inv.status, inv.order_id)
         if (updErr) throw updErr
 
         leftover -= applied
@@ -521,7 +511,7 @@ export default function CreditsPage() {
       client_id: invoice.client_id || null,
       client_name: invoice.client?.company_name_ar || invoice.client_name || '',
       total_amount: invoice.total_amount,
-      paid_amount: invoice.paid_amount || 0,
+      paid_amount: invoicePaid(invoice),
       discount_percent: 0,
       discount_amount: 0,
       payment_method: invoice.payment_method || 'cash',
@@ -550,14 +540,10 @@ export default function CreditsPage() {
       const actualPaidAmount = paidAmount || 0
       const remainingAmount = Math.max(0, totalAmount - actualPaidAmount)
 
-      // Mettre à jour la facture avec seulement les colonnes existantes
-      const { error: updateError } = await supabase
-        .from('invoices')
-        .update({
-          paid_amount: actualPaidAmount,
-          remaining_amount: remainingAmount
-        })
-        .eq('id', invoiceId)
+      // Mettre à jour tous les champs de solde + statut, et la commande liée
+      const { error: updateError } = await saveInvoicePaid(
+        invoiceId, totalAmount, actualPaidAmount, (invoice as any).status, (invoice as any).order_id
+      )
 
       if (updateError) {
         console.error('Error updating invoice status:', updateError)
@@ -622,7 +608,8 @@ export default function CreditsPage() {
         
         // Filtrer les factures non échues (moins de 30 jours)
         const nonDueInvoices = invoices.filter(invoice => {
-          const remaining = (invoice.total_amount || 0) - (invoice.paid_amount || 0)
+          if (!isBillableInvoice(invoice)) return false
+          const remaining = invoiceRemaining(invoice)
           const invoiceDate = new Date(invoice.created_at || invoice.invoice_date)
           const daysSinceInvoice = Math.floor((new Date().getTime() - invoiceDate.getTime()) / (1000 * 60 * 60 * 24))
           
@@ -631,7 +618,7 @@ export default function CreditsPage() {
           return remaining > 0 && daysSinceInvoice <= 30
         }).map(invoice => ({
           ...invoice,
-          remaining: (invoice.total_amount || 0) - (invoice.paid_amount || 0),
+          remaining: invoiceRemaining(invoice),
           daysSinceInvoice: Math.floor((new Date().getTime() - new Date(invoice.created_at || invoice.invoice_date).getTime()) / (1000 * 60 * 60 * 24))
         }))
         
@@ -1116,7 +1103,7 @@ export default function CreditsPage() {
                             </span>
                             {(invoice.paid_amount || 0) > 0 && (invoice.paid_amount || 0) < (invoice.total_amount || 0) && (
                               <span className="text-xs text-gray-600">
-                                المتبقي: {((invoice.total_amount || 0) - (invoice.paid_amount || 0)).toFixed(2)} MAD
+                                المتبقي: {(invoiceRemaining(invoice)).toFixed(2)} MAD
                               </span>
                             )}
                           </div>

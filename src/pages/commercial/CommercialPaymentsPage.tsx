@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
+import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, isBillableInvoice, newPaymentNumber } from '../../lib/invoiceBalance'
 import { DollarSign, CheckCircle } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 
@@ -93,11 +94,19 @@ export default function CommercialPaymentsPage() {
           )
         `)
         .eq('client_id', clientId)
-        .neq('status', 'paid')
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      setInvoices(data || [])
+      // Reste à payer selon la règle commune (avant : seulement amount_due /
+      // status, que les paiements faits côté admin ne mettaient pas à jour)
+      const open = (data || [])
+        .filter((inv: any) => isBillableInvoice(inv) && invoiceRemaining(inv) > 0.009)
+        .map((inv: any) => ({
+          ...inv,
+          amount_paid: invoicePaid(inv),
+          amount_due: invoiceRemaining(inv),
+        }))
+      setInvoices(open)
     } catch (error) {
       console.error('Error loading invoices:', error)
     }
@@ -129,19 +138,15 @@ export default function CommercialPaymentsPage() {
     if (!commercialId) return
 
     try {
-      // Générer un numéro de paiement
-      const { data: lastPayment } = await supabase
-        .from('payments')
-        .select('payment_number')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single()
-
-      let paymentNumber = 'PAY-0001'
-      if (lastPayment?.payment_number) {
-        const lastNum = parseInt(lastPayment.payment_number.split('-')[1])
-        paymentNumber = `PAY-${String(lastNum + 1).padStart(4, '0')}`
+      // Solde AVANT le paiement (règle commune) ; numéro de paiement unique
+      // (« dernier + 1 » créait des doublons, comme pour les commandes)
+      const before = await fetchInvoiceBalance(selectedInvoice.id)
+      if (!before) throw new Error('Invoice not found')
+      if (amount > before.total - before.paid + 0.01) {
+        alert('⚠️ المبلغ المدخل أكبر من المبلغ المستحق')
+        return
       }
+      const paymentNumber = newPaymentNumber()
 
       // Créer le paiement
       const { error: paymentError } = await supabase
@@ -149,8 +154,10 @@ export default function CommercialPaymentsPage() {
         .insert({
           payment_number: paymentNumber,
           invoice_id: selectedInvoice.id,
+          order_id: before.order_id || null,
           client_id: selectedInvoice.client_id,
           amount: amount,
+          status: 'completed',
           payment_method: paymentForm.payment_method,
           payment_date: paymentForm.payment_date,
           notes: paymentForm.notes || null,
@@ -160,19 +167,8 @@ export default function CommercialPaymentsPage() {
 
       if (paymentError) throw paymentError
 
-      // Mettre à jour la facture
-      const newAmountPaid = selectedInvoice.amount_paid + amount
-      const newAmountDue = selectedInvoice.total_amount - newAmountPaid
-      const newStatus = newAmountDue <= 0 ? 'paid' : 'partial'
-
-      const { error: invoiceError } = await supabase
-        .from('invoices')
-        .update({
-          amount_paid: newAmountPaid,
-          amount_due: newAmountDue,
-          status: newStatus
-        })
-        .eq('id', selectedInvoice.id)
+      // Facture (tous les champs de solde + statut) et statut de sa commande
+      const { error: invoiceError } = await addToInvoicePaid(before, amount)
 
       if (invoiceError) throw invoiceError
 

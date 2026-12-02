@@ -4,6 +4,7 @@ import { Edit3, Printer, ArrowLeft, Save, Download, DollarSign, FileText, Clock,
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import { supabase } from '../lib/supabase'
+import { invoicePaid, saveInvoicePaid, syncOrderPaymentStatus, newPaymentNumber } from '../lib/invoiceBalance'
 import SubmitButton from '../components/SubmitButton'
 import { goBack } from '../lib/navigation'
 
@@ -596,7 +597,7 @@ export default function InvoicePage() {
     
     try {
       const isEditMode = Boolean(editingInvoiceId)
-      let paidAmount = isEditMode ? Number(loadedInvoice?.paid_amount ?? 0) : 0
+      let paidAmount = isEditMode ? invoicePaid(loadedInvoice) : 0
       const currency = isEditMode ? (loadedInvoice?.currency || 'MAD') : 'MAD'
       const clientId = isEditMode
         ? (loadedInvoice?.client_id || order?.client_id || order?.client?.id || '00000000-0000-0000-0000-000000000000')
@@ -648,10 +649,26 @@ export default function InvoicePage() {
         remaining_amount: Math.max(0, invoiceData.totalAmount - paidAmount)
       }
 
-      const { error } = isEditMode
-        ? await supabase.from('invoices').update(invoicePayload).eq('id', editingInvoiceId as string)
-        : await supabase.from('invoices').insert([invoicePayload])
+      const { data: savedRow, error } = isEditMode
+        ? await supabase.from('invoices').update(invoicePayload).eq('id', editingInvoiceId as string).select('id').maybeSingle()
+        : await supabase.from('invoices').insert([invoicePayload]).select('id').single()
       if (error) throw error
+
+      // Acomptes de la commande comptés dans cette nouvelle facture : les y
+      // rattacher, sinon ils étaient comptés deux fois (commande + facture).
+      if (!isEditMode && order?.id && savedRow?.id && paidAmount > 0) {
+        const { error: linkErr } = await supabase
+          .from('payments')
+          .update({ invoice_id: savedRow.id })
+          .eq('order_id', order.id)
+          .is('invoice_id', null)
+        if (linkErr) console.warn('Rattachement des acomptes à la facture impossible:', linkErr)
+      }
+      // Tous les champs de solde (amount_paid/amount_due aussi) + commande liée
+      if (savedRow?.id) {
+        const linkedOrderId = isEditMode ? (loadedInvoice?.order_id || null) : (order?.id || null)
+        await saveInvoicePaid(savedRow.id, invoiceData.totalAmount, paidAmount, invoicePayload.status, linkedOrderId)
+      }
       
       alert('تم حفظ الفاتورة بنجاح')
       navigate('/invoices')
@@ -846,46 +863,22 @@ export default function InvoicePage() {
         throw invoiceError
       }
 
-      // Ensure invoice payment fields are consistent with selected payment method
+      // Champs de solde de la facture (tous : paid/remaining + amount_paid/
+      // amount_due + statut). Avant : la colonne inexistante payment_status
+      // faisait échouer la mise à jour, puis la 2e tentative retirait aussi
+      // paid_amount -> une facture confirmée « payée » restait impayée.
       if (savedInvoice?.id) {
         try {
           const isPaidNow = paymentMethod === 'cash' || paymentMethod === 'check'
           // In edit mode, preserve previously paid amount instead of resetting
-          const prevPaid = isEditMode ? Number(loadedInvoice?.paid_amount ?? 0) : 0
-          const invoicePaymentUpdate: any = isPaidNow
-            ? {
-                paid_amount: invoiceData.totalAmount,
-                remaining_amount: 0,
-                payment_status: 'paid'
-              }
-            : {
-                paid_amount: prevPaid,
-                remaining_amount: Math.max(0, invoiceData.totalAmount - prevPaid),
-                payment_status: prevPaid > 0 ? 'partial' : 'credit'
-              }
-
-          const tryUpdateInvoice = async (payload: any) => {
-            return await supabase
-              .from('invoices')
-              .update(payload)
-              .eq('id', savedInvoice.id)
-          }
-
-          let { error: invoiceUpdateError } = await tryUpdateInvoice(invoicePaymentUpdate)
-          if (invoiceUpdateError) {
-            const msg = String((invoiceUpdateError as any)?.message || '')
-            const code = String((invoiceUpdateError as any)?.code || '')
-            const missingCols = code === 'PGRST204' || code === '42703' || msg.includes("Could not find the '")
-
-            if (missingCols) {
-              const stripped: any = { ...invoicePaymentUpdate }
-              delete stripped.paid_amount
-              delete stripped.remaining_amount
-              delete stripped.payment_status
-              ;({ error: invoiceUpdateError } = await tryUpdateInvoice(stripped))
-            }
-          }
-
+          const prevPaid = isEditMode ? invoicePaid(loadedInvoice) : 0
+          const newPaid = isPaidNow ? invoiceData.totalAmount : prevPaid
+          const { error: invoiceUpdateError } = await saveInvoicePaid(
+            savedInvoice.id,
+            invoiceData.totalAmount,
+            newPaid,
+            isPaidNow ? (loadedInvoice?.status ?? null) : (prevPaid > 0 ? 'partial' : 'credit')
+          )
           if (invoiceUpdateError) {
             console.warn('Could not update invoice payment fields:', invoiceUpdateError)
           }
@@ -990,7 +983,7 @@ export default function InvoicePage() {
       }
 
       // Insert payment record if not credit, only for the net new amount
-      const prevPaidForPayment = isEditMode ? Number(loadedInvoice?.paid_amount ?? 0) : 0
+      const prevPaidForPayment = isEditMode ? invoicePaid(loadedInvoice) : 0
       const newPaymentAmount = paymentMethod !== 'credit'
         ? invoiceData.totalAmount - prevPaidForPayment
         : 0
@@ -999,7 +992,7 @@ export default function InvoicePage() {
           const paymentDataToInsert: any = {
             order_id: orderId || null,
             invoice_id: savedInvoice.id,
-            payment_number: `PAY-${Date.now()}`,
+            payment_number: newPaymentNumber(),
             client_id: clientId,
             amount: newPaymentAmount,
             payment_method: paymentMethodDB,
@@ -1018,6 +1011,10 @@ export default function InvoicePage() {
         } catch (e) {
           console.warn('Could not insert payment from invoice confirmation:', e)
         }
+      }
+      // Statut de paiement de la commande recalculé depuis ses factures/acomptes
+      if (orderId) {
+        try { await syncOrderPaymentStatus(orderId) } catch (e) { console.warn('syncOrderPaymentStatus failed', e) }
       }
 
       setShowPaymentTypeModal(false)

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { invoicePaid, invoiceRemaining, isBillableInvoice } from '../lib/invoiceBalance'
 import { Phone, MapPin, Plus, Wallet, X, FileText, Receipt } from 'lucide-react'
 
 // Fiche résumé d'un client pour le commercial : commandes, montants facturés,
@@ -46,15 +47,7 @@ const paymentMethodLabel = (m?: string | null) => {
   }
 }
 
-// Les colonnes de paiement des factures n'ont pas le même nom partout
-// (paid_amount / amount_paid, remaining_amount / amount_due).
-const invoicePaid = (inv: any) => Number(inv.paid_amount ?? inv.amount_paid ?? 0) || 0
-const invoiceRemaining = (inv: any) => {
-  const total = Number(inv.total_amount || 0)
-  const paid = invoicePaid(inv)
-  if (inv.paid_amount != null || inv.amount_paid != null) return Math.max(0, total - paid)
-  return Math.max(0, Number(inv.remaining_amount ?? inv.amount_due ?? total) || 0)
-}
+// Payé / reste : règle commune à tout le système (src/lib/invoiceBalance)
 
 export default function ClientSummaryCard({ client, orders, onClear, onNewOrder, onPayment, paymentLabel }: Props) {
   const [invoices, setInvoices] = useState<any[]>([])
@@ -69,7 +62,7 @@ export default function ClientSummaryCard({ client, orders, onClear, onNewOrder,
         const [invRes, payRes] = await Promise.all([
           supabase
             .from('invoices')
-            .select('*')
+            .select('*, payments(amount, status)')
             .eq('client_id', client.id)
             .order('created_at', { ascending: false }),
           supabase
@@ -81,7 +74,7 @@ export default function ClientSummaryCard({ client, orders, onClear, onNewOrder,
         ])
         if (cancelled) return
         // Brouillons (mise en attente caisse) et factures annulées : pas des dettes
-        setInvoices((invRes.data || []).filter((i: any) => !['draft', 'cancelled'].includes(String(i.status || ''))))
+        setInvoices((invRes.data || []).filter(isBillableInvoice))
         setPayments((payRes.data || []).filter((p: any) => !p.status || p.status === 'completed'))
       } catch (error) {
         console.error('Error loading client summary:', error)

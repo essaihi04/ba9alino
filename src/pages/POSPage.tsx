@@ -5,6 +5,7 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { getCurrentOrgId } from '../lib/withOrg'
+import { invoicePaid, isBillableInvoice, saveInvoicePaid } from '../lib/invoiceBalance'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
 import { 
@@ -660,13 +661,14 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('invoices')
-        .select('total_amount, amount_paid, paid_amount')
+        .select('total_amount, amount_paid, paid_amount, payment_method, status')
         .eq('cash_session_id', sessionId)
 
       if (invoicesError) throw invoicesError
 
-      const totalSales = (invoicesData || []).reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0)
-      const totalPaid = (invoicesData || []).reduce((sum: number, inv: any) => sum + Number(inv.amount_paid ?? inv.paid_amount ?? 0), 0)
+      const totalSales = (invoicesData || []).filter(isBillableInvoice).reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0)
+      // Payé selon la règle commune (avant : amount_paid prioritaire, jamais écrit par la caisse -> crédit faux)
+      const totalPaid = (invoicesData || []).filter(isBillableInvoice).reduce((sum: number, inv: any) => sum + invoicePaid(inv, null), 0)
       const totalCredit = Math.max(0, totalSales - totalPaid)
 
       const expectedCash = openingCash + totalCash
@@ -2603,11 +2605,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (isEditingExistingEarly) {
         const { data: existingRow } = await supabase
           .from('invoices')
-          .select('id, items, paid_amount, warehouse_id, cash_session_id, employee_id, invoice_date')
+          .select('id, items, total_amount, paid_amount, amount_paid, payment_method, warehouse_id, cash_session_id, employee_id, invoice_date, payments(amount, status)')
           .eq('id', rawInvoiceIdEarly)
           .maybeSingle()
         existingInvoiceRow = existingRow || null
-        alreadyPaid = Number(existingRow?.paid_amount || 0)
+        // Déjà payé selon la règle commune (paiements faits ailleurs inclus)
+        alreadyPaid = existingRow ? invoicePaid(existingRow) : 0
       } else if (currentInvoice.order_id) {
         // Acomptes enregistrés sur la commande, pas encore rattachés à une facture
         const { data: deposits } = await supabase
@@ -2775,6 +2778,19 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       }
 
       if (invoiceError) throw invoiceError
+
+      // Tous les champs de solde de la facture (amount_paid/amount_due aussi,
+      // lus par d'autres écrans) + statut de paiement de la commande liée
+      if (invoice?.id) {
+        const { error: balErr } = await saveInvoicePaid(
+          invoice.id,
+          Number(currentInvoice.total_amount || 0),
+          Number(currentInvoice.paid_amount || 0),
+          derivedInvoiceStatus,
+          null
+        )
+        if (balErr) console.warn('Solde facture non synchronisé:', balErr)
+      }
 
       // Temporairement désactivé à cause de la politique RLS (42501)
       // Les données sont déjà sauvegardées dans invoices.items (JSON)
