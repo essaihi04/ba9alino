@@ -7,6 +7,7 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
+import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
 import { fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
 interface Order {
@@ -462,6 +463,7 @@ export default function OrdersPage() {
         order_items:order_items (
           id,
           product_id,
+          variant_id,
           quantity,
           unit_price,
           line_total,
@@ -2048,6 +2050,12 @@ export default function OrdersPage() {
     return filtered
   }, [orders, searchTerm, filterStatus, filterPayment, dateRange, selectedClient])
 
+  // Commandes cochées (pour le résumé de sélection)
+  const selectedOrdersData = useMemo(
+    () => (selectedOrders.length ? orders.filter(o => selectedOrders.includes(o.id)) : []),
+    [orders, selectedOrders]
+  )
+
   // Toutes les commandes du client choisi (sans les autres filtres) pour sa fiche
   const selectedClientOrders = useMemo(
     () => (selectedClient ? orders.filter(o => o.client_id === selectedClient.id) : []),
@@ -2346,6 +2354,12 @@ export default function OrdersPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Résumé des commandes cochées : CA, encaissé / reste, bénéfice estimé,
+          clients, vendeurs, produits, statuts... */}
+      {selectedOrders.length > 0 && (
+        <OrdersSelectionSummary orders={selectedOrdersData} />
       )}
 
       {/* Orders Table */}
