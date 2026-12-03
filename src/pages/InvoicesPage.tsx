@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2 } from 'lucide-react'
+import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
+import SalesPeriodReport from '../components/SalesPeriodReport'
 
 interface Invoice {
   id: string
@@ -99,6 +100,13 @@ export default function InvoicesPage() {
   const [filterPeriod, setFilterPeriod] = useState<string>('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  // Rapport de période : s'ouvre quand on choisit une date ou une période
+  const [showPeriodReport, setShowPeriodReport] = useState(false)
+  const periodTouchedRef = useRef(false)
+  useEffect(() => {
+    if (!periodTouchedRef.current) { periodTouchedRef.current = true; return }
+    if (dateFrom || dateTo || filterPeriod !== 'all') setShowPeriodReport(true)
+  }, [dateFrom, dateTo, filterPeriod])
 
   // Helper function to format date for input fields
   const toInputDateValue = (dateString: string | null | undefined) => {
@@ -488,9 +496,21 @@ export default function InvoicesPage() {
       const sameMonth = invoiceDate.getFullYear() === today.getFullYear() && invoiceDate.getMonth() === today.getMonth()
 
       if (filterPeriod === 'today') return diffDays === 0
+      if (filterPeriod === 'yesterday') return diffDays === 1
+      if (filterPeriod === 'week') {
+        // Semaine en cours (lundi -> aujourd'hui)
+        const monday = new Date(startOfToday)
+        monday.setDate(startOfToday.getDate() - ((startOfToday.getDay() + 6) % 7))
+        return invoiceDate >= monday && diffDays >= 0
+      }
       if (filterPeriod === '7days') return diffDays >= 0 && diffDays <= 7
       if (filterPeriod === '30days') return diffDays >= 0 && diffDays <= 30
       if (filterPeriod === 'month') return sameMonth
+      if (filterPeriod === 'lastMonth') {
+        const lm = new Date(today.getFullYear(), today.getMonth() - 1, 1)
+        return invoiceDate.getFullYear() === lm.getFullYear() && invoiceDate.getMonth() === lm.getMonth()
+      }
+      if (filterPeriod === 'year') return invoiceDate.getFullYear() === today.getFullYear()
       return true
     })()
 
@@ -725,9 +745,13 @@ export default function InvoicesPage() {
           >
             <option value="all">كل الفترات</option>
             <option value="today">اليوم</option>
+            <option value="yesterday">أمس</option>
+            <option value="week">هذا الأسبوع</option>
             <option value="7days">7 أيام</option>
             <option value="30days">30 يوم</option>
             <option value="month">هذا الشهر</option>
+            <option value="lastMonth">الشهر الماضي</option>
+            <option value="year">هذه السنة</option>
           </select>
 
           <input
@@ -744,9 +768,13 @@ export default function InvoicesPage() {
             onChange={(e) => setDateTo(e.target.value)}
           />
 
-          <div className="flex items-center justify-center text-xs text-gray-600">
-            {filteredInvoices.length} فاتورة
-          </div>
+          <button
+            onClick={() => setShowPeriodReport(true)}
+            className="flex items-center justify-center gap-1 text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2 py-2 hover:bg-blue-100"
+            title="تقرير المبيعات للفترة المختارة"
+          >
+            <BarChart3 size={14} /> تقرير ({filteredInvoices.length} فاتورة)
+          </button>
 
           <button
               onClick={() => navigate('/pos')}
@@ -1254,6 +1282,17 @@ export default function InvoicesPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Rapport de la période (dates / période choisies + autres filtres) */}
+      {showPeriodReport && (
+        <SalesPeriodReport
+          invoices={filteredInvoices}
+          from={dateFrom}
+          to={dateTo}
+          periodName={({ today: 'اليوم', yesterday: 'أمس', week: 'هذا الأسبوع', '7days': 'آخر 7 أيام', '30days': 'آخر 30 يوم', month: 'هذا الشهر', lastMonth: 'الشهر الماضي', year: 'هذه السنة' } as Record<string, string>)[filterPeriod]}
+          onClose={() => setShowPeriodReport(false)}
+        />
       )}
     </div>
   )
