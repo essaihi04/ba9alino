@@ -1588,7 +1588,11 @@ export default function OrdersPage() {
   }
 
   const addPayment = async () => {
-    if (!selectedOrder || !paymentData.amount) return
+    if (!selectedOrder) return
+    if (!paymentData.amount || !(parseFloat(paymentData.amount) > 0)) {
+      alert('يرجى إدخال مبلغ الدفعة')
+      return
+    }
 
     if (saving) return
     setSaving(true)
@@ -2661,8 +2665,11 @@ export default function OrdersPage() {
                       max: remainingAmount,
                       onConfirm: (v) => {
                         const value = parseFloat(v) || 0
-                        if (value <= remainingAmount) {
+                        if (value <= remainingAmount + 0.01) {
                           setPaymentData({...paymentData, amount: v})
+                        } else {
+                          // Avant : montant refusé SANS message, le champ restait à 0
+                          alert(`المبلغ يتجاوز المبلغ المتبقي (${remainingAmount.toFixed(2)} MAD)`)
                         }
                       },
                     })

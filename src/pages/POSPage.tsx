@@ -5,7 +5,7 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { getCurrentOrgId } from '../lib/withOrg'
-import { invoicePaid, isBillableInvoice, saveInvoicePaid } from '../lib/invoiceBalance'
+import { invoicePaid, isBillableInvoice, paymentsNet, saveInvoicePaid } from '../lib/invoiceBalance'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
 import { 
@@ -2601,15 +2601,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         existingInvoiceRow = existingRow || null
         // Déjà payé selon la règle commune (paiements faits ailleurs inclus)
         alreadyPaid = existingRow ? invoicePaid(existingRow) : 0
-      } else if (currentInvoice.order_id) {
-        // Acomptes enregistrés sur la commande, pas encore rattachés à une facture
-        const { data: deposits } = await supabase
+      }
+      if (currentInvoice.order_id) {
+        // TOUS les paiements déjà faits pour cette commande (acomptes de la page
+        // Commandes, paiements rattachés à une ancienne facture...). Avant, ils
+        // étaient ignorés quand la commande avait déjà une facture, ou quand
+        // l'ancien paiement était rattaché à une autre facture : la caisse
+        // ré-encaissait le montant (paiement compté deux fois).
+        const { data: orderPayments } = await supabase
           .from('payments')
-          .select('id, amount')
+          .select('id, amount, status, invoice_id')
           .eq('order_id', currentInvoice.order_id)
-          .is('invoice_id', null)
-        orderDepositPaymentIds = (deposits || []).map((p: any) => String(p.id))
-        alreadyPaid = (deposits || []).reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0)
+        const rows = orderPayments || []
+        // Acomptes pas encore rattachés : on les rattache à la facture de la vente
+        orderDepositPaymentIds = rows
+          .filter((p: any) => !p.invoice_id && String(p.status || 'completed') === 'completed')
+          .map((p: any) => String(p.id))
+        alreadyPaid = Math.max(alreadyPaid, paymentsNet(rows))
       }
 
       // Fixer explicitement paid_amount selon le mode de paiement avant de sauvegarder

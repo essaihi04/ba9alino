@@ -262,11 +262,20 @@ export async function syncOrderPaymentStatus(orderId: string) {
     .eq('id', orderId)
     .maybeSingle()
   if (error || !order) return
-  // Anciennes commandes : statut enregistré conservé (modifié à la main seulement)
-  if (isLegacyOrder(order as any)) return
   const bal = await fetchOrderBalance(order as any)
-  if ((order as any).payment_status === bal.state) return
-  await supabase.from('orders').update({ payment_status: bal.state }).eq('id', orderId)
+  const stored = String((order as any).payment_status || '')
+  let next: PaymentState = bal.state
+  // Anciennes commandes : appelé seulement après une NOUVELLE action (paiement,
+  // vente...). Avant, leur statut restait figé (un paiement partiel laissait
+  // « غير مدفوع »). On le met à jour, sans jamais le faire régresser : leur
+  // statut enregistré a pu être corrigé à la main et leurs factures sont
+  // parfois incomplètes (ancien bug des numéros en double).
+  if (isLegacyOrder(order as any)) {
+    const rank: Record<string, number> = { unpaid: 0, partial: 1, paid: 2 }
+    if (stored in rank && rank[stored] >= rank[next]) return
+  }
+  if (stored === next) return
+  await supabase.from('orders').update({ payment_status: next }).eq('id', orderId)
 }
 
 // Numéro de paiement unique (l'ancien « dernier + 1 » créait des doublons)
