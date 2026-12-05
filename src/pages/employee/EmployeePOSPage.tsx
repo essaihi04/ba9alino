@@ -4,7 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Minus, ShoppingCart, X, Check } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import SubmitButton from '../../components/SubmitButton'
-import { matchesSearch as textMatch } from '../../utils/searchNormalize'
+import { matchesSearch as textMatch, recordMatches } from '../../utils/searchNormalize'
+import ListSearchInput from '../../components/ListSearchInput'
 import { goBack } from '../../lib/navigation'
 
 interface Product {
@@ -28,6 +29,7 @@ export default function EmployeePOSPage() {
   const inputPad = useInputPad()
   const [products, setProducts] = useState<Product[]>([])
   const [clients, setClients] = useState<Client[]>([])
+  const [clientSearch, setClientSearch] = useState('')
   const [cart, setCart] = useState<CartItem[]>([])
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -313,6 +315,15 @@ export default function EmployeePOSPage() {
             <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-4">
               <h2 className="text-xl font-bold">اختر العميل</h2>
             </div>
+            <div className="p-3 border-b bg-white">
+              <ListSearchInput
+                value={clientSearch}
+                onChange={setClientSearch}
+                placeholder="ابحث عن عميل..."
+                autoFocus
+                count={clients.filter(c => recordMatches(c, clientSearch)).length}
+              />
+            </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               <button
                 onClick={() => {
@@ -323,12 +334,13 @@ export default function EmployeePOSPage() {
               >
                 بدون عميل (بيع عام)
               </button>
-              {clients.map((client) => (
+              {clients.filter(c => recordMatches(c, clientSearch)).map((client) => (
                 <button
                   key={client.id}
                   onClick={() => {
                     setSelectedClient(client)
                     setShowClientModal(false)
+                    setClientSearch('')
                   }}
                   className="w-full bg-blue-50 hover:bg-blue-100 border-2 border-blue-300 rounded-lg p-4 text-right transition-colors"
                 >

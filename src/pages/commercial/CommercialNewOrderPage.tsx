@@ -4,7 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
-import { normalizeSearch } from '../../utils/searchNormalize'
+import { normalizeSearch, recordMatches } from '../../utils/searchNormalize'
+import ListSearchInput from '../../components/ListSearchInput'
 import { CATEGORY_LABELS_AR } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
 import { goBack } from '../../lib/navigation'
@@ -137,6 +138,7 @@ export default function CommercialNewOrderPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [showClientModal, setShowClientModal] = useState(false)
+  const [clientSearch, setClientSearch] = useState('')
   const [showCreateClientModal, setShowCreateClientModal] = useState(false)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [showCartSummary, setShowCartSummary] = useState(false)
@@ -1300,13 +1302,26 @@ export default function CommercialNewOrderPage() {
             <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-4">
               <h2 className="text-xl font-bold">اختر العميل</h2>
             </div>
+            <div className="p-3 border-b bg-white">
+              <ListSearchInput
+                value={clientSearch}
+                onChange={setClientSearch}
+                placeholder="ابحث عن عميل (الاسم، الهاتف، المدينة...)"
+                autoFocus
+                count={clients.filter(c => recordMatches(c, clientSearch)).length}
+              />
+            </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {clients.map((client) => (
+              {clients.filter(c => recordMatches(c, clientSearch)).length === 0 && (
+                <p className="text-center text-gray-500 py-6">لا يوجد عميل مطابق</p>
+              )}
+              {clients.filter(c => recordMatches(c, clientSearch)).map((client) => (
                 <button
                   key={client.id}
                   onClick={() => {
                     setSelectedClient(client)
                     setShowClientModal(false)
+                    setClientSearch('')
                     setCart([]) // Reset cart when changing client
                   }}
                   className="w-full bg-gray-50 hover:bg-blue-50 border-2 border-gray-200 hover:border-blue-300 rounded-lg p-4 text-right transition-colors"

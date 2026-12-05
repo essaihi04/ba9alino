@@ -5,6 +5,8 @@ import { commercialClientsFilter } from '../../lib/commercialClients'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, isBillableInvoice, newPaymentNumber } from '../../lib/invoiceBalance'
 import { DollarSign, CheckCircle } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
+import ListSearchInput from '../../components/ListSearchInput'
+import { recordMatches } from '../../utils/searchNormalize'
 
 interface Client {
   id: string
@@ -27,6 +29,7 @@ interface Invoice {
 export default function CommercialPaymentsPage() {
   const navigate = useNavigate()
   const [clients, setClients] = useState<Client[]>([])
+  const [clientSearch, setClientSearch] = useState('')
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
@@ -200,12 +203,22 @@ export default function CommercialPaymentsPage() {
       {!selectedClient ? (
         <div className="p-4 space-y-3">
           <h2 className="font-bold text-gray-800 mb-3">اختر العميل</h2>
+          <div className="sticky top-0 z-10 bg-gray-50 pb-2">
+            <ListSearchInput
+              value={clientSearch}
+              onChange={setClientSearch}
+              placeholder="ابحث عن عميل (الاسم، الهاتف، المدينة...)"
+              count={clients.filter(c => recordMatches(c, clientSearch)).length}
+            />
+          </div>
           {loading ? (
             <div className="text-center py-12 text-gray-500">جاري التحميل...</div>
           ) : clients.length === 0 ? (
             <div className="text-center py-12 text-gray-500">لا يوجد عملاء</div>
+          ) : clients.filter(c => recordMatches(c, clientSearch)).length === 0 ? (
+            <div className="text-center py-12 text-gray-500">لا يوجد عميل مطابق</div>
           ) : (
-            clients.map((client) => (
+            clients.filter(c => recordMatches(c, clientSearch)).map((client) => (
               <button
                 key={client.id}
                 onClick={() => handleSelectClient(client)}

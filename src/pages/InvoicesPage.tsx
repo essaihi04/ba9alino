@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
+import ListSearchInput from '../components/ListSearchInput'
+import { recordMatches } from '../utils/searchNormalize'
 
 interface Invoice {
   id: string
@@ -119,6 +121,7 @@ export default function InvoicesPage() {
   // États pour le modal de création de facture
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
+  const [productPickSearch, setProductPickSearch] = useState('')
   const [selectedProducts, setSelectedProducts] = useState<InvoiceItem[]>([])
   const [formData, setFormData] = useState({
     client_name: '',
@@ -1012,12 +1015,19 @@ export default function InvoicesPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <div>
                     <h4 className="text-md font-medium text-gray-700 mb-3">المنتجات المتاحة</h4>
+                    <ListSearchInput
+                      value={productPickSearch}
+                      onChange={setProductPickSearch}
+                      placeholder="ابحث عن منتج (الاسم، SKU، الباركود)..."
+                      className="mb-2"
+                      count={products.filter(p => recordMatches(p, productPickSearch)).length}
+                    />
                     <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-lg">
                       {loadingProducts ? (
                         <div className="p-4 text-center text-gray-500">جاري التحميل...</div>
                       ) : (
                         <div className="divide-y divide-gray-200">
-                          {products.map((product) => (
+                          {products.filter(p => recordMatches(p, productPickSearch)).map((product) => (
                             <div key={product.id} className="p-3 hover:bg-gray-50">
                               <div className="flex items-center justify-between mb-2">
                                 <div>

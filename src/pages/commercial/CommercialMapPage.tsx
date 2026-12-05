@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, Navigation, Phone, Plus } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
+import ListSearchInput from '../../components/ListSearchInput'
+import { recordMatches } from '../../utils/searchNormalize'
 
 interface Client {
   id: string
@@ -20,6 +22,7 @@ interface Client {
 export default function CommercialMapPage() {
   const navigate = useNavigate()
   const [clients, setClients] = useState<Client[]>([])
+  const [clientSearch, setClientSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
@@ -98,8 +101,9 @@ export default function CommercialMapPage() {
     }
   }
 
-  const clientsWithLocation = clients.filter(c => c.gps_lat && c.gps_lng)
-  const clientsWithoutLocation = clients.filter(c => !c.gps_lat || !c.gps_lng)
+  const shownClients = clients.filter(c => recordMatches(c, clientSearch))
+  const clientsWithLocation = shownClients.filter(c => c.gps_lat && c.gps_lng)
+  const clientsWithoutLocation = shownClients.filter(c => !c.gps_lat || !c.gps_lng)
 
   const sortedClients = userLocation 
     ? [...clientsWithLocation].sort((a, b) => {
@@ -132,6 +136,13 @@ export default function CommercialMapPage() {
             </div>
           )}
         </div>
+        <ListSearchInput
+          value={clientSearch}
+          onChange={setClientSearch}
+          placeholder="ابحث عن عميل (الاسم، الهاتف، المدينة...)"
+          className="mt-3"
+          count={shownClients.length}
+        />
       </div>
 
       {/* Clients with Location */}

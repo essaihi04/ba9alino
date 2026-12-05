@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useNavigate } from 'react-router-dom'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
-import { normalizeSearch } from '../utils/searchNormalize'
+import { normalizeSearch, recordMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
 import { isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
@@ -135,6 +135,7 @@ export default function OrdersPage() {
   const [remainingAmount, setRemainingAmount] = useState(0)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showCreateClientModal, setShowCreateClientModal] = useState(false)
+  const [createClientSearch, setCreateClientSearch] = useState('')
   const [clients, setClients] = useState<any[]>([])
   // Client choisi dans la recherche : affiche sa fiche et filtre ses commandes
   const [selectedClient, setSelectedClient] = useState<SummaryClient | null>(null)
@@ -2893,6 +2894,19 @@ export default function OrdersPage() {
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">العميل</label>
+                  <input
+                    type="search"
+                    value={createClientSearch}
+                    onChange={(e) => {
+                      const q = e.target.value
+                      setCreateClientSearch(q)
+                      // Un seul client correspond : il est choisi directement
+                      const found = clients.filter((c: any) => recordMatches(c, q))
+                      if (q.trim() && found.length === 1 && found[0].id !== orderData.client_id) handleClientChange(found[0].id)
+                    }}
+                    placeholder="🔍 ابحث عن عميل..."
+                    className="w-full mb-1 px-2 py-1 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
                   <div className="flex gap-2">
                     <select
                       value={orderData.client_id}
@@ -2900,8 +2914,14 @@ export default function OrdersPage() {
                       className="flex-1 px-2 py-1 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                       required
                     >
-                      <option value="">اختر عميل...</option>
-                      {clients.map((client) => (
+                      <option value="">
+                        {createClientSearch.trim()
+                          ? `اختر عميل... (${clients.filter((c: any) => recordMatches(c, createClientSearch)).length} نتيجة)`
+                          : 'اختر عميل...'}
+                      </option>
+                      {clients
+                        .filter((c: any) => c.id === orderData.client_id || recordMatches(c, createClientSearch))
+                        .map((client) => (
                         <option key={client.id} value={client.id}>
                           {client.company_name_ar} {client.subscription_tier && `(${getCategoryLabelArabic(client.subscription_tier)})`}
                         </option>

@@ -47,3 +47,17 @@ export function matchesSearch(haystack: string | null | undefined, needle: strin
   if (!n) return true
   return normalizeSearch(haystack).includes(n)
 }
+
+// Champs habituels d'un client / produit / fournisseur consultés par la recherche
+const DEFAULT_FIELDS = [
+  'company_name_ar', 'company_name_en', 'name_ar', 'name_en', 'name', 'contact_person_name',
+  'contact_person_phone', 'phone', 'city', 'address', 'sku', 'barcode', 'ice',
+]
+
+// Vrai si l'un des champs de l'objet contient la recherche (tous les mots, dans n'importe quel ordre)
+export function recordMatches(record: any, query: string | null | undefined, fields: string[] = DEFAULT_FIELDS): boolean {
+  const q = normalizeSearch(query)
+  if (!q) return true
+  const hay = normalizeSearch(fields.map(f => (record?.[f] ?? '')).join(' '))
+  return q.split(' ').every(word => hay.includes(word))
+}
