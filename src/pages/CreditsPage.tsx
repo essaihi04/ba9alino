@@ -336,7 +336,7 @@ export default function CreditsPage() {
       // Récupérer les factures non soldées, des plus anciennes aux plus récentes
       const { data: invs, error } = await supabase
         .from('invoices')
-        .select('*, payments(amount, status)')
+        .select('*, payments(amount, status, order_id)')
         .eq('client_id', paymentClient.client_id)
         .order('created_at', { ascending: true })
 

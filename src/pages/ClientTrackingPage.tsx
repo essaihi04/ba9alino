@@ -144,6 +144,7 @@ export default function ClientTrackingPage() {
           payments:payments(
             id,
             amount,
+            order_id,
             payment_method,
             payment_date,
             status

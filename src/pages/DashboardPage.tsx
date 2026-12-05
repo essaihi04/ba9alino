@@ -88,7 +88,7 @@ export default function DashboardPage() {
       // 3. Crédits clients
       const { data: allInvoices, error: err2 } = await supabase
         .from('invoices')
-        .select('total_amount, paid_amount, amount_paid, status, payment_method, created_at, client:clients(id, company_name_ar), payments(amount, status, payment_method)')
+        .select('order_id, total_amount, paid_amount, amount_paid, status, payment_method, created_at, client:clients(id, company_name_ar), payments(amount, status, payment_method, order_id)')
 
       if (err2) console.error('❌ All invoices error:', err2)
       else console.log('✅ All invoices fetched:', allInvoices?.length)

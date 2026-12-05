@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3 } from 'lucide-react'
+import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
+import { markUnpaid, fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
 import ListSearchInput from '../components/ListSearchInput'
@@ -340,6 +340,7 @@ export default function InvoicesPage() {
           ),
           payments (
             amount,
+            order_id,
             payment_method,
             status,
             payment_date,
@@ -936,6 +937,32 @@ export default function InvoicesPage() {
                             title="إضافة دفعة"
                           >
                             <DollarSign size={16} />
+                          </button>
+                        )}
+                        {Number(invoice.paid_amount || 0) > 0.009 && invoice.status !== 'draft' && (
+                          <button
+                            onClick={async () => {
+                              // Remettre en dette une vente enregistrée payée par erreur
+                              if (!window.confirm(
+                                `إرجاع الفاتورة ${invoice.invoice_number} إلى « غير مدفوعة (دين) » ؟
+
+` +
+                                `• سيتم إلغاء الدفعات المسجلة (${Number(invoice.paid_amount || 0).toFixed(2)} MAD) — تبقى في السجل ولا تحسب في الصندوق.
+` +
+                                `• يصبح المبلغ ${Number(invoice.total_amount || 0).toFixed(2)} MAD دينا على العميل.`
+                              )) return
+                              try {
+                                await markUnpaid({ invoiceId: invoice.id, orderId: invoice.order_id || null })
+                                await loadInvoices()
+                                alert('✅ أصبحت الفاتورة غير مدفوعة (دين)')
+                              } catch (e: any) {
+                                alert(`حدث خطأ: ${e?.message || ''}`)
+                              }
+                            }}
+                            className="bg-orange-100 hover:bg-orange-200 text-orange-700 p-1.5 rounded-lg transition-colors"
+                            title="إرجاع إلى دين (غير مدفوعة)"
+                          >
+                            <Undo2 size={16} />
                           </button>
                         )}
                       </div>

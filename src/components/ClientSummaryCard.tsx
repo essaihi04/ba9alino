@@ -62,7 +62,7 @@ export default function ClientSummaryCard({ client, orders, onClear, onNewOrder,
         const [invRes, payRes] = await Promise.all([
           supabase
             .from('invoices')
-            .select('*, payments(amount, status)')
+            .select('*, payments(amount, status, order_id)')
             .eq('client_id', client.id)
             .order('created_at', { ascending: false }),
           supabase

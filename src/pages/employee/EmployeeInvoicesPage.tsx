@@ -81,6 +81,7 @@ export default function EmployeeInvoicesPage() {
           ),
           payments (
             amount,
+            order_id,
             payment_method,
             status,
             payment_date,

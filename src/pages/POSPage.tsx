@@ -5,7 +5,7 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { getCurrentOrgId } from '../lib/withOrg'
-import { invoicePaid, isBillableInvoice, paymentsNet, saveInvoicePaid } from '../lib/invoiceBalance'
+import { fetchOrderBalance, invoicePaid, isBillableInvoice, paymentsNet, saveInvoicePaid } from '../lib/invoiceBalance'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
 import { 
@@ -283,6 +283,15 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // pour que la page des ventes (المبيعات) affiche le bon vendeur.
   const [orderEmployeeId, setOrderEmployeeId] = useState<string | null>(null)
   const [isEditingCreditInvoice, setIsEditingCreditInvoice] = useState(false)
+  // Bon repris qui est ACTUELLEMENT en dette (vendu à crédit, non soldé) :
+  // le type de paiement « دين » est présélectionné. Avant, « نقدي » restait
+  // sélectionné et modifier un bon à crédit l'enregistrait comme payé.
+  const [editDebtDefault, setEditDebtDefault] = useState<{ key: string; due: string | null; remaining: number } | null>(null)
+  // Oublié dès que la caisse passe à une autre facture (vente terminée, nouvelle vente...)
+  useEffect(() => {
+    if (editDebtDefault && String(currentInvoice?.id || '') !== editDebtDefault.key) setEditDebtDefault(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentInvoice?.id])
   
   // Informations de l'entreprise pour les factures
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo>({
@@ -416,8 +425,45 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         }
         
         setCurrentInvoice(newInvoice)
+        if (data.client_id) {
+          // Afficher et garder le vrai client de la commande / facture
+          supabase.from('clients').select('*').eq('id', data.client_id).maybeSingle()
+            .then(({ data: cl }) => { if (cl) setSelectedClient(cl) })
+        }
         setPaidAmount(data.paid_amount || 0)
         setIsEditingCreditInvoice(Boolean(data.is_credit))
+        setEditDebtDefault(data.is_credit ? { key: String(newInvoice.id), due: data.debt_due_date || null, remaining: Number(newInvoice.remaining_amount || 0) } : null)
+        if (data.order_id) {
+          // Commande déjà livrée (vendue) et non soldée = bon en dette
+          ;(async () => {
+            try {
+              const { data: ord } = await supabase.from('orders').select('*').eq('id', data.order_id).maybeSingle()
+              if (!ord || (ord as any).status !== 'delivered') return
+              const bal = await fetchOrderBalance(ord as any)
+              const storedUnpaid = ['unpaid', 'partial'].includes(String((ord as any).payment_status || ''))
+              if (bal.remaining > 0.009 && (bal.state !== 'paid' || storedUnpaid)) {
+                setEditDebtDefault({ key: String(newInvoice.id), due: (ord as any).debt_due_date || bal.dueDate || null, remaining: bal.remaining })
+              }
+            } catch (e) { console.warn('Solde de la commande reprise non chargé:', e) }
+          })()
+        } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(data.invoiceId || ''))) {
+          // Facture de caisse reprise (sans commande) : en dette si non soldée
+          ;(async () => {
+            try {
+              const { data: inv } = await supabase
+                .from('invoices')
+                .select('id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status, order_id)')
+                .eq('id', data.invoiceId)
+                .maybeSingle()
+              if (!inv || !isBillableInvoice(inv)) return
+              const total = Number((inv as any).total_amount || 0)
+              const remaining = Math.max(0, total - invoicePaid(inv))
+              if (remaining > 0.009) {
+                setEditDebtDefault({ key: String(newInvoice.id), due: (inv as any).debt_due_date || null, remaining })
+              }
+            } catch (e) { console.warn('Solde de la facture reprise non chargé:', e) }
+          })()
+        }
         setReturnToOrdersAfterSale(Boolean(data.returnToOrders))
         setReturnToPath(typeof data.returnTo === 'string' ? data.returnTo : null)
         setOrderEmployeeId(data.order_employee_id || null)
@@ -2541,7 +2587,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     setProcessingSale(true)
     try {
       // Déterminer le client
-      let clientId = selectedClient?.id
+      // Client choisi, sinon celui de la commande / facture reprise. Avant :
+      // une commande ouverte dans la caisse était vendue à « عميل عام » (la
+      // dette n'apparaissait pas chez le vrai client).
+      let clientId = selectedClient?.id || currentInvoice.client_id || undefined
       if (!clientId) {
         const { data: generalClient } = await supabase
           .from('clients')
@@ -2595,7 +2644,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (isEditingExistingEarly) {
         const { data: existingRow } = await supabase
           .from('invoices')
-          .select('id, items, total_amount, paid_amount, amount_paid, payment_method, warehouse_id, cash_session_id, employee_id, invoice_date, payments(amount, status)')
+          .select('id, order_id, items, total_amount, paid_amount, amount_paid, payment_method, warehouse_id, cash_session_id, employee_id, invoice_date, payments(amount, status, order_id)')
           .eq('id', rawInvoiceIdEarly)
           .maybeSingle()
         existingInvoiceRow = existingRow || null
@@ -2636,7 +2685,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // 'draft' et enregistrer une vente payée comme brouillon).
       const derivedInvoiceStatus = currentInvoice.paid_amount >= totalDue - 0.0001
         ? 'paid'
-        : currentInvoice.paid_amount > 0 ? 'sent' : 'draft'
+        : 'sent' // vente validée non soldée = dette ('draft' = en attente, exclu des dettes)
 
       const buildInvoiceInsert = (num: string, includeDiscounts = true) => ({
         invoice_number: num,
@@ -4147,7 +4196,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                     if (currentInvoice.lines && currentInvoice.lines.length > 0) {
                     try {
                       // Get or create general client
-                      let clientId = selectedClient?.id
+                      let clientId = selectedClient?.id || currentInvoice.client_id || undefined
                       if (!clientId) {
                         const { data: generalClient } = await supabase
                           .from('clients')
@@ -4969,6 +5018,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               <button
                 onClick={() => {
                   setShowConfirmationModal(false)
+                  if (editDebtDefault && currentInvoice) {
+                    setPaymentMethod('debt')
+                    setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: editDebtDefault.due ? String(editDebtDefault.due).slice(0, 10) : '' })
+                    setCurrentInvoice({ ...currentInvoice, status: 'credit', paid_amount: 0 })
+                    setPaidAmount(0)
+                  }
                   setShowPaymentTypeModal(true)
                 }}
                 className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 px-4 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
@@ -5287,6 +5342,13 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             <div className="space-y-4 mb-6">
               <button
                 onClick={() => {
+                  if (editDebtDefault && paymentMethod !== 'cash' && !window.confirm(
+                    `هذا الطلب مسجل كدين (الباقي ${editDebtDefault.remaining.toFixed(2)} MAD).
+` +
+                    `اختيار « نقدي » سيسجل أن العميل دفع المبلغ كاملا الآن.
+
+هل العميل دفع فعلا؟`
+                  )) return
                   setPaymentMethod('cash')
                   setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: '' })
                   // Mettre à jour le statut de la facture pour cash

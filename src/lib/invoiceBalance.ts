@@ -47,6 +47,12 @@ const isChequeInvoice = (inv: any) => ['check', 'cheque'].includes(String(inv?.p
 
 export const invoicePaid = (inv: any, payments: any[] | null | undefined = inv?.payments) => {
   const total = invoiceTotal(inv)
+  // Paiements d'une AUTRE commande rattachés à cette facture (ancien bug des
+  // numéros de commande en double) : ils ne la paient pas. Avant, une vente à
+  // crédit paraissait payée avec l'argent d'autres clients.
+  if (Array.isArray(payments) && inv?.order_id) {
+    payments = payments.filter((p: any) => !p?.order_id || p.order_id === inv.order_id)
+  }
   const fromFields = Math.max(num(inv?.paid_amount), num(inv?.amount_paid))
   // Chèques : suivis explicitement (encaissé / rejeté) via les champs de la
   // facture ; la ligne de paiement du chèque reste même s'il est rejeté.
@@ -67,7 +73,7 @@ export const paymentStateOf = (total: number, paid: number): PaymentState => {
 export async function fetchInvoiceBalance(invoiceId: string) {
   const { data, error } = await supabase
     .from('invoices')
-    .select('id, total_amount, paid_amount, amount_paid, status, order_id, payment_method, payments(amount, status)')
+    .select('id, total_amount, paid_amount, amount_paid, status, order_id, payment_method, payments(amount, status, order_id)')
     .eq('id', invoiceId)
     .maybeSingle()
   if (error) throw error
@@ -209,7 +215,7 @@ export async function fetchOrderBalances(
   const invoicesByOrder = new Map<string, any[]>()
   const paymentsByOrder = new Map<string, any[]>()
 
-  const invSelect = 'id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status)'
+  const invSelect = 'id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status, order_id)'
   const paySelect = 'order_id, invoice_id, amount, status'
   const add = (map: Map<string, any[]>, row: any) => {
     const k = String(row?.order_id)
@@ -281,3 +287,56 @@ export async function syncOrderPaymentStatus(orderId: string) {
 // Numéro de paiement unique (l'ancien « dernier + 1 » créait des doublons)
 export const newPaymentNumber = () =>
   `PAY-${Date.now()}-${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`
+
+// ─── Remettre en dette (action manuelle de l'admin) ──────────────────────
+// Un bon enregistré « payé » par erreur (vente modifiée, mauvais type de
+// paiement...) repasse en NON PAYÉ :
+//  - ses paiements sont ANNULÉS (status 'cancelled' : lignes gardées pour
+//    l'historique, ils ne comptent plus nulle part, ni en caisse) ;
+//  - les paiements d'AUTRES commandes rattachés par erreur à sa facture en
+//    sont détachés (ils restent sur leur propre commande) ;
+//  - ses factures repassent à 0 payé, statut 'sent' (dette).
+// Rien n'est supprimé.
+export async function markUnpaid(target: { orderId?: string | null; invoiceId?: string | null }) {
+  const orderId = target.orderId || null
+  let invoiceIds: string[] = []
+  if (orderId) {
+    const { data, error } = await supabase.from('invoices').select('id, status').eq('order_id', orderId)
+    if (error) throw error
+    invoiceIds = (data || []).filter(isBillableInvoice).map((i: any) => String(i.id))
+  }
+  if (target.invoiceId && !invoiceIds.includes(target.invoiceId)) invoiceIds.push(target.invoiceId)
+
+  // Paiements de la commande
+  if (orderId) {
+    const { error } = await supabase.from('payments').update({ status: 'cancelled' })
+      .eq('order_id', orderId).eq('status', 'completed')
+    if (error) throw error
+  }
+  for (const invId of invoiceIds) {
+    const { data: pays, error } = await supabase.from('payments').select('id, order_id, status').eq('invoice_id', invId)
+    if (error) throw error
+    const { data: inv } = await supabase.from('invoices').select('id, order_id, total_amount').eq('id', invId).maybeSingle()
+    const invOrder = (inv as any)?.order_id || orderId
+    const foreign = (pays || []).filter((p: any) => invOrder && p.order_id && p.order_id !== invOrder).map((p: any) => p.id)
+    const own = (pays || []).filter((p: any) => !foreign.includes(p.id) && p.status === 'completed').map((p: any) => p.id)
+    if (foreign.length) {
+      const r = await supabase.from('payments').update({ invoice_id: null }).in('id', foreign)
+      if (r.error) throw r.error
+    }
+    if (own.length) {
+      const r = await supabase.from('payments').update({ status: 'cancelled' }).in('id', own)
+      if (r.error) throw r.error
+    }
+    const total = invoiceTotal(inv)
+    const { error: upErr } = await saveInvoicePaid(invId, total, 0, 'sent', null)
+    if (upErr) throw upErr
+  }
+  if (orderId) {
+    const { error } = await supabase.from('orders').update({ payment_status: 'unpaid' }).eq('id', orderId)
+    if (error) throw error
+  } else if (target.invoiceId) {
+    const { data: inv } = await supabase.from('invoices').select('order_id').eq('id', target.invoiceId).maybeSingle()
+    if ((inv as any)?.order_id) await supabase.from('orders').update({ payment_status: 'unpaid' }).eq('id', (inv as any).order_id)
+  }
+}

@@ -8,7 +8,7 @@ import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, recordMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
-import { isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
+import { markUnpaid, isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
 interface Order {
   id: string
@@ -122,6 +122,7 @@ export default function OrdersPage() {
   const [showDocumentModal, setShowDocumentModal] = useState(false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [newStatus, setNewStatus] = useState<Order['status'] | ''>('')
+  const [manualPayStatus, setManualPayStatus] = useState<'paid' | 'partial' | 'unpaid'>('unpaid')
   const [paymentData, setPaymentData] = useState({
     amount: '',
     payment_method: 'cash',
@@ -226,6 +227,7 @@ export default function OrdersPage() {
             onClick={() => {
               setSelectedOrder(order)
               setNewStatus(order.status)
+              setManualPayStatus(((order as any).payment_status === 'paid' || (order as any).payment_status === 'partial') ? (order as any).payment_status : 'unpaid')
               setShowStatusModal(true)
             }}
             className="bg-green-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-green-700"
@@ -1510,6 +1512,81 @@ export default function OrdersPage() {
     return items.reduce((total: number, item: any) => total + (item.quantity || 0), 0)
   }
 
+  // Statut de paiement modifié À LA MAIN (anciennes commandes, dont le statut
+  // enregistré est affiché tel quel). Avant : aucun écran ne permettait de
+  // repasser une commande « مدفوع » en dette.
+  const saveManualPaymentStatus = async () => {
+    if (!selectedOrder || saving) return
+    const order = selectedOrder
+    const total = Number(order.final_amount || order.total_amount || 0)
+
+    // → Non payé (dette) : annule les paiements de la commande (gardés dans
+    //   l'historique) et remet ses factures à 0 payé.
+    if (manualPayStatus === 'unpaid') {
+      if (!window.confirm(
+        `إرجاع الطلب ${order.order_number} إلى « غير مدفوع (دين) » ؟
+
+` +
+        `• سيتم إلغاء الدفعات المسجلة لهذا الطلب (تبقى في السجل ولا تحسب في الصندوق).
+` +
+        `• يصبح المبلغ ${total.toFixed(2)} MAD دينا على العميل.`
+      )) return
+      setSaving(true)
+      try {
+        await markUnpaid({ orderId: order.id })
+        try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
+        setShowStatusModal(false)
+        setSelectedOrder(null)
+        setNewStatus('')
+        await fetchOrders(true)
+        alert('✅ أصبح الطلب غير مدفوع (دين)')
+      } catch (error: any) {
+        alert(`حدث خطأ: ${error?.message || ''}`)
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+
+    // Anciennes commandes : statut enregistré modifiable directement
+    if (isLegacyOrder(order as any)) {
+      const labels: Record<string, string> = { paid: 'مدفوع', partial: 'مدفوع جزئيا' }
+      if (!window.confirm(`تغيير حالة الدفع للطلب ${order.order_number} إلى: ${labels[manualPayStatus]} ؟`)) return
+      setSaving(true)
+      try {
+        const { error } = await supabase.from('orders').update({ payment_status: manualPayStatus }).eq('id', order.id)
+        if (error) throw error
+        try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
+        setShowStatusModal(false)
+        setSelectedOrder(null)
+        setNewStatus('')
+        await fetchOrders(true)
+        alert('تم تحديث حالة الدفع')
+      } catch (error: any) {
+        alert(`حدث خطأ أثناء تحديث حالة الدفع: ${error?.message || ''}`)
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+
+    // Commandes récentes : payé / partiel = enregistrer la dette réglée
+    // (fenêtre « إضافة دفعة », montant restant pré-rempli pour « payé »)
+    const remaining = await getOrderRemainingAmount(order.id, total)
+    if (remaining <= 0.009) {
+      alert('هذا الطلب مدفوع بالكامل')
+      return
+    }
+    setShowStatusModal(false)
+    setRemainingAmount(remaining)
+    setPaymentData({
+      amount: manualPayStatus === 'paid' ? remaining.toFixed(2) : '',
+      payment_method: 'cash',
+      payment_date: new Date().toISOString().split('T')[0]
+    })
+    setShowPaymentModal(true)
+  }
+
   const updateOrderStatus = async () => {
     if (!selectedOrder) return
 
@@ -1616,7 +1693,7 @@ export default function OrdersPage() {
       // Facture de la commande à créditer (celle qui a encore un reste)
       const { data: orderInvoices, error: orderInvoicesError } = await supabase
         .from('invoices')
-        .select('id, total_amount, paid_amount, amount_paid, status, order_id, payment_method, created_at, payments(amount, status)')
+        .select('id, total_amount, paid_amount, amount_paid, status, order_id, payment_method, created_at, payments(amount, status, order_id)')
         .eq('order_id', selectedOrder.id)
         .order('created_at', { ascending: true })
       if (orderInvoicesError) throw orderInvoicesError
@@ -2833,6 +2910,34 @@ export default function OrdersPage() {
                     يمكنك تغيير حالة هذا الطلب. تغيير الحالة لا يلغي فاتورة البيع ولا يغير المخزون.
                   </p>
                 )}
+              </div>
+
+              {/* Statut de paiement manuel */}
+              <div className="border-t pt-4">
+                <label className="block text-sm font-medium mb-1">حالة الدفع</label>
+                <div className="flex gap-2">
+                  <select
+                    value={manualPayStatus}
+                    onChange={(e) => setManualPayStatus(e.target.value as any)}
+                    className="flex-1 px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="unpaid">غير مدفوع (دين)</option>
+                    <option value="partial">مدفوع جزئيا</option>
+                    <option value="paid">مدفوع</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={saveManualPaymentStatus}
+                    disabled={saving}
+                    className="bg-purple-600 text-white px-3 py-2 rounded-lg hover:bg-purple-700 text-sm whitespace-nowrap"
+                  >
+                    حفظ حالة الدفع
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  الحالة الحالية: {(selectedOrder as any).payment_status === 'paid' ? 'مدفوع' : (selectedOrder as any).payment_status === 'partial' ? 'جزئي' : 'غير مدفوع'}.
+                  « غير مدفوع » يلغي الدفعات المسجلة ويرجع المبلغ دينا.
+                </p>
               </div>
               <div className="flex gap-4 justify-end">
                 <button
