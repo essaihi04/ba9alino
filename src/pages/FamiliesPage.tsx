@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2, Search } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Category {
   id: string
@@ -73,7 +74,7 @@ export default function FamiliesPage() {
   const filteredCategories = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
     if (!q) return categories
-    return categories.filter((c) => String(c.name_ar || '').toLowerCase().includes(q))
+    return categories.filter((c) => searchMatches(q, c.name_ar, (c as any).name_en))
   }, [categories, searchTerm])
 
   const toggleSelect = (id: string) => {

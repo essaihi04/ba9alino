@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Eye, Search, Phone, MapPin, DollarSign } from 'lucide-react'
-import { matchesSearch as textMatch } from '../../utils/searchNormalize'
+import { searchMatches } from '../../utils/searchNormalize'
 import { goBack } from '../../lib/navigation'
 
 interface Client {
@@ -64,9 +64,7 @@ export default function EmployeeClientsPage() {
   }
 
   const filteredClients = clients.filter(client =>
-    textMatch(client.company_name_ar, searchQuery) ||
-    textMatch(client.contact_person_name, searchQuery) ||
-    String(client.contact_person_phone || '').includes(searchQuery)
+    searchMatches(searchQuery, client.company_name_ar, (client as any).company_name_en, client.contact_person_name, client.contact_person_phone, (client as any).address, (client as any).city)
   )
 
   return (

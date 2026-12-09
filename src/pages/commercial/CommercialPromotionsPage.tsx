@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ShoppingCart, Plus, Minus, Package, Flame, Users, ChevronDown, X } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
+import { searchMatches } from '../../utils/searchNormalize'
 
 interface Client {
   id: string
@@ -217,7 +218,7 @@ export default function CommercialPromotionsPage() {
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0)
 
   const filteredClients = clients.filter(c => 
-    c.company_name_ar.toLowerCase().includes(clientSearch.toLowerCase())
+    searchMatches(clientSearch, c.company_name_ar, (c as any).contact_person_name, (c as any).contact_person_phone)
   )
 
   return (

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Employee {
   id: string
@@ -184,10 +185,7 @@ export default function EmployeesPage() {
     // Search filter
     const s = searchTerm.trim().toLowerCase()
     if (s) {
-      filtered = filtered.filter(emp =>
-        emp.name.toLowerCase().includes(s) ||
-        emp.phone.toLowerCase().includes(s)
-      )
+      filtered = filtered.filter(emp => searchMatches(s, emp.name, emp.phone, (emp as any).role, (emp as any).email))
     }
 
     // Role filter

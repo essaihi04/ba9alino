@@ -3,7 +3,7 @@ import { Search, Plus, ArrowRight, ArrowLeft, CheckCircle, XCircle, Clock, Trash
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
-import { matchesSearch as textMatch } from '../utils/searchNormalize'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Warehouse {
   id: string
@@ -378,8 +378,7 @@ export default function StockTransfersPage() {
   }
 
   const filteredStock = fromWarehouseStock.filter(item =>
-    textMatch(item.product.name_ar, searchTerm) ||
-    textMatch(item.product.sku, searchTerm)
+    searchMatches(searchTerm, item.product.name_ar, item.product.sku, (item.product as any).barcode)
   )
 
   return (

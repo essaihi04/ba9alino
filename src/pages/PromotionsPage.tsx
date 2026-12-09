@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Search, Plus, Trash2, Edit2, Package, X, Gift } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
-import { normalizeSearch } from '../utils/searchNormalize'
+import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 
 interface Promotion {
   id: string
@@ -158,14 +158,14 @@ export default function PromotionsPage() {
   }, [products])
 
   const filteredPromotions = promotions.filter((promo) =>
-    promo.title.toLowerCase().includes(searchTerm.toLowerCase())
+    searchMatches(searchTerm, promo.title, (promo as any).description)
   )
 
   // Produits filtres pour la grille de la fenetre d'ajout de promotion
   const modalProducts = useMemo(() => {
     const q = normalizeSearch(modalSearch)
     return products.filter((p) => {
-      const matchSearch = !q || normalizeSearch(p.name_ar).includes(q) || normalizeSearch(p.sku).includes(q)
+      const matchSearch = !q || searchMatches(q, p.name_ar, p.sku, (p as any).barcode)
       const matchCat = !modalCat || p.category_id === modalCat
       return matchSearch && matchCat
     })

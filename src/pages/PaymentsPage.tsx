@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Invoice {
   id: string
@@ -135,9 +136,7 @@ export default function PaymentsPage() {
 
   const filteredInvoices = useMemo(() => {
     let result = invoices.filter(invoice => {
-      const matchesSearch = (invoice.client_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           (invoice.company_name_ar || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           (invoice.invoice_number || '').toLowerCase().includes(searchTerm.toLowerCase())
+      const matchesSearch = searchMatches(searchTerm, invoice.client_name, invoice.company_name_ar, invoice.invoice_number)
       
       let matchesStatus = true
       if (filterStatus === 'unpaid') {

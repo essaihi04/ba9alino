@@ -7,11 +7,12 @@ import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUni
 import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
 import TierMarginPricer from '../components/TierMarginPricer'
 import { supabase } from '../lib/supabase'
+import { setProductTotalStock } from '../lib/stockMovements'
 import * as XLSX from 'xlsx'
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
-import { normalizeSearch } from '../utils/searchNormalize'
+import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 
 interface ProductVariant {
   id?: string
@@ -386,9 +387,10 @@ export default function ProductsPage() {
               return sum + (cartons * unitsPerCarton)
             }, 0)
 
-          const displayPieces = unitPieces > 0
-            ? unitPieces
-            : (cartonPieces > 0 ? cartonPieces : (p.stock || 0))
+          // Stock unifié : products.stock = total des dépôts (recalculé par la
+          // base). L'ancien stock « par unité » des variantes n'est plus la référence.
+          void unitPieces; void cartonPieces
+          const displayPieces = Number(p.stock) || 0
 
           return {
             ...p,
@@ -812,9 +814,7 @@ export default function ProductsPage() {
     const search = normalizeSearch(debouncedSearch)
     return products.filter(product => {
       if (search) {
-        const nameMatch = normalizeSearch(product.name_ar).includes(search)
-        const skuMatch = normalizeSearch(product.sku).includes(search)
-        if (!nameMatch && !skuMatch) return false
+        if (!searchMatches(search, product.name_ar, (product as any).name_en, product.sku, (product as any).barcode)) return false
       }
       if (stockFilter === 'out' && product.stock !== 0) return false
       if (stockFilter === 'low' && !(product.stock > 0 && product.stock < 10)) return false
@@ -1570,7 +1570,6 @@ export default function ProductsPage() {
                 price_c: parsePrice(formData.price_c),
                 price_d: parsePrice(formData.price_d),
                 price_e: parsePrice(formData.price_e),
-                stock: parseQuantity(formData.quantity_in_stock),
                 image_url: formData.image_url || null,
                 is_active: true,
               }
@@ -1579,6 +1578,9 @@ export default function ProductsPage() {
                 .update(updateData)
                 .eq('id', (existingSku as any).id)
               if (updErr) throw updErr
+              // Stock unifié : le stock saisi passe par le dépôt (journal)
+              try { await setProductTotalStock((existingSku as any).id, parseQuantity(formData.quantity_in_stock)) }
+              catch (stockErr: any) { alert(`⚠️ ${stockErr?.message || stockErr}`) }
               // Reactivate related variants
               await supabase
                 .from('product_primary_variants')
@@ -1611,7 +1613,6 @@ export default function ProductsPage() {
         price_c: parsePrice(formData.price_c),
         price_d: parsePrice(formData.price_d),
         price_e: parsePrice(formData.price_e),
-        stock: parseQuantity(formData.quantity_in_stock),
         image_url: formData.image_url || null,
         is_active: true,
       }
@@ -1639,6 +1640,11 @@ export default function ProductsPage() {
       }
 
       if (error) throw error
+      // Stock unifié : le stock initial saisi entre dans le dépôt par défaut (journal)
+      if (productResult?.id && parseQuantity(formData.quantity_in_stock) !== 0) {
+        try { await setProductTotalStock(productResult.id, parseQuantity(formData.quantity_in_stock)) }
+        catch (stockErr: any) { alert(`⚠️ ${stockErr?.message || stockErr}`) }
+      }
 
       setProducts(prev => [productResult as Product, ...prev])
 

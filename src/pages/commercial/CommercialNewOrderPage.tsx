@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
-import { normalizeSearch, recordMatches } from '../../utils/searchNormalize'
+import { normalizeSearch, recordMatches, searchMatches } from '../../utils/searchNormalize'
 import ListSearchInput from '../../components/ListSearchInput'
 import { CATEGORY_LABELS_AR } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
@@ -904,9 +904,7 @@ export default function CommercialNewOrderPage() {
   const filteredProducts = useMemo(() => {
     const search = normalizeSearch(searchQuery)
     const list = products.filter(p => {
-      const matchesSearch = !search ||
-        normalizeSearch(p.name_ar).includes(search) ||
-        normalizeSearch(p.sku).includes(search)
+      const matchesSearch = !search || searchMatches(search, p.name_ar, (p as any).name_en, p.sku, (p as any).barcode)
       const matchesCategory = !selectedCategory || p.category_id === selectedCategory
       return matchesSearch && matchesCategory
     })

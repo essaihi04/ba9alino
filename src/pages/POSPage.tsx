@@ -1,21 +1,20 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { syncReferenceStock } from '../lib/stockMovements'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { getCurrentOrgId } from '../lib/withOrg'
 import { fetchOrderBalance, invoicePaid, isBillableInvoice, paymentsNet, saveInvoicePaid } from '../lib/invoiceBalance'
-import { normalizeSearch } from '../utils/searchNormalize'
+import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
 import {
   allowsDecimalQuantity,
   availableSaleUnits,
   isBaseSaleUnit,
   isBulkUnit,
-  isPackUnit,
   normalizeUnitType,
-  packPieces,
   pricesForSaleUnit,
   saleBaseFactor,
   unitLabel,
@@ -1092,10 +1091,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           ['id'],
           1000,
         ),
-        // Stock de l'organisation (RLS) ; en cas d'erreur : stock de base du produit
+        // Stock unifié : warehouse_stock (tous dépôts) ; en cas d'erreur : products.stock
         fetchAllPagesParallel(
-          'stock',
-          'product_id, primary_variant_id, quantity_in_stock',
+          'warehouse_stock',
+          'product_id, quantity',
           q => q,
           ['id'],
           2000,
@@ -1151,11 +1150,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       setPackagingVariantsByPrimaryId(packagingByPrimaryId)
       setPackagingVariantsFlat(packagingFlat)
 
+      // Stock par PRODUIT (somme des dépôts) — même chiffre que les pages
+      // Stock et Produits. Les variantes d'un produit partagent ce stock.
       const stockMap = new Map<string, number>()
       ;(stockRows || []).forEach((row: any) => {
-        const key = `${row.product_id}:${row.primary_variant_id}`
-        const qty = Number(row.quantity_in_stock || 0) || 0
-        stockMap.set(key, (stockMap.get(key) || 0) + qty)
+        const key = String(row.product_id)
+        stockMap.set(key, (stockMap.get(key) || 0) + (Number(row.quantity || 0) || 0))
       })
 
       const productsById = new Map<string, any>()
@@ -1200,7 +1200,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         const base = productsById.get(pv.product_id)
         const suffix = pv.variant_name && pv.variant_name !== 'افتراضي' ? ` - ${pv.variant_name}` : ''
         const name = `${base?.name_ar || ''}${suffix}`
-        const stockKey = `${pv.product_id}:${pv.id}`
+        const stockKey = String(pv.product_id)
         return {
           id: pv.product_id,
           primary_variant_id: pv.id,
@@ -1233,7 +1233,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           price_d: Number(p.price_d || 0),
           price_e: Number(p.price_e || 0),
           cost_price: Number(p.cost_price || 0),
-          stock: Math.max(0, Number(p.stock || 0)),
+          stock: Math.max(0, Number(stockMap.has(String(p.id)) ? stockMap.get(String(p.id)) : (p.stock || 0)) || 0),
           barcode: p.sku || undefined,
           category_id: p.category_id,
           image_url: p.image_url,
@@ -1322,13 +1322,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
     const query = normalizeSearch(clientSearchQuery)
     return clients.filter(client =>
-      normalizeSearch(client.company_name_ar).includes(query) ||
-      normalizeSearch(client.company_name_en).includes(query) ||
-      normalizeSearch(client.name_ar).includes(query) ||
-      normalizeSearch(client.name).includes(query) ||
-      normalizeSearch(client.contact_person_name).includes(query) ||
-      normalizeSearch(client.contact_person_email).includes(query) ||
-      (client.contact_person_phone && client.contact_person_phone.includes(clientSearchQuery))
+      searchMatches(query, client.company_name_ar, client.company_name_en, client.name_ar, client.name, client.contact_person_name, client.contact_person_email, client.contact_person_phone, client.address, client.city)
     )
   }, [clients, clientSearchQuery])
 
@@ -1575,8 +1569,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     let result = products
     if (search) {
       result = result.filter(p =>
-        normalizeSearch(p.name_ar).includes(search) ||
-        (p.barcode || '').includes(debouncedSearchQuery)
+        searchMatches(search, p.name_ar, (p as any).name_en, (p as any).sku, p.barcode)
       )
     }
     if (selectedCategory === 'no-category') {
@@ -3174,17 +3167,44 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // ligne supprimée n'était jamais rendue au stock.
       // qty > 0 : à déduire ; qty < 0 : à remettre en stock.
       const stockWarehouseId: string | null = existingInvoiceRow?.warehouse_id || cashSession?.warehouse_id || null
-      const stockDeltas = new Map<string, { product_id: string; primary_variant_id: string; unit_type: string; qty: number }>()
-      const addStockDelta = (pid: any, pvid: any, ut: any, qty: number) => {
-        if (!pid || !qty) return
-        const key = `${pid}|${pvid || ''}|${ut || 'unit'}`
-        const prev = stockDeltas.get(key)
-        if (prev) prev.qty += qty
-        else stockDeltas.set(key, { product_id: String(pid), primary_variant_id: String(pvid || ''), unit_type: String(ut || 'unit'), qty })
+
+      // Facteur « unité vendue → unité de base » (règle unique: utils/units,
+      // avec base_factor des variantes). Variantes chargées une fois par produit.
+      const variantsCache = new Map<string, any[]>()
+      const baseFactorFor = async (pid: string, pvid: string, ut: string) => {
+        let variants = variantsCache.get(pid)
+        if (!variants) {
+          const withFactor = await supabase
+            .from('product_variants')
+            .select('id, unit_type, quantity_contained, primary_variant_id, base_factor')
+            .eq('product_id', pid)
+          if (withFactor.error) {
+            const legacy = await supabase
+              .from('product_variants')
+              .select('id, unit_type, quantity_contained, primary_variant_id')
+              .eq('product_id', pid)
+            variants = legacy.data || []
+          } else {
+            variants = withFactor.data || []
+          }
+          variants = variants.map(v => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
+          variantsCache.set(pid, variants)
+        }
+        const scoped = pvid ? variants.filter(v => String((v as any).primary_variant_id || '') === pvid) : variants
+        return saleBaseFactor(normalizeUnitType(ut || 'unit'), scoped)
       }
-      for (const l of currentInvoice.lines?.filter(l => !l.deleted) || []) {
-        addStockDelta(l.product_id, (l as any).primary_variant_id, (l as any).unit_type, Number(l.quantity) || 0)
+      const saleStockLines = async (lines: any[], warehouseId: string | null) => {
+        const out: { product_id: string; warehouse_id: string | null; quantity: number }[] = []
+        for (const l of lines) {
+          const pid = String(l?.product_id || '')
+          const qty = Number(l?.quantity) || 0
+          if (!pid || !qty) continue
+          const factor = await baseFactorFor(pid, String(l?.primary_variant_id || ''), String(l?.unit_type || 'unit'))
+          out.push({ product_id: pid, warehouse_id: warehouseId, quantity: -(qty * factor) })
+        }
+        return out
       }
+
       // La facture créée automatiquement avec une commande (page Commandes) n'est
       // pas une vente : elle n'a jamais déduit de stock (pas de session de caisse,
       // commande pas encore livrée). On ne la prend donc pas comme base, sinon la
@@ -3194,151 +3214,25 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         !existingInvoiceRow?.cash_session_id &&
         !orderWasDeliveredBefore
       )
-      for (const it of (existingInvoiceDeductedStock ? (existingInvoiceRow?.items || []) : []) as any[]) {
-        addStockDelta(it?.product_id, it?.primary_variant_id, it?.unit_type, -(Number(it?.quantity) || 0))
-      }
 
-      for (const delta of stockDeltas.values()) {
-        const line = { product_id: delta.product_id }
-        const saleQty = delta.qty
-        if (!saleQty) continue
-
-        const primaryVariantId = delta.primary_variant_id
-        const unitType = normalizeUnitType(delta.unit_type)
-
-        // Variantes du produit, avec le facteur de conversion enregistré à l'achat
-        // (colonne `base_factor`, absente tant que la migration n'est pas appliquée).
-        let variants: any[] = []
-        {
-          const withFactor = await supabase
-            .from('product_variants')
-            .select('id, unit_type, quantity_contained, stock, primary_variant_id, base_factor')
-            .eq('product_id', line.product_id)
-          if (withFactor.error) {
-            const legacy = await supabase
-              .from('product_variants')
-              .select('id, unit_type, quantity_contained, stock, primary_variant_id')
-              .eq('product_id', line.product_id)
-            variants = legacy.data || []
-          } else {
-            variants = withFactor.data || []
-          }
-        }
-
-        variants = variants.map(v => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
-        const scopedVariants = primaryVariantId
-          ? variants.filter(v => String((v as any).primary_variant_id || '') === primaryVariantId)
-          : variants
-
-        // Unités de stock retirées pour une unité vendue (règle unique: utils/units).
-        const baseDelta = saleQty * saleBaseFactor(unitType, scopedVariants)
-
-        const adjustVariantStock = async (variant: any, qty: number) => {
-          if (!variant?.id || !qty) return
-          await supabase
-            .from('product_variants')
-            .update({ stock: Math.max(0, Number(variant.stock || 0) - qty) })
-            .eq('id', variant.id)
-        }
-
-        const soldVariant = scopedVariants.find(v => v.unit_type === unitType)
-        const unitVariant = scopedVariants.find(v => v.unit_type === 'unit')
-
-        if (isPackUnit(unitType)) {
-          // Vente d'un carton / paquet / sac : l'emballage et les pièces qu'il contient.
-          await adjustVariantStock(soldVariant, saleQty)
-          await adjustVariantStock(unitVariant, saleQty * packPieces(unitType, scopedVariants))
-        } else if (isBulkUnit(unitType)) {
-          await adjustVariantStock(soldVariant, saleQty)
-        } else {
-          // Vente à la pièce : la pièce, et la part correspondante de chaque emballage.
-          await adjustVariantStock(unitVariant, saleQty)
-          for (const packVariant of scopedVariants.filter(v => isPackUnit(v.unit_type))) {
-            const pieces = Number(packVariant.quantity_contained) || 0
-            if (pieces > 1) await adjustVariantStock(packVariant, saleQty / pieces)
-          }
-        }
-
-        // Always update stock.quantity_in_stock — regardless of cash session / warehouse.
-        // IMPORTANT: many products have a single stock row with primary_variant_id=NULL even when
-        // primary variants exist on the product. So we fetch ALL stock rows for the product and
-        // pick the best match in JS instead of filtering server-side.
-        {
-          const { data: stockRows, error: stockErr } = await supabase
-            .from('stock')
-            .select('id, quantity_in_stock, primary_variant_id')
-            .eq('product_id', line.product_id)
-
-          let stockRow: any = null
-          if (Array.isArray(stockRows) && stockRows.length > 0) {
-            stockRow = (primaryVariantId
-              ? stockRows.find((r: any) => r.primary_variant_id === primaryVariantId)
-              : null)
-              || stockRows.find((r: any) => r.primary_variant_id === null)
-              || stockRows[0]
-          }
-
-          if (!stockErr && stockRow?.id) {
-            const currentInStock = Number(stockRow.quantity_in_stock || 0) || 0
-            const nextInStock = Math.max(0, currentInStock - baseDelta)
-            const { error: updErr } = await supabase
-              .from('stock')
-              .update({ quantity_in_stock: nextInStock })
-              .eq('id', stockRow.id)
-            if (updErr) console.error('[STOCK] update failed', updErr)
-          } else {
-            console.warn('[STOCK] no stock row for product', line.product_id, 'err=', stockErr)
-          }
-        }
-
-        // Also decrement products.stock (legacy column read by StockPage when no warehouse selected)
-        {
-          const { data: prodRow } = await supabase
-            .from('products')
-            .select('id, stock')
-            .eq('id', line.product_id)
-            .maybeSingle()
-          if (prodRow?.id) {
-            await supabase
-              .from('products')
-              .update({ stock: Math.max(0, Number(prodRow.stock || 0) - baseDelta) })
-              .eq('id', prodRow.id)
-          }
-        }
-
-        // warehouse_stock.quantity — UNIQUEMENT le dépôt de la vente (celui de la
-        // facture d'origine en cas de reprise, sinon celui de la session de caisse).
-        // Avant : si ce dépôt n'avait pas de ligne pour le produit, on décrémentait
-        // la première ligne trouvée, c'est-à-dire le stock d'un AUTRE dépôt.
-        if (stockWarehouseId) {
-          const { data: wsRow, error: wsErr } = await supabase
-            .from('warehouse_stock')
-            .select('id, quantity')
-            .eq('product_id', line.product_id)
-            .eq('warehouse_id', stockWarehouseId)
-            .maybeSingle()
-
-          if (wsErr) {
-            console.error('[STOCK] warehouse_stock read failed', wsErr)
-          } else if (wsRow?.id) {
-            const { error: wsUpdErr } = await supabase
-              .from('warehouse_stock')
-              .update({
-                quantity: Math.max(0, Number(wsRow.quantity || 0) - baseDelta),
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', wsRow.id)
-            if (wsUpdErr) console.error('[STOCK] warehouse_stock update failed', wsUpdErr)
-          } else if (baseDelta < 0) {
-            // Remise en stock dans un dépôt qui n'avait pas encore ce produit
-            const { error: wsInsErr } = await supabase
-              .from('warehouse_stock')
-              .insert({ warehouse_id: stockWarehouseId, product_id: line.product_id, quantity: -baseDelta, min_alert_level: 0 })
-            if (wsInsErr) console.error('[STOCK] warehouse_stock insert failed', wsInsErr)
-          } else {
-            console.warn('[STOCK] produit absent du dépôt de la vente, warehouse_stock non modifié', line.product_id, stockWarehouseId)
-          }
-        }
+      // Stock unifié : la base retire/rend seulement l'ÉCART entre ce que la
+      // facture a déjà sorti du stock et ses lignes actuelles (reprise, ligne
+      // supprimée, quantité changée). Rejouer la même vente ne déduit rien.
+      try {
+        await syncReferenceStock({
+          referenceType: 'invoice',
+          referenceId: String(invoice.id),
+          type: 'sale',
+          targets: await saleStockLines(currentInvoice.lines?.filter(l => !l.deleted) || [], stockWarehouseId),
+          baseline: existingInvoiceDeductedStock
+            ? await saleStockLines((existingInvoiceRow?.items || []) as any[], existingInvoiceRow?.warehouse_id || stockWarehouseId)
+            : [],
+          note: String((invoice as any).invoice_number || ''),
+        })
+      } catch (stockErr: any) {
+        console.error('[STOCK] sync failed', stockErr)
+        alert(`⚠️ تم حفظ البيع لكن لم يتم تحديث المخزون:
+${stockErr?.message || stockErr}`)
       }
 
       // Invalidate product cache so UI reflects new stock values
@@ -3506,12 +3400,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       const debtAmount = remaining > 0 ? remaining : 0
 
       printContent = `
-        <div style="direction: rtl; font-family: monospace; color: #000; width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; padding: 3mm; font-size: 14px; line-height: 1.35; font-weight: bold;">
+        <div style="direction: rtl; font-family: monospace; color: #000; width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; padding: 3mm; font-size: 16px; line-height: 1.35; font-weight: bold;">
           <div style="text-align: center; margin-bottom: 6px;">
-            <div style="font-size: 20px; font-weight: bold;">${companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'}</div>
-            <div style="font-size: 16px; font-weight: bold;">${docTitle}</div>
-            ${companyInfo.address_ar ? `<div style=\"font-size: 12px;\">${companyInfo.address_ar}</div>` : ''}
-            ${companyInfo.phone ? `<div style=\"font-size: 12px;\">${companyInfo.phone}</div>` : ''}
+            <div style="font-size: 23px; font-weight: bold;">${companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'}</div>
+            <div style="font-size: 18px; font-weight: bold;">${docTitle}</div>
+            ${companyInfo.address_ar ? `<div style=\"font-size: 14px;\">${companyInfo.address_ar}</div>` : ''}
+            ${companyInfo.phone ? `<div style=\"font-size: 14px;\">${companyInfo.phone}</div>` : ''}
           </div>
 
           <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 6px 0; margin: 6px 0;">
@@ -3537,7 +3431,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             </div>
           </div>
 
-          <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; border: 1px solid #000;">
+          <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; border: 1px solid #000;">
             <colgroup>
               <col style="width: 12%;" />
               <col style="width: 12%;" />
@@ -3568,7 +3462,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           </table>
 
           <div style="border-top: 1px dashed #000; margin-top: 6px; padding-top: 6px;">
-            <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px;">
+            <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 21px;">
               <div>المجموع</div>
               <div>${Number(totalWithTva || 0).toFixed(2)} DH</div>
             </div>
@@ -3605,7 +3499,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             </div>
           </div>
 
-          <div style="text-align: center; margin-top: 10px; border-top: 1px dashed #000; padding-top: 8px; font-size: 12px;">
+          <div style="text-align: center; margin-top: 10px; border-top: 1px dashed #000; padding-top: 8px; font-size: 14px;">
             شكرا لثقتكم بنا
           </div>
         </div>

@@ -53,6 +53,7 @@ const ProfilePage = lazyPage(() => import('./pages/ProfilePage'))
 const SupplierCreditsPage = lazyPage(() => import('./pages/SupplierCreditsPage'))
 const ExpensesPage = lazyPage(() => import('./pages/ExpensesPage'))
 const EmployeesPage = lazyPage(() => import('./pages/EmployeesPage'))
+const SellerStatsPage = lazyPage(() => import('./pages/SellerStatsPage'))
 const CreditNotesPage = lazyPage(() => import('./pages/CreditNotesPage'))
 const CouponsPage = lazyPage(() => import('./pages/CouponsPage'))
 const PromotionsPage = lazyPage(() => import('./pages/PromotionsPage'))
@@ -453,6 +454,16 @@ function App() {
             <ProtectedRoute>
               <Layout>
                 <EmployeesPage />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/seller-stats"
+          element={
+            <ProtectedRoute>
+              <Layout>
+                <SellerStatsPage />
               </Layout>
             </ProtectedRoute>
           }

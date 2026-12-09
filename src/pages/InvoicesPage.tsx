@@ -6,7 +6,7 @@ import { markUnpaid, fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoice
 import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
 import ListSearchInput from '../components/ListSearchInput'
-import { recordMatches } from '../utils/searchNormalize'
+import { recordMatches, searchMatches } from '../utils/searchNormalize'
 
 interface Invoice {
   id: string
@@ -172,8 +172,8 @@ export default function InvoicesPage() {
             is_active,
             is_default
           ),
-          stock (
-            quantity_in_stock
+          warehouse_stock (
+            quantity
           )
         `)
         .eq('is_active', true)
@@ -184,28 +184,17 @@ export default function InvoicesPage() {
       // Calculer le stock disponible pour chaque produit
       const productsWithStock = (data || []).map(product => {
         // Utiliser le stock disponible depuis la table stock si disponible
-        const stockRecord = product.stock?.[0]
-        let availableStock = product.stock || 0
-        
-        if (stockRecord) {
-          availableStock = stockRecord.quantity_in_stock || 0
-        }
-        
-        // Calculer le stock total depuis les variants si pas de stock record
-        if (!stockRecord && product.product_variants && product.product_variants.length > 0) {
-          const variantsStock = product.product_variants.reduce((total, variant) => {
-            return total + (variant.stock || 0)
-          }, 0)
-          if (variantsStock > 0) {
-            availableStock = variantsStock
-          }
-        }
-        
+        // Stock unifié : somme des dépôts (warehouse_stock)
+        const whRows: any[] = Array.isArray((product as any).warehouse_stock) ? (product as any).warehouse_stock : []
+        const availableStock = whRows.length > 0
+          ? whRows.reduce((t: number, r: any) => t + (Number(r?.quantity) || 0), 0)
+          : (Number((product as any).stock) || 0)
+
         return {
           ...product,
           availableStock,
-          isLowStock: stockRecord?.is_low_stock || availableStock < 10,
-          isOutOfStock: stockRecord?.is_out_of_stock || availableStock <= 0
+          isLowStock: availableStock < 10,
+          isOutOfStock: availableStock <= 0
         }
       })
       
@@ -472,9 +461,7 @@ export default function InvoicesPage() {
 
   const filteredInvoices = invoices.filter(invoice => {
     const clientDisplayName = invoice.client_name || invoice.clients?.company_name_ar || invoice.clients?.company_name_en || ''
-    const matchesSearch = clientDisplayName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         (invoice.company_name_ar || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         (invoice.invoice_number || '').toLowerCase().includes(searchTerm.toLowerCase())
+    const matchesSearch = searchMatches(searchTerm, clientDisplayName, invoice.company_name_ar, invoice.invoice_number, (invoice as any).order_number, invoice.employee?.name)
     
     const matchesStatus = filterStatus === 'all' || (invoice.payment_status || '') === filterStatus
     const matchesPaymentMethod = filterPaymentMethod === 'all' || (invoice.payment_method || '') === filterPaymentMethod

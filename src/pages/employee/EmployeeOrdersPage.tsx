@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Eye, Clock, CheckCircle, XCircle, Search, Package, Truck } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
+import { searchMatches } from '../../utils/searchNormalize'
 
 interface Order {
   id: string
@@ -128,8 +129,7 @@ export default function EmployeeOrdersPage() {
   }
 
   const filteredOrders = orders.filter(order => {
-    const matchesSearch = order.order_number.includes(searchQuery) ||
-      order.clients?.company_name_ar.includes(searchQuery)
+    const matchesSearch = searchMatches(searchQuery, order.order_number, order.clients?.company_name_ar)
     const matchesFilter = filter === 'all' || order.status === filter
     return matchesSearch && matchesFilter
   })

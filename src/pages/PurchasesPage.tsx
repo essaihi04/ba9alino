@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import PurchaseLineForm from '../components/PurchaseLineForm'
-import { normalizeSearch } from '../utils/searchNormalize'
+import PurchaseHistory, { buildPurchaseLines, lastPurchasesOf } from '../components/PurchaseHistory'
+import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 import {
   UNIT_TYPE_LABELS,
   getRememberedPurchaseUnit,
@@ -16,6 +17,7 @@ import {
   type UnitType,
 } from '../utils/units'
 import { suggestPurchaseUnit, type ProductSize } from '../utils/purchaseSuggest'
+import { syncReferenceStock, purchaseStockLines } from '../lib/stockMovements'
 import {
   parsePurchaseConfig,
   getApplicableTier,
@@ -108,6 +110,9 @@ interface Purchase {
   check_deposit_date?: string
   credit_due_date?: string
   notes?: string
+  /** Chauffeur et matricule du véhicule de livraison (facultatifs) */
+  driver_name?: string | null
+  vehicle_plate?: string | null
   created_at?: string
 }
 
@@ -118,11 +123,14 @@ export default function PurchasesPage() {
   const [primaryVariantsByProductId, setPrimaryVariantsByProductId] = useState<Record<string, ProductPrimaryVariant[]>>({})
   const [categories, setCategories] = useState<Category[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
-  const [syncingOldPurchases, setSyncingOldPurchases] = useState(false)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
+  // Onglets : factures d'achat / historique d'achat par produit
+  const [pageTab, setPageTab] = useState<'invoices' | 'history'>('invoices')
+  // Toutes les lignes d'achat (historique + rappel du dernier prix)
+  const purchaseLines = useMemo(() => buildPurchaseLines(purchases as any[]), [purchases])
   const [showCreatePurchaseModal, setShowCreatePurchaseModal] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [purchaseVisibleCount, setPurchaseVisibleCount] = useState(120)
@@ -177,6 +185,8 @@ export default function PurchasesPage() {
     check_deposit_date: '',
     credit_due_date: '',
     notes: '',
+    driver_name: '',
+    vehicle_plate: '',
     transport_enabled: false
   })
 
@@ -278,9 +288,12 @@ export default function PurchasesPage() {
       const { data, error } = await supabase
         .from('purchases')
         .select('*, supplier:suppliers(*)')
-        // Les plus récents EN HAUT
-        .order('created_at', { ascending: false, nullsFirst: false })
+        // Les plus récents EN HAUT. Trier d'abord par date d'achat : depuis
+        // mai 2026, created_at n'est plus rempli (colonne sans valeur par
+        // défaut) et ces achats se retrouvaient TOUT EN BAS de la liste.
+        // Même jour : numéro ACH-<horodatage> décroissant.
         .order('purchase_date', { ascending: false })
+        .order('purchase_number', { ascending: false })
 
       if (error) throw error
       setPurchases(data || [])
@@ -501,10 +514,8 @@ export default function PurchasesPage() {
   const normalizedPurchaseQuery = normalizeSearch(purchaseProductQuery)
   const filteredProductsForPurchase = normalizedPurchaseQuery
     ? filteredProducts.filter(p => {
-        const hay = normalizeSearch(`${p.name_ar || ''} ${p.sku || ''}`)
-        if (hay.includes(normalizedPurchaseQuery)) return true
         const pvs = primaryVariantsByProductId[p.id] || []
-        return pvs.some(v => normalizeSearch(`${v.variant_name || ''} ${v.barcode || ''}`).includes(normalizedPurchaseQuery))
+        return searchMatches(normalizedPurchaseQuery, p.name_ar, p.sku, ...pvs.map(v => `${v.variant_name || ''} ${v.barcode || ''}`))
       })
     : filteredProducts
 
@@ -960,221 +971,9 @@ export default function PurchasesPage() {
     return { amount, count }
   })()
 
-  const upsertWarehouseStock = async (params: {
-    productId: string
-    primaryVariantId?: string
-    warehouseId: string
-    delta: number
-    costPrice: number
-  }) => {
-    const { productId, primaryVariantId, warehouseId, delta, costPrice } = params
-
-    // SELECT en cascade: on essaie successivement des filtres plus restrictifs,
-    // sans dépendre du contenu textuel du message d'erreur (Supabase peut renvoyer
-    // un 400 sans nommer la colonne manquante).
-    const trySelect = async (filters: { primary?: boolean; wh?: boolean }) => {
-      let q = supabase.from('stock').select('*').eq('product_id', productId)
-      if (filters.wh) q = q.eq('warehouse_id', warehouseId)
-      if (filters.primary && primaryVariantId) q = q.eq('primary_variant_id', primaryVariantId)
-      return await q.maybeSingle()
-    }
-
-    let existingStock: any = null
-    {
-      let res = await trySelect({ primary: true, wh: true })
-      if (res.error) res = await trySelect({ primary: false, wh: true })
-      if (res.error) res = await trySelect({ primary: true, wh: false })
-      if (res.error) res = await trySelect({ primary: false, wh: false })
-      if (res.error) {
-        console.warn('stock select failed, will try insert:', res.error.message)
-      } else {
-        existingStock = res.data
-      }
-    }
-
-    if (existingStock?.id) {
-      const currentInStock = Number(existingStock.quantity_in_stock ?? existingStock.quantity_available ?? 0) || 0
-      const nextQty = Math.max(0, currentInStock + delta)
-
-      // UPDATE en cascade: rich → sans cost_price/updated_at → minimal
-      const tryUpdate = async (payload: Record<string, any>) =>
-        await supabase.from('stock').update(payload).eq('id', existingStock.id)
-
-      let updateRes = await tryUpdate({
-        quantity_in_stock: nextQty,
-        cost_price: costPrice,
-        updated_at: new Date().toISOString(),
-      })
-      if (updateRes.error) updateRes = await tryUpdate({ quantity_in_stock: nextQty, cost_price: costPrice })
-      if (updateRes.error) updateRes = await tryUpdate({ quantity_in_stock: nextQty })
-      if (updateRes.error) throw updateRes.error
-      return
-    }
-
-    // INSERT en cascade: rich → sans timestamps/cost_price → sans warehouse/variant
-    const tryInsert = async (payload: Record<string, any>) =>
-      await supabase.from('stock').insert(payload)
-
-    const richPayload: Record<string, any> = {
-      product_id: productId,
-      primary_variant_id: primaryVariantId || null,
-      warehouse_id: warehouseId,
-      quantity_in_stock: Math.max(0, delta),
-      quantity_reserved: 0,
-      cost_price: costPrice,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
-
-    let insertRes = await tryInsert(richPayload)
-    if (insertRes.error) {
-      // sans timestamps
-      insertRes = await tryInsert({
-        product_id: productId,
-        primary_variant_id: primaryVariantId || null,
-        warehouse_id: warehouseId,
-        quantity_in_stock: Math.max(0, delta),
-        quantity_reserved: 0,
-        cost_price: costPrice,
-      })
-    }
-    if (insertRes.error) {
-      // sans cost_price
-      insertRes = await tryInsert({
-        product_id: productId,
-        primary_variant_id: primaryVariantId || null,
-        warehouse_id: warehouseId,
-        quantity_in_stock: Math.max(0, delta),
-        quantity_reserved: 0,
-      })
-    }
-    if (insertRes.error) {
-      // sans primary_variant_id
-      insertRes = await tryInsert({
-        product_id: productId,
-        warehouse_id: warehouseId,
-        quantity_in_stock: Math.max(0, delta),
-        quantity_reserved: 0,
-      })
-    }
-    if (insertRes.error) {
-      // sans warehouse_id
-      insertRes = await tryInsert({
-        product_id: productId,
-        quantity_in_stock: Math.max(0, delta),
-        quantity_reserved: 0,
-      })
-    }
-    if (insertRes.error) {
-      // minimal absolu
-      insertRes = await tryInsert({
-        product_id: productId,
-        quantity_in_stock: Math.max(0, delta),
-      })
-    }
-    if (insertRes.error) throw insertRes.error
-  }
-
-  // Backfill: pour chaque achat reçu sans warehouse_id, on l'attribue au premier
+// Backfill: pour chaque achat reçu sans warehouse_id, on l'attribue au premier
   // dépôt (stock 1) et on applique les quantités achetées au stock de ce dépôt.
-  const syncOldPurchasesToFirstWarehouse = async () => {
-    if (syncingOldPurchases) return
-    if (warehouses.length === 0) {
-      alert('لا يوجد أي مستودع. أنشئ مستودعاً أولاً.')
-      return
-    }
-    const targetWarehouse = warehouses[0]
-    const ok = confirm(
-      `سيتم ترحيل جميع المشتريات السابقة بدون مستودع إلى "${targetWarehouse.name}". متابعة؟`
-    )
-    if (!ok) return
-
-    setSyncingOldPurchases(true)
-    try {
-      const syncMarker = `[warehouse-sync:${targetWarehouse.id}]`
-
-      // Charger les achats reçus SANS dépôt et non encore synchronisés.
-      // Les achats déjà enregistrés sur un dépôt ont crédité warehouse_stock à
-      // leur création : les reprendre ici doublait leur stock.
-      const { data: oldPurchases, error: fetchErr } = await supabase
-        .from('purchases')
-        .select('id, items, status, notes, warehouse_id')
-        .eq('status', 'received')
-        .is('warehouse_id', null)
-
-      if (fetchErr) throw fetchErr
-
-      const list = ((oldPurchases || []) as any[]).filter((p) => !String(p.notes || '').includes(syncMarker))
-      if (list.length === 0) {
-        alert('لا توجد مشتريات سابقة بحاجة إلى مزامنة.')
-        return
-      }
-
-      let migratedCount = 0
-      for (const p of list) {
-        const items = Array.isArray(p.items) ? p.items : []
-        for (const it of items) {
-          const productId = it.product_id
-          if (!productId) continue
-          const baseQty = Number(it.base_quantity ?? it.quantity ?? 0) || 0
-          if (baseQty <= 0) continue
-
-          // 1) warehouse_stock — source de vérité par dépôt
-          // (la table `stock` étant globale avec UNIQUE(product_id), elle n'est
-          // plus utilisée ici pour éviter les conflits.)
-          try {
-            const { data: existingWS } = await supabase
-              .from('warehouse_stock')
-              .select('id, quantity')
-              .eq('warehouse_id', targetWarehouse.id)
-              .eq('product_id', productId)
-              .maybeSingle()
-
-            if (existingWS?.id) {
-              const nextQty = Math.max(0, (Number((existingWS as any).quantity) || 0) + baseQty)
-              await supabase
-                .from('warehouse_stock')
-                .update({ quantity: nextQty, updated_at: new Date().toISOString() })
-                .eq('id', (existingWS as any).id)
-            } else {
-              await supabase
-                .from('warehouse_stock')
-                .insert({
-                  warehouse_id: targetWarehouse.id,
-                  product_id: productId,
-                  quantity: Math.max(0, baseQty),
-                  min_alert_level: 0,
-                })
-            }
-          } catch (e) {
-            console.warn('warehouse_stock sync skipped for purchase', p.id, e)
-          }
-        }
-
-        // Marquer l'achat comme synchronisé pour ne pas le retraiter
-        const existingNotes = String(p.notes || '').trim()
-        const nextNotes = existingNotes ? `${existingNotes}\n${syncMarker}` : syncMarker
-        // Rattacher l'achat au dépôt (il n'est plus « sans dépôt » : une
-        // suppression ultérieure retirera le stock de CE dépôt uniquement).
-        await supabase
-          .from('purchases')
-          .update({ notes: nextNotes, warehouse_id: targetWarehouse.id })
-          .eq('id', p.id)
-
-        migratedCount += 1
-      }
-
-      alert(`✅ تمت مزامنة ${migratedCount} فاتورة شراء إلى "${targetWarehouse.name}"`)
-      await loadPurchases()
-    } catch (err) {
-      console.error('syncOldPurchasesToFirstWarehouse error:', err)
-      alert('❌ حدث خطأ أثناء المزامنة. راجع الكونسول.')
-    } finally {
-      setSyncingOldPurchases(false)
-    }
-  }
-
-  // Enregistre sur les variantes combien d'unités de stock vaut chaque unité de
+// Enregistre sur les variantes combien d'unités de stock vaut chaque unité de
   // vente, pour que la caisse retire exactement ce que l'achat a ajouté.
   // Sans la colonne `base_factor` (migration non appliquée), on ne fait rien.
   const syncVariantBaseFactors = async (item: PurchaseLineItem) => {
@@ -1296,7 +1095,9 @@ export default function PurchasesPage() {
         paid_amount: paidAmount,
         remaining_amount: remainingAmount,
         payment_status: paymentStatus,
-        notes: purchaseForm.notes
+        notes: purchaseForm.notes,
+        driver_name: purchaseForm.driver_name.trim() || null,
+        vehicle_plate: purchaseForm.vehicle_plate.trim().toUpperCase() || null
       }
 
       if (purchaseForm.payment_type === 'check') {
@@ -1355,8 +1156,41 @@ export default function PurchasesPage() {
 
       if (error) throw error
 
-      // Ajouter les produits au stock
+      // Ajouter les produits au stock (stock unifié : warehouse_stock + journal)
       if (purchaseForm.status === 'received' && purchaseForm.warehouse_id) {
+        // Coût moyen pondéré, calculé AVANT l'entrée en stock
+        for (const item of purchaseItems) {
+          if (!item.product_id) continue
+          const { data: product } = await supabase
+            .from('products')
+            .select('stock, cost_price')
+            .eq('id', item.product_id)
+            .maybeSingle()
+          if (!product) continue
+          const oldStock = Math.max(0, Number(product.stock) || 0)
+          const oldCost = Number(product.cost_price) || 0
+          const newStock = oldStock + (Number(item.base_quantity ?? item.quantity ?? 0) || 0)
+          const newCost = newStock > 0
+            ? ((oldStock * oldCost) + ((Number(item.quantity) || 0) * (Number(item.unit_price) || 0))) / newStock
+            : oldCost
+          await supabase.from('products').update({ cost_price: newCost }).eq('id', item.product_id)
+        }
+
+        const { data: savedPurchase } = await supabase
+          .from('purchases').select('id').eq('purchase_number', purchaseNumber).maybeSingle()
+        try {
+          await syncReferenceStock({
+            referenceType: 'purchase',
+            referenceId: String(savedPurchase?.id || purchaseNumber),
+            type: 'purchase',
+            targets: purchaseStockLines(purchaseItems, 'received', purchaseForm.warehouse_id),
+            note: purchaseNumber,
+          })
+        } catch (stockErr: any) {
+          alert(`⚠️ تم حفظ الشراء لكن لم يتم تحديث المخزون:
+${stockErr?.message || stockErr}`)
+        }
+
         for (const item of purchaseItems) {
           if (!item.product_id || !purchaseForm.warehouse_id) continue
           const baseQuantity = Number(item.base_quantity ?? item.quantity ?? 0) || 0
@@ -1364,107 +1198,6 @@ export default function PurchasesPage() {
           const unitType = item.unit_type || 'kilo'
           const packagingMode = item.packaging_mode || 'none'
           const primaryVariantId = item.primary_variant_id
-
-          // 1) Mettre à jour warehouse_stock — SOURCE DE VÉRITÉ par dépôt
-          // (la table `stock` est globale avec UNIQUE(product_id) chez vous,
-          // donc inutilisable pour le multi-dépôt; on ne l'écrit plus.)
-          try {
-            const { data: existingWS } = await supabase
-              .from('warehouse_stock')
-              .select('id, quantity')
-              .eq('warehouse_id', purchaseForm.warehouse_id)
-              .eq('product_id', item.product_id)
-              .maybeSingle()
-
-            if (existingWS?.id) {
-              const nextQty = Math.max(0, (Number((existingWS as any).quantity) || 0) + baseQuantity)
-              await supabase
-                .from('warehouse_stock')
-                .update({ quantity: nextQty, updated_at: new Date().toISOString() })
-                .eq('id', (existingWS as any).id)
-            } else {
-              await supabase
-                .from('warehouse_stock')
-                .insert({
-                  warehouse_id: purchaseForm.warehouse_id,
-                  product_id: item.product_id,
-                  quantity: Math.max(0, baseQuantity),
-                  min_alert_level: 0,
-                })
-            }
-          } catch (wsErr) {
-            // table warehouse_stock peut ne pas exister selon le schéma; on ignore proprement
-            console.warn('warehouse_stock sync skipped:', wsErr)
-          }
-
-          // 2) Mettre à jour le stock total du produit avec coût moyen pondéré
-          const { data: product } = await supabase
-            .from('products')
-            .select('stock, cost_price')
-            .eq('id', item.product_id)
-            .single()
-
-          if (product) {
-            const oldStock = Number(product.stock) || 0
-            const oldCost = Number(product.cost_price) || 0
-            const newStock = oldStock + baseQuantity
-            const newCost = newStock > 0
-              ? ((oldStock * oldCost) + ((Number(item.quantity) || 0) * unitPrice)) / newStock
-              : oldCost
-
-            await supabase
-              .from('products')
-              .update({
-                stock: newStock,
-                cost_price: newCost
-              })
-              .eq('id', item.product_id)
-          }
-
-          // 2bis) Incrémenter stock.quantity_in_stock — SOURCE LUE PAR LA CAISSE.
-          // Le POS lit l'affichage du stock depuis cette table (POSPage loadProducts)
-          // et la décrémente à chaque vente. On la met à jour ici avec la MÊME
-          // résolution de ligne que le POS: variante primaire -> NULL -> première.
-          try {
-            const { data: stockRows } = await supabase
-              .from('stock')
-              .select('id, quantity_in_stock, primary_variant_id')
-              .eq('product_id', item.product_id)
-
-            let stockRow: any = null
-            if (Array.isArray(stockRows) && stockRows.length > 0) {
-              stockRow = (primaryVariantId
-                ? stockRows.find((r: any) => r.primary_variant_id === primaryVariantId)
-                : null)
-                || stockRows.find((r: any) => r.primary_variant_id === null)
-                || stockRows[0]
-            }
-
-            if (stockRow?.id) {
-              const nextInStock = Math.max(0, (Number(stockRow.quantity_in_stock) || 0) + baseQuantity)
-              await supabase
-                .from('stock')
-                .update({ quantity_in_stock: nextInStock })
-                .eq('id', stockRow.id)
-            } else {
-              // Aucune ligne: créer en cascade (rich -> minimal) pour tolérer les schémas variés
-              const tryInsertStock = async (payload: Record<string, any>) =>
-                await supabase.from('stock').insert(payload)
-              let ins = await tryInsertStock({
-                product_id: item.product_id,
-                primary_variant_id: primaryVariantId || null,
-                quantity_in_stock: Math.max(0, baseQuantity),
-                quantity_reserved: 0,
-              })
-              if (ins.error) ins = await tryInsertStock({
-                product_id: item.product_id,
-                quantity_in_stock: Math.max(0, baseQuantity),
-              })
-              if (ins.error) console.warn('stock.quantity_in_stock insert skipped:', ins.error.message)
-            }
-          } catch (stockErr) {
-            console.warn('stock.quantity_in_stock sync skipped:', stockErr)
-          }
 
           // 3) Mettre à jour/Créer la variante correspondant au unit_type
           const baseQtyContained = (unitType === 'kilo' || unitType === 'litre')
@@ -1753,6 +1486,8 @@ export default function PurchasesPage() {
         check_deposit_date: '',
         credit_due_date: '',
         notes: '',
+        driver_name: '',
+        vehicle_plate: '',
         transport_enabled: false
       })
       await loadPurchases()
@@ -1908,132 +1643,7 @@ export default function PurchasesPage() {
   // (variantes sélectives par unit_type/primary_variant, bonnes unités) et NE
   // touche PAS au cost_price/purchase_price (les supprimer corromprait le coût
   // moyen alors qu'il peut rester du stock d'autres achats).
-  const reversePurchaseLineStock = async (item: PurchaseLineItem, warehouseId?: string) => {
-    const productId = String(item.product_id || '')
-    if (!productId) return
-    const baseQty = Number(item.base_quantity ?? calculateBaseQuantityFromLine(item)) || 0
-    if (baseQty <= 0) return
-
-    const unitType = item.unit_type || 'kilo'
-    const packagingMode = item.packaging_mode || 'none'
-    const primaryVariantId = item.primary_variant_id
-    const quantity = Number(item.quantity) || 0
-    const unitsPerCarton = item.units_per_carton && item.units_per_carton > 0 ? Number(item.units_per_carton) : 1
-    const weightPerUnit = item.weight_per_unit && item.weight_per_unit > 0 ? Number(item.weight_per_unit) : 1
-
-    // 1) products.stock (coût laissé inchangé)
-    try {
-      const { data: product } = await supabase
-        .from('products')
-        .select('stock')
-        .eq('id', productId)
-        .single()
-      if (product) {
-        await supabase
-          .from('products')
-          .update({ stock: Math.max(0, (Number(product.stock) || 0) - baseQty) })
-          .eq('id', productId)
-      }
-    } catch (e) {
-      console.warn('reverse products.stock skipped:', e)
-    }
-
-    // 2) stock.quantity_in_stock (source lue par la caisse) — même résolution
-    // de ligne que le POS et que la création (variante primaire -> NULL -> première)
-    try {
-      const { data: stockRows } = await supabase
-        .from('stock')
-        .select('id, quantity_in_stock, primary_variant_id')
-        .eq('product_id', productId)
-      if (Array.isArray(stockRows) && stockRows.length > 0) {
-        const stockRow = (primaryVariantId
-          ? stockRows.find((r: any) => r.primary_variant_id === primaryVariantId)
-          : null)
-          || stockRows.find((r: any) => r.primary_variant_id === null)
-          || stockRows[0]
-        if (stockRow?.id) {
-          await supabase
-            .from('stock')
-            .update({ quantity_in_stock: Math.max(0, (Number(stockRow.quantity_in_stock) || 0) - baseQty) })
-            .eq('id', stockRow.id)
-        }
-      }
-    } catch (e) {
-      console.warn('reverse stock.quantity_in_stock skipped:', e)
-    }
-
-    // 3) warehouse_stock (par dépôt, lue par StockPage) — uniquement le dépôt de
-    // l'achat. Sans dépôt, l'achat n'a jamais crédité warehouse_stock : avant,
-    // on retirait la quantité de CHAQUE dépôt possédant le produit.
-    if (!warehouseId) {
-      console.warn('reverse warehouse_stock ignoré : achat sans dépôt', productId)
-    } else try {
-      const { data: wsRows } = await supabase
-        .from('warehouse_stock')
-        .select('id, quantity')
-        .eq('product_id', productId)
-        .eq('warehouse_id', warehouseId)
-      for (const ws of (wsRows || [])) {
-        await supabase
-          .from('warehouse_stock')
-          .update({
-            quantity: Math.max(0, (Number((ws as any).quantity) || 0) - baseQty),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', (ws as any).id)
-      }
-    } catch (e) {
-      console.warn('reverse warehouse_stock skipped:', e)
-    }
-
-    // 4) product_variants — décrément SÉLECTIF (par unit_type + primary_variant),
-    // dans les bonnes unités, en miroir de la création.
-    const decVar = async (uType: string, amount: number) => {
-      if (!(amount > 0)) return
-      let q = supabase
-        .from('product_variants')
-        .select('*')
-        .eq('product_id', productId)
-        .eq('unit_type', uType)
-      if (primaryVariantId) q = q.eq('primary_variant_id', primaryVariantId)
-      let res = await q
-      if (res.error && primaryVariantId && isMissingColumnError(res.error, 'primary_variant_id')) {
-        res = await supabase
-          .from('product_variants')
-          .select('*')
-          .eq('product_id', productId)
-          .eq('unit_type', uType)
-      }
-      if (res.error) return
-      const variants = res.data || []
-      const variant = (uType === 'kilo' || uType === 'litre')
-        ? variants.find((v: any) => !v.quantity_contained || Number(v.quantity_contained) <= 1 || v.variant_name === uType)
-        : variants[0]
-      if (variant?.id) {
-        await supabase
-          .from('product_variants')
-          .update({ stock: Math.max(0, (Number(variant.stock) || 0) - amount) })
-          .eq('id', variant.id)
-      }
-    }
-
-    // variante principale (kilo/litre en unités de base, sinon en quantité)
-    await decVar(unitType, (unitType === 'kilo' || unitType === 'litre') ? baseQty : quantity)
-
-    // dérivée "unité" quand achat par carton / paquet / sac
-    if ((unitType === 'carton' || unitType === 'paquet' || unitType === 'sac') && unitsPerCarton > 1) {
-      await decVar('unit', quantity * unitsPerCarton)
-    }
-
-    // dérivées "carton" + "unité" quand achat kilo/litre avec emballage carton
-    if ((unitType === 'kilo' || unitType === 'litre') && packagingMode === 'carton' && item.units_per_carton && item.weight_per_unit) {
-      const cartonWeight = unitsPerCarton * weightPerUnit
-      await decVar('carton', cartonWeight > 0 ? baseQty / cartonWeight : 0)
-      await decVar('unit', weightPerUnit > 0 ? baseQty / weightPerUnit : 0)
-    }
-  }
-
-  const updateEditItem = (index: number, field: keyof PurchaseLineItem, value: any) => {
+const updateEditItem = (index: number, field: keyof PurchaseLineItem, value: any) => {
     setEditPurchaseItems(prev => {
       const copy = [...prev]
       const item = { ...copy[index] }
@@ -2102,7 +1712,6 @@ export default function PurchasesPage() {
         )
         const oldBaseQty = oldItem ? Number(oldItem.base_quantity ?? calculateBaseQuantityFromLine(oldItem)) || 0 : 0
         const newBaseQty = Number(newItem.base_quantity ?? calculateBaseQuantityFromLine(newItem)) || 0
-        const delta = newBaseQty - oldBaseQty
         const unitPrice = Number(newItem.unit_price) || 0
         const unitType = newItem.unit_type || 'kilo'
         const packagingMode = newItem.packaging_mode || 'none'
@@ -2115,49 +1724,6 @@ export default function PurchasesPage() {
         const qtyContained = newItem.units_per_carton && newItem.units_per_carton > 0
           ? Number(newItem.units_per_carton)
           : (newItem.weight_per_unit && newItem.weight_per_unit > 0 ? Number(newItem.weight_per_unit) : 1)
-
-        // Stock global (table `stock`, lue par la caisse)
-        if (editingPurchase.warehouse_id) {
-          await upsertWarehouseStock({
-            productId: newItem.product_id,
-            primaryVariantId,
-            warehouseId: editingPurchase.warehouse_id,
-            delta,
-            costPrice: unitPrice,
-          })
-        }
-
-        // Stock par dépôt (table `warehouse_stock`, lue par StockPage et décrémentée
-        // par le POS) — ajustée par delta pour rester cohérente avec la vente.
-        if (editingPurchase.warehouse_id && delta !== 0) {
-          try {
-            const { data: existingWS } = await supabase
-              .from('warehouse_stock')
-              .select('id, quantity')
-              .eq('warehouse_id', editingPurchase.warehouse_id)
-              .eq('product_id', newItem.product_id)
-              .maybeSingle()
-
-            if (existingWS?.id) {
-              const nextQty = Math.max(0, (Number((existingWS as any).quantity) || 0) + delta)
-              await supabase
-                .from('warehouse_stock')
-                .update({ quantity: nextQty, updated_at: new Date().toISOString() })
-                .eq('id', (existingWS as any).id)
-            } else if (delta > 0) {
-              await supabase
-                .from('warehouse_stock')
-                .insert({
-                  warehouse_id: editingPurchase.warehouse_id,
-                  product_id: newItem.product_id,
-                  quantity: Math.max(0, delta),
-                  min_alert_level: 0,
-                })
-            }
-          } catch (wsErr) {
-            console.warn('warehouse_stock edit sync skipped:', wsErr)
-          }
-        }
 
         // Produit principal (stock + coût moyen)
         const { data: product } = await supabase
@@ -2175,12 +1741,10 @@ export default function PurchasesPage() {
             ? ((stockWithoutOld * currentCost) + ((Number(newItem.quantity) || 0) * unitPrice)) / newStock
             : currentCost
 
+          // Le stock lui-même est aligné plus bas (syncReferenceStock)
           await supabase
             .from('products')
-            .update({
-              stock: newStock,
-              cost_price: newCost
-            })
+            .update({ cost_price: newCost })
             .eq('id', newItem.product_id)
         }
 
@@ -2484,18 +2048,6 @@ export default function PurchasesPage() {
         await syncVariantBaseFactors(newItem)
       }
 
-      // Lignes retirées pendant l'édition: reprendre leur stock, sinon la
-      // marchandise de la ligne supprimée resterait "fantôme" dans le stock.
-      for (const oldItem of normalizedOldItems) {
-        const stillPresent = updatedItems.some(n =>
-          n.product_id === oldItem.product_id &&
-          (n.primary_variant_id || '') === (oldItem.primary_variant_id || '')
-        )
-        if (!stillPresent) {
-          await reversePurchaseLineStock(oldItem, editingPurchase.warehouse_id)
-        }
-      }
-
  // Mettre à jour la facture
       const { error: updateError } = await supabase
         .from('purchases')
@@ -2511,6 +2063,25 @@ export default function PurchasesPage() {
         .eq('id', editingPurchase.id)
 
       if (updateError) throw updateError
+
+      // Stock unifié : la base applique seulement la différence entre l'ancien
+      // et le nouvel apport de cet achat (lignes ajoutées, modifiées, retirées,
+      // doublons, achat "en attente" qui n'apporte rien).
+      try {
+        await syncReferenceStock({
+          referenceType: 'purchase',
+          referenceId: String(editingPurchase.id),
+          type: 'purchase',
+          targets: purchaseStockLines(updatedItems, editingPurchase.status, editingPurchase.warehouse_id),
+          baseline: purchaseStockLines(normalizedOldItems, editingPurchase.status, editingPurchase.warehouse_id),
+          note: `${editingPurchase.purchase_number} (تعديل)`,
+        })
+      } catch (stockErr: any) {
+        alert(`⚠️ تم تحديث الفاتورة لكن لم يتم تحديث المخزون:
+${stockErr?.message || stockErr}
+أعد الحفظ بعد قليل.`)
+        return
+      }
 
       alert('✅ تم تحديث الفاتورة وتحديث المخزون بنجاح')
       setShowEditPurchaseModal(false)
@@ -2536,11 +2107,20 @@ export default function PurchasesPage() {
       // UNIQUEMENT si la facture avait réellement ajouté du stock (status
       // 'received'). Une facture 'pending'/'cancelled' n'a jamais incrémenté le
       // stock, donc la décrémenter ferait baisser les quantités à tort.
-      if (purchase.status === 'received' && purchase.items && purchase.items.length > 0) {
-        const warehouseId = String((purchase as any).warehouse_id || '') || undefined
-        for (const item of purchase.items) {
-          await reversePurchaseLineStock(item, warehouseId)
-        }
+      // Stock unifié : retirer exactement ce que cet achat avait apporté.
+      try {
+        await syncReferenceStock({
+          referenceType: 'purchase',
+          referenceId: String(purchase.id),
+          type: 'purchase',
+          targets: [],
+          baseline: purchaseStockLines(parsePurchaseItems(purchase.items), purchase.status, (purchase as any).warehouse_id),
+          note: `${purchase.purchase_number} (حذف)`,
+        })
+      } catch (stockErr: any) {
+        alert(`❌ لم يتم حذف الفاتورة: تعذّر تحديث المخزون
+${stockErr?.message || stockErr}`)
+        return
       }
 
       // Supprimer les enregistrements de paiement
@@ -2569,12 +2149,8 @@ export default function PurchasesPage() {
   }
 
   const filteredPurchases = purchases.filter(purchase =>
-    purchase.items?.some(item => 
-      item.product_name_ar?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.product_sku?.toLowerCase().includes(searchTerm.toLowerCase())
-    ) ||
-    purchase.purchase_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    purchase.supplier?.name_ar?.toLowerCase().includes(searchTerm.toLowerCase())
+    searchMatches(searchTerm, purchase.purchase_number, purchase.supplier?.name_ar, purchase.supplier?.name_en, purchase.driver_name, purchase.vehicle_plate) ||
+    (purchase.items || []).some(item => searchMatches(searchTerm, item.product_name_ar, item.product_sku, purchase.supplier?.name_ar))
   )
 
   const getStatusBadge = (status: string) => {
@@ -2622,14 +2198,6 @@ export default function PurchasesPage() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={syncOldPurchasesToFirstWarehouse}
-            disabled={syncingOldPurchases}
-            className="bg-amber-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-amber-700 disabled:opacity-60"
-            title="ترحيل المشتريات السابقة بدون مستودع إلى أول مستودع (stock 1)"
-          >
-            {syncingOldPurchases ? '...' : 'مزامنة المشتريات السابقة'}
-          </button>
-          <button
             onClick={() => setShowCreatePurchaseModal(true)}
             className="bg-green-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-green-700"
           >
@@ -2639,6 +2207,23 @@ export default function PurchasesPage() {
         </div>
       </div>
 
+      {/* Onglets */}
+      <div className="flex gap-2">
+        {([['invoices', 'فواتير الشراء'], ['history', 'سجل المشتريات']] as const).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setPageTab(k)}
+            className={`px-5 py-2.5 rounded-lg font-bold transition-colors ${pageTab === k ? 'bg-white text-green-700 shadow-lg' : 'bg-white/20 text-white hover:bg-white/30'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {pageTab === 'history' && <PurchaseHistory purchases={purchases as any[]} />}
+
+      {pageTab === 'invoices' && (<>
       {/* البحث */}
       <div className="sticky top-0 z-20 bg-white rounded-xl shadow-lg p-6">
         <div className="relative">
@@ -2682,7 +2267,15 @@ export default function PurchasesPage() {
                 {filteredPurchases.map((purchase) => (
                   <tr key={purchase.id} className="border-b hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4 font-bold text-gray-800">{purchase.purchase_number}</td>
-                    <td className="px-6 py-4 text-gray-700">{purchase.supplier?.name_ar}</td>
+                    <td className="px-6 py-4 text-gray-700">
+                      {purchase.supplier?.name_ar}
+                      {(purchase.driver_name || purchase.vehicle_plate) && (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500 mt-0.5">
+                          {purchase.driver_name && <span className="flex items-center gap-0.5"><UserRound className="w-3 h-3" />{purchase.driver_name}</span>}
+                          {purchase.vehicle_plate && <span className="flex items-center gap-0.5" dir="ltr"><Truck className="w-3 h-3" />{purchase.vehicle_plate}</span>}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-6 py-4 text-gray-700">{new Date(purchase.purchase_date).toLocaleDateString('ar-MA')}</td>
                     <td className="px-6 py-4 font-bold text-gray-800">{purchase.total_amount.toFixed(2)} MAD</td>
                     <td className="px-6 py-4">
@@ -2739,6 +2332,7 @@ export default function PurchasesPage() {
           </div>
         )}
       </div>
+      </>)}
 
       {/* Modal إنشاء فاتورة شراء */}
       {showCreatePurchaseModal && (
@@ -2806,7 +2400,7 @@ export default function PurchasesPage() {
                             .filter((s) => {
                               const q = normalizeSearch(supplierSearch)
                               if (!q) return true
-                              return normalizeSearch(s.name_ar).includes(q) || normalizeSearch(s.name_en || '').includes(q)
+                              return searchMatches(q, s.name_ar, s.name_en, (s as any).phone, (s as any).contact_person)
                             })
                             .map((supplier) => (
                               <button
@@ -2825,7 +2419,7 @@ export default function PurchasesPage() {
                           {suppliers.filter((s) => {
                             const q = normalizeSearch(supplierSearch)
                             if (!q) return true
-                            return normalizeSearch(s.name_ar).includes(q) || normalizeSearch(s.name_en || '').includes(q)
+                            return searchMatches(q, s.name_ar, s.name_en, (s as any).phone, (s as any).contact_person)
                           }).length === 0 && (
                             <div className="px-3 py-2 text-sm text-gray-400">لا يوجد مورد</div>
                           )}
@@ -2846,6 +2440,43 @@ export default function PurchasesPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                {/* Livraison : chauffeur et matricule (facultatifs) */}
+                <div className="grid grid-cols-2 gap-2 mb-3 flex-shrink-0">
+                  <div>
+                    <label className="flex items-center gap-1 text-sm font-bold text-gray-700 mb-1">
+                      <UserRound className="w-4 h-4 text-blue-600" />
+                      السائق <span className="font-normal text-gray-400">(اختياري)</span>
+                    </label>
+                    <div className="relative">
+                      <UserRound className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={purchaseForm.driver_name}
+                        onChange={(e) => setPurchaseForm({ ...purchaseForm, driver_name: e.target.value })}
+                        placeholder="اسم السائق"
+                        className="w-full p-2 pr-8 border rounded-lg text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="flex items-center gap-1 text-sm font-bold text-gray-700 mb-1">
+                      <Truck className="w-4 h-4 text-blue-600" />
+                      الماتريكول <span className="font-normal text-gray-400">(اختياري)</span>
+                    </label>
+                    <div className="relative">
+                      <Truck className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={purchaseForm.vehicle_plate}
+                        onChange={(e) => setPurchaseForm({ ...purchaseForm, vehicle_plate: e.target.value })}
+                        placeholder="12345-A-6"
+                        className="w-full p-2 pr-8 border rounded-lg text-sm text-right uppercase"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -2896,6 +2527,21 @@ export default function PurchasesPage() {
                               </div>
                               <div className="col-span-2 text-center font-medium">
                                 {item.unit_price.toFixed(2)}
+                                {(() => {
+                                  // Rappel : dernier prix d'achat de ce produit dans cette unité
+                                  const last = lastPurchasesOf(purchaseLines, item.product_id, item.unit_type, 1)[0]
+                                  if (!last) return null
+                                  const d = item.unit_price - last.unitPrice
+                                  return (
+                                    <p
+                                      className={`text-[10px] leading-tight ${Math.abs(d) < 0.005 ? 'text-gray-500' : d > 0 ? 'text-red-600' : 'text-green-600'}`}
+                                      title={`آخر شراء: ${last.unitPrice.toFixed(2)} MAD — ${last.date} — ${last.supplier}`}
+                                    >
+                                      آخر: {last.unitPrice.toFixed(2)}
+                                      {Math.abs(d) >= 0.005 && ` (${d > 0 ? '+' : ''}${d.toFixed(2)})`}
+                                    </p>
+                                  )
+                                })()}
                               </div>
                               <div className="col-span-1 text-center font-bold text-green-600">
                                 {item.line_total.toFixed(2)}
@@ -3231,6 +2877,16 @@ export default function PurchasesPage() {
                       <p className="text-sm text-gray-600 mb-1">الحالة</p>
                       <div>{getStatusBadge(editingPurchase.status)}</div>
                     </div>
+                    {(editingPurchase.driver_name || editingPurchase.vehicle_plate) && (
+                      <div className="col-span-2 flex flex-wrap items-center gap-4 text-sm text-gray-700 bg-blue-50 rounded-lg px-3 py-2">
+                        {editingPurchase.driver_name && (
+                          <span className="flex items-center gap-1"><UserRound className="w-4 h-4 text-blue-600" /> {editingPurchase.driver_name}</span>
+                        )}
+                        {editingPurchase.vehicle_plate && (
+                          <span className="flex items-center gap-1" dir="ltr"><Truck className="w-4 h-4 text-blue-600" /> {editingPurchase.vehicle_plate}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="mb-6">
@@ -3585,6 +3241,23 @@ export default function PurchasesPage() {
               <p className="font-bold text-gray-800 text-sm">{editingItem.product_name_ar}</p>
               <p className="text-[11px] text-gray-500">SKU: {editingItem.product_sku}</p>
             </div>
+
+            {(() => {
+              // Rappel : derniers achats de ce produit (toutes unités)
+              const recent = purchaseLines.filter(l => l.productId === editingItem.product_id).slice(-3).reverse()
+              if (recent.length === 0) return null
+              return (
+                <div className="mb-3 bg-amber-50 border border-amber-200 rounded-lg p-2 text-[11px] text-amber-900">
+                  <p className="font-bold mb-1">آخر المشتريات</p>
+                  {recent.map((l, i) => (
+                    <div key={i} className="flex justify-between gap-2">
+                      <span>{new Date(l.date + 'T00:00:00').toLocaleDateString('ar-MA')} · {l.supplier}</span>
+                      <span className="font-bold whitespace-nowrap">{l.quantity} × {l.unitPrice.toFixed(2)} ({getPurchaseUnitLabel(l.unitType as any)})</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            })()}
 
             {(primaryVariantsByProductId[editingItem.product_id] || []).filter(v => v?.is_active !== false).length > 1 && (
               <div className="mb-3">

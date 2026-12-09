@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { parsePurchaseConfig, type DiscountTier, type SupplierPurchaseConfig } from '../utils/purchaseDiscount'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Supplier {
   id: string
@@ -278,12 +279,10 @@ export default function SuppliersPage() {
     const s = searchTerm.trim().toLowerCase()
     if (s) {
       filtered = filtered.filter(supplier => {
-        const name = String(supplier.name_ar || '').toLowerCase()
-        const contact = String(supplier.contact_person_name || supplier.contact_person || '').toLowerCase()
-        const email = String(supplier.contact_person_email || supplier.email || '').toLowerCase()
-        const phone = String(supplier.contact_person_phone || supplier.phone || '').toLowerCase()
-        return name.includes(s) || contact.includes(s) || 
-               email.includes(s) || phone.includes(s)
+        return searchMatches(s, supplier.name_ar, (supplier as any).name_en,
+          supplier.contact_person_name || supplier.contact_person,
+          supplier.contact_person_email || supplier.email,
+          supplier.contact_person_phone || supplier.phone, (supplier as any).address)
       })
     }
 

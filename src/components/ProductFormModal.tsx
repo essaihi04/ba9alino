@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Barcode, Box, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { setProductTotalStock } from '../lib/stockMovements'
 import { BarcodeScanner } from './BarcodeScanner'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from './SaleUnitsEditor'
@@ -497,12 +498,14 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
                 price_c: parsePrice(formData.price_c),
                 price_d: parsePrice(formData.price_d),
                 price_e: parsePrice(formData.price_e),
-                stock: parseQuantity(formData.quantity_in_stock),
                 image_url: formData.image_url || null,
                 is_active: true,
               }
               const { error: updErr } = await supabase.from('products').update(updateData).eq('id', (existingSku as any).id)
               if (updErr) throw updErr
+              // Stock unifié : le stock saisi passe par le dépôt (journal)
+              try { await setProductTotalStock((existingSku as any).id, parseQuantity(formData.quantity_in_stock)) }
+              catch (stockErr: any) { alert(`⚠️ ${stockErr?.message || stockErr}`) }
               await supabase.from('product_primary_variants').update({ is_active: true }).eq('product_id', (existingSku as any).id)
               alert('✅ تم إعادة تفعيل المنتج بنجاح')
               onSaved?.()
@@ -526,7 +529,6 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         price_c: parsePrice(formData.price_c),
         price_d: parsePrice(formData.price_d),
         price_e: parsePrice(formData.price_e),
-        stock: parseQuantity(formData.quantity_in_stock),
         image_url: formData.image_url || null,
         is_active: true,
       }
@@ -544,6 +546,11 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         }
       }
       if (error) throw error
+      // Stock unifié : le stock initial saisi entre dans le dépôt par défaut (journal)
+      if (productResult?.id && parseQuantity(formData.quantity_in_stock) !== 0) {
+        try { await setProductTotalStock(productResult.id, parseQuantity(formData.quantity_in_stock)) }
+        catch (stockErr: any) { alert(`⚠️ ${stockErr?.message || stockErr}`) }
+      }
 
       const activePrimary = primaryVariants.filter((v) => v.is_active !== false)
       const normalizedPrimary = activePrimary.length > 0

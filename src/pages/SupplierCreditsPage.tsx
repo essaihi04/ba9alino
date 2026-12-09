@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { Search, CreditCard, DollarSign, AlertCircle, CheckCircle, Clock, Plus, Eye, FileText } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Supplier {
   id: string
@@ -156,8 +157,7 @@ export default function SupplierCreditsPage() {
     if (!searchTerm) return supplierCredits
     
     return supplierCredits.filter(credit =>
-      credit.supplier.name_ar.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      credit.supplier.name_en?.toLowerCase().includes(searchTerm.toLowerCase())
+      searchMatches(searchTerm, credit.supplier?.name_ar, credit.supplier?.name_en, (credit as any).credit_number, (credit as any).reference)
     )
   }, [supplierCredits, searchTerm])
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, CreditCard, Eye, ArrowRight, CheckCircle, Search, Filter, ShoppingCart, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { matchesSearch as textMatch } from '../utils/searchNormalize'
+import { searchMatches } from '../utils/searchNormalize'
 import { invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, saveInvoicePaid } from '../lib/invoiceBalance'
 
 const toInputDateValue = (value?: string | null) => {
@@ -643,7 +643,7 @@ export default function CreditsPage() {
     const clientDate = clientDateValue ? new Date(clientDateValue) : null
 
     // Filtre par recherche (nom du client)
-    if (searchTerm && !textMatch(client.client_name, searchTerm) && !String(client.client_phone || '').includes(searchTerm)) {
+    if (searchTerm && !searchMatches(searchTerm, client.client_name, client.client_phone)) {
       return false
     }
 

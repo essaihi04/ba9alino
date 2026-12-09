@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Search, Edit2, Trash2, Eye, EyeOff, Key, User, Users, Briefcase } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface UserAccount {
   id: string
@@ -382,9 +383,7 @@ export default function UserAccountsPage() {
   }
 
   const filteredUsers = users.filter(user =>
-    user.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    user.full_name.toLowerCase().includes(searchTerm.toLowerCase())
+    searchMatches(searchTerm, user.username, user.email, user.full_name, (user as any).role)
   )
 
   return (

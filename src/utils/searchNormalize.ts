@@ -43,9 +43,7 @@ export function normalizeSearch(input: string | null | undefined): string {
 
 // Vérifie si haystack contient needle après normalisation des deux.
 export function matchesSearch(haystack: string | null | undefined, needle: string | null | undefined): boolean {
-  const n = normalizeSearch(needle)
-  if (!n) return true
-  return normalizeSearch(haystack).includes(n)
+  return searchMatches(needle, haystack)
 }
 
 // Champs habituels d'un client / produit / fournisseur consultés par la recherche
@@ -58,6 +56,18 @@ const DEFAULT_FIELDS = [
 export function recordMatches(record: any, query: string | null | undefined, fields: string[] = DEFAULT_FIELDS): boolean {
   const q = normalizeSearch(query)
   if (!q) return true
-  const hay = normalizeSearch(fields.map(f => (record?.[f] ?? '')).join(' '))
-  return q.split(' ').every(word => hay.includes(word))
+  return searchMatches(query, ...fields.map(f => record?.[f]))
+}
+
+// Recherche GÉNÉRALE, utilisée par toutes les barres de recherche :
+// chaque mot tapé doit se trouver quelque part (début, milieu ou fin) dans
+// l'un des champs, dans n'importe quel ordre. « 1kg كسكس » trouve
+// « كسكس رقيق كنز1kg » ; « 0612 » trouve le téléphone « 06 12 34 56 78 ».
+export function searchMatches(query: string | null | undefined, ...fields: any[]): boolean {
+  const q = normalizeSearch(query)
+  if (!q) return true
+  const parts = fields.map(f => (f === null || f === undefined ? '' : String(f)))
+  const hay = normalizeSearch(parts.join(' '))
+  const compact = hay.replace(/[\s.\-_/]/g, '')
+  return q.split(' ').every(word => hay.includes(word) || compact.includes(word.replace(/[\s.\-_/]/g, '')))
 }

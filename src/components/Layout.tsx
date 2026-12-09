@@ -50,6 +50,7 @@ export default function Layout({ children }: LayoutProps) {
     { label: 'المصاريف', path: '/expenses', icon: TrendingDown, color: 'text-red-600' },
     { label: 'الأداء', path: '/payments', icon: Banknote, color: 'text-emerald-600' },
     { label: 'الموظفين', path: '/employees', icon: UserCheck, color: 'text-indigo-600' },
+    { label: 'إحصائيات البائعين', path: '/seller-stats', icon: BarChart3, color: 'text-purple-600' },
     { label: 'الحسابات', path: '/user-accounts', icon: Key, color: 'text-red-600' },
     { label: 'المنتوجات', path: '/products', icon: Package, color: 'text-purple-600' },
     { label: 'العائلات', path: '/families', icon: Box, color: 'text-purple-600' },

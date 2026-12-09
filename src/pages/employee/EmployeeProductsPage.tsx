@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { fetchStockTotals } from '../../lib/stockMovements'
 import { ArrowLeft, Search, Package, Plus } from 'lucide-react'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { matchesSearch as textMatch } from '../../utils/searchNormalize'
@@ -91,11 +92,11 @@ export default function EmployeeProductsPage() {
         if (!page || page.length < pageSize) break
       }
 
-      const { data: stocksData, error: stocksError } = await supabase
-        .from('stock')
-        .select('*')
-
-      if (stocksError) throw stocksError
+      // Stock unifié : somme des dépôts par produit
+      const totals = await fetchStockTotals()
+      const stocksData = Object.entries(totals).map(([product_id, q]) => ({
+        product_id, quantity_in_stock: q, quantity_available: q, quantity_reserved: 0,
+      })) as any[]
 
       setProducts(productsData || [])
 
@@ -111,49 +112,11 @@ export default function EmployeeProductsPage() {
     }
   }
 
+  // Stock unifié : total des dépôts (warehouse_stock), sinon products.stock (même valeur)
   const getAvailableStock = (product: Product) => {
     const stockRow = stocks.get(product.id)
-
-    const variants = product.product_variants || []
-    const unitVariant = variants.find(v => v.unit_type === 'unit')
-    if (unitVariant && typeof unitVariant.stock === 'number') {
-      return unitVariant.stock
-    }
-
-    const cartonVariant = variants.find(v => v.unit_type === 'carton')
-    const unitsPerCarton = cartonVariant?.quantity_contained ? Number(cartonVariant.quantity_contained) : 0
-    if (cartonVariant && typeof cartonVariant.stock === 'number' && unitsPerCarton > 0) {
-      return cartonVariant.stock * unitsPerCarton
-    }
-    
-    // Debug: Afficher les informations de stock pour ce produit
-    console.log(`Stock debug for ${product.name_ar} (${product.id}):`, {
-      stockRow,
-      quantity_available: stockRow?.quantity_available,
-      quantity_in_stock: stockRow?.quantity_in_stock,
-      product_stock: product.stock,
-      variants: product.product_variants,
-      variants_total: (product.product_variants || []).reduce((sum, v) => sum + (v.stock || 0), 0)
-    })
-    
-    // Priorité 1: Utiliser quantity_available depuis la table stock
-    if (typeof stockRow?.quantity_available === 'number' && stockRow.quantity_available > 0) {
-      return stockRow.quantity_available
-    }
-    
-    // Priorité 2: Utiliser quantity_in_stock si quantity_available n'est pas disponible
-    if (typeof stockRow?.quantity_in_stock === 'number' && stockRow.quantity_in_stock > 0) {
-      return stockRow.quantity_in_stock
-    }
-    
-    // Priorité 3: Calculer depuis les variants
-    const variantsTotal = (product.product_variants || []).reduce((sum, v) => sum + (v.stock || 0), 0)
-    if (variantsTotal > 0) {
-      return variantsTotal
-    }
-    
-    // Priorité 4: Utiliser le stock de base du produit
-    return product.stock || 0
+    if (stockRow) return Number(stockRow.quantity_in_stock) || 0
+    return Number(product.stock) || 0
   }
 
   const getDisplayPrice = (product: Product, tier: 'a' | 'b' | 'c' | 'd' | 'e') => {

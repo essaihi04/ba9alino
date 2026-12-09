@@ -3,7 +3,8 @@ import { Search, Package, TrendingUp, TrendingDown, AlertTriangle, Building, Che
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import { WeightField } from '../components/PurchaseLineForm'
-import { matchesSearch } from '../utils/searchNormalize'
+import { searchMatches } from '../utils/searchNormalize'
+import { applyStockMovement, setStockLevel } from '../lib/stockMovements'
 
 // Mêmes unités d'achat que la page Achats (PurchasesPage)
 type UnitType = 'kilo' | 'litre' | 'carton' | 'paquet' | 'sac' | 'unit'
@@ -268,8 +269,7 @@ export default function StockPage() {
   const filteredStockData = currentStockData.filter(product =>
     // Recherche normalisée (arabe: أ/إ/آ -> ا, etc.) comme la page Produits,
     // sinon "اكوافينا" ne trouve pas "أكوافينا".
-    matchesSearch(product.name_ar, searchTerm) ||
-    matchesSearch(product.sku, searchTerm)
+    searchMatches(searchTerm, product.name_ar, (product as any).name_en, product.sku, (product as any).barcode)
   ).filter(product => {
     if (selectedCategory && product.category_id !== selectedCategory) return false
 
@@ -331,103 +331,12 @@ export default function StockPage() {
     return { text: 'جيد', color: 'text-green-700 bg-green-100' }
   }
 
-  // ============================ AJUSTEMENT DE STOCK =====================
-  // Applique un delta (signé) au stock d'un produit pour le dépôt courant en
-  // gardant cohérentes les 4 tables (cf. invariant stock):
-  //   warehouse_stock.quantity (dépôt), stock.quantity_in_stock (caisse),
-  //   products.stock (legacy), product_variants.stock (par unité).
-  // Le delta est en UNITÉS DE BASE (= la valeur affichée dans cette page).
-  // On NE touche JAMAIS cost_price (un ajustement manuel n'a pas de prix d'achat).
-  const adjustProductStock = async (productId: string, warehouseId: string, delta: number) => {
+  // Stock unifié : une seule écriture, atomique, dans warehouse_stock (+ journal).
+  // products.stock (total) est recalculé par la base. Delta en UNITÉS DE BASE.
+  // On NE touche JAMAIS cost_price ici (un ajustement manuel n'a pas de prix).
+  const adjustProductStock = async (productId: string, warehouseId: string, delta: number, type: string = 'adjustment', note?: string) => {
     if (!Number.isFinite(delta) || delta === 0) return
-
-    // 1) warehouse_stock — source de vérité par dépôt (lue par cette page)
-    try {
-      const { data: existingWS } = await supabase
-        .from('warehouse_stock')
-        .select('id, quantity')
-        .eq('warehouse_id', warehouseId)
-        .eq('product_id', productId)
-        .maybeSingle()
-      if (existingWS?.id) {
-        const nextQty = Math.max(0, (Number((existingWS as any).quantity) || 0) + delta)
-        await supabase
-          .from('warehouse_stock')
-          .update({ quantity: nextQty, updated_at: new Date().toISOString() })
-          .eq('id', (existingWS as any).id)
-      } else if (delta > 0) {
-        await supabase.from('warehouse_stock').insert({
-          warehouse_id: warehouseId,
-          product_id: productId,
-          quantity: Math.max(0, delta),
-          min_alert_level: 0,
-        })
-      }
-    } catch (e) {
-      console.warn('warehouse_stock adjust skipped:', e)
-    }
-
-    // 2) stock.quantity_in_stock — source lue par la caisse (résolution: NULL -> première)
-    try {
-      const { data: stockRows } = await supabase
-        .from('stock')
-        .select('id, quantity_in_stock, primary_variant_id')
-        .eq('product_id', productId)
-      if (Array.isArray(stockRows) && stockRows.length > 0) {
-        const stockRow = stockRows.find((r: any) => r.primary_variant_id === null) || stockRows[0]
-        if (stockRow?.id) {
-          await supabase
-            .from('stock')
-            .update({ quantity_in_stock: Math.max(0, (Number(stockRow.quantity_in_stock) || 0) + delta) })
-            .eq('id', stockRow.id)
-        }
-      } else if (delta > 0) {
-        let ins = await supabase
-          .from('stock')
-          .insert({ product_id: productId, quantity_in_stock: Math.max(0, delta), quantity_reserved: 0 })
-        if (ins.error) await supabase.from('stock').insert({ product_id: productId, quantity_in_stock: Math.max(0, delta) })
-      }
-    } catch (e) {
-      console.warn('stock.quantity_in_stock adjust skipped:', e)
-    }
-
-    // 3) products.stock — colonne legacy / fallback (cost_price inchangé)
-    try {
-      const { data: prod } = await supabase.from('products').select('stock').eq('id', productId).single()
-      if (prod) {
-        await supabase
-          .from('products')
-          .update({ stock: Math.max(0, (Number(prod.stock) || 0) + delta) })
-          .eq('id', productId)
-      }
-    } catch (e) {
-      console.warn('products.stock adjust skipped:', e)
-    }
-
-    // 4) product_variants.stock — base (unit/kilo) en unités de base ;
-    //    carton dérivé = delta / unités-par-carton (miroir du décrément caisse).
-    try {
-      const { data: variants } = await supabase
-        .from('product_variants')
-        .select('id, unit_type, quantity_contained, stock')
-        .eq('product_id', productId)
-      const list = variants || []
-      const unitV = list.find((v: any) => v.unit_type === 'unit')
-      const kiloV = list.find((v: any) => v.unit_type === 'kilo')
-      const cartonV = list.find((v: any) => v.unit_type === 'carton')
-      const upc = cartonV?.quantity_contained ? Number(cartonV.quantity_contained) : 0
-      if (unitV?.id) {
-        await supabase.from('product_variants').update({ stock: Math.max(0, (Number(unitV.stock) || 0) + delta) }).eq('id', unitV.id)
-      }
-      if (kiloV?.id) {
-        await supabase.from('product_variants').update({ stock: Math.max(0, (Number(kiloV.stock) || 0) + delta) }).eq('id', kiloV.id)
-      }
-      if (cartonV?.id && upc > 0) {
-        await supabase.from('product_variants').update({ stock: Math.max(0, (Number(cartonV.stock) || 0) + delta / upc) }).eq('id', cartonV.id)
-      }
-    } catch (e) {
-      console.warn('product_variants.stock adjust skipped:', e)
-    }
+    await applyStockMovement({ productId, warehouseId, delta, type, referenceType: 'manual', note: note || 'صفحة المخزون' })
   }
 
   const toggleSelect = (id: string) => {
@@ -481,7 +390,11 @@ export default function StockPage() {
         let delta = 0
         if (adjustMode === 'add') delta = qty
         else if (adjustMode === 'sub') delta = -Math.min(qty, current) // ne pas descendre sous 0
-        else delta = qty - current // set absolu
+        else {
+          // Inventaire : la base calcule l'écart sur la valeur RÉELLE du moment
+          await setStockLevel(target.id, selectedWarehouse, qty, 'جرد (صفحة المخزون)')
+          continue
+        }
         await adjustProductStock(target.id, selectedWarehouse, delta)
       }
       // Recharger les données du dépôt + produits (cost/stock legacy)
@@ -491,9 +404,10 @@ export default function StockPage() {
       setAdjustOpen(false)
       setAdjustTargets([])
       setAdjustQty('')
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error adjusting stock:', e)
-      alert('❌ حدث خطأ أثناء تعديل المخزون')
+      alert(`❌ حدث خطأ أثناء تعديل المخزون
+${e?.message || ''}`)
     } finally {
       setAdjustSaving(false)
     }
@@ -507,7 +421,12 @@ export default function StockPage() {
     }
     const current = getStockForProduct(product)
     if (delta < 0 && current <= 0) return
-    await adjustProductStock(product.id, selectedWarehouse, delta)
+    try {
+      await adjustProductStock(product.id, selectedWarehouse, delta)
+    } catch (e: any) {
+      alert(`❌ ${e?.message || e}`)
+      return
+    }
     await loadWarehouseStock(selectedWarehouse)
     await loadProducts()
   }
@@ -617,11 +536,10 @@ export default function StockPage() {
       const newStock = oldStock + baseQty
       const newCost = newStock > 0 ? (oldStock * oldCost + totalSpend) / newStock : oldCost
 
-      // 2) Ajouter la quantité de base aux 4 tables de stock (invariant stock).
-      await adjustProductStock(buyTarget.id, selectedWarehouse, baseQty)
+      // 2) Ajouter la quantité de base au stock unifié (dépôt + journal).
+      await adjustProductStock(buyTarget.id, selectedWarehouse, baseQty, 'purchase', 'شراء سريع (صفحة المخزون)')
 
-      // 3) Mettre à jour le prix d'achat de référence sur le produit
-      //    (adjustProductStock a déjà incrémenté products.stock).
+      // 3) Mettre à jour le prix d'achat de référence sur le produit.
       await supabase.from('products').update({ cost_price: newCost }).eq('id', buyTarget.id)
 
       // 4) Propager le prix d'achat de référence aux variantes (page Produits + caisse).

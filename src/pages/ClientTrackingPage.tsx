@@ -4,6 +4,7 @@ import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter
 import { supabase } from '../lib/supabase'
 import { goBack } from '../lib/navigation'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, paymentStateOf, newPaymentNumber } from '../lib/invoiceBalance'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Client {
   id: string
@@ -230,7 +231,7 @@ export default function ClientTrackingPage() {
   }
 
   const filteredOrders = orders.filter(order => {
-    const matchesSearch = (order.order_number || '').toLowerCase().includes(searchTerm.toLowerCase())
+    const matchesSearch = searchMatches(searchTerm, order.order_number, (order as any).invoice_number, (order as any).total_amount)
     
     let matchesDate = true
     if (dateFilter === 'custom' && startDate && endDate) {

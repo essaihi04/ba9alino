@@ -3,6 +3,7 @@ import { Search, Plus, Trash2, Edit2, DollarSign, TrendingDown } from 'lucide-re
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Employee {
   id: string
@@ -129,10 +130,7 @@ export default function ExpensesPage() {
     // Search filter
     const s = searchTerm.trim().toLowerCase()
     if (s) {
-      filtered = filtered.filter(expense =>
-        expense.description.toLowerCase().includes(s) ||
-        CATEGORIES[expense.category].toLowerCase().includes(s)
-      )
+      filtered = filtered.filter(expense => searchMatches(s, expense.description, CATEGORIES[expense.category], (expense as any).amount))
     }
 
     // Category filter

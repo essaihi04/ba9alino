@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { invoicePaid, invoiceRemaining } from '../../lib/invoiceBalance'
 import { ArrowLeft, Plus, Eye, Printer, Search } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
+import { searchMatches } from '../../utils/searchNormalize'
 
 interface Invoice {
   id: string
@@ -139,8 +140,7 @@ export default function EmployeeInvoicesPage() {
   }
 
   const filteredInvoices = invoices.filter(invoice => {
-    const matchesSearch = invoice.invoice_number.includes(searchQuery) ||
-      invoice.clients?.company_name_ar.includes(searchQuery)
+    const matchesSearch = searchMatches(searchQuery, invoice.invoice_number, invoice.clients?.company_name_ar, (invoice as any).client_name)
     const matchesFilter = filter === 'all' || (invoice.payment_status || '') === filter
     return matchesSearch && matchesFilter
   })

@@ -2,10 +2,11 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer, User } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchStockTotals } from '../lib/stockMovements'
 import { useNavigate } from 'react-router-dom'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
-import { normalizeSearch, recordMatches } from '../utils/searchNormalize'
+import { normalizeSearch, recordMatches, searchMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
 import { markUnpaid, isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
@@ -326,6 +327,14 @@ export default function OrdersPage() {
           طباعة ({selectedOrders.length})
         </button>
         <button
+          onClick={() => printPickingTicket(selectedOrdersData)}
+          className="bg-emerald-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-emerald-800"
+          title="تجميع منتجات كل الطلبات المحددة في بون واحد (ticket)"
+        >
+          <Package className="w-4 h-4" />
+          بون التجميع ({selectedOrders.length})
+        </button>
+        <button
           onClick={() => {
             selectedOrdersData.forEach(order => {
               openOrderInvoice(order)
@@ -626,10 +635,7 @@ export default function OrdersPage() {
       if (!matchesCategory) return false
       if (!search) return true
 
-      return (
-        normalizeSearch(p.name_ar).includes(search) ||
-        normalizeSearch(p.sku).includes(search)
-      )
+      return searchMatches(search, p.name_ar, (p as any).name_en, p.sku, (p as any).barcode)
     })
   }, [products, productSearchTerm, selectedCategoryId])
 
@@ -730,11 +736,11 @@ export default function OrdersPage() {
   const fetchStockData = async () => {
     try {
       // Fetch stock data
-      const { data: stockData, error: stockError } = await supabase
-        .from('stock')
-        .select('product_id, quantity_in_stock, quantity_available, quantity_reserved')
-      
-      if (stockError) throw stockError
+      // Stock unifié : somme des dépôts par produit (warehouse_stock)
+      const totals = await fetchStockTotals()
+      const stockData = Object.entries(totals).map(([product_id, q]) => ({
+        product_id, quantity_in_stock: q, quantity_available: q, quantity_reserved: 0,
+      }))
       
       // Fetch orders that should be considered as reserved stock
       let ordersData = null
@@ -1982,6 +1988,150 @@ export default function OrdersPage() {
     }
   }
 
+  // ======== BON DE RASSEMBLEMENT (ticket 80mm) ========
+  // Plusieurs commandes (tous commerciaux) → un seul bon : chaque produit
+  // regroupé avec son TOTAL, le détail par client en dessous et une case à
+  // cocher par ligne pour préparer/emballer ; puis la liste de livraison par
+  // client (adresse, téléphone, commercial) avec une case à cocher.
+  const printPickingTicket = async (ordersToPick: Order[]) => {
+    const list = ordersToPick.filter(o => o.status !== 'cancelled')
+    if (list.length === 0) { alert('لا توجد طلبات صالحة للتجميع'); return }
+    // Ouvrir la fenêtre AVANT les chargements (sinon bloquée comme pop-up)
+    const printWindow = window.open('', '_blank', 'width=420,height=900')
+    if (!printWindow) { alert('يرجى السماح بالنوافذ المنبثقة للطباعة'); return }
+    printWindow.document.write('<p style="font-family:sans-serif;text-align:center;margin-top:40px">... جاري التحضير</p>')
+    try {
+      const escMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
+      const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, c => escMap[c])
+      const fmt = (n: number) => (Math.round(n * 1000) / 1000).toString()
+      const unitLabel = (u?: string) => {
+        switch (String(u || 'unit')) {
+          case 'carton': return 'كرتون'
+          case 'kilo': case 'kg': return 'كيلو'
+          case 'litre': return 'لتر'
+          case 'paquet': case 'pack': return 'باكيت'
+          case 'sac': return 'كيس'
+          default: return 'وحدة'
+        }
+      }
+      const clientName = (o: Order) => o.client?.company_name_ar || o.client?.company_name_en || 'زبون'
+      const sellerName = (o: Order) => o.employee?.name || ''
+
+      const itemsByOrder = await Promise.all(list.map(o => loadOrderItemsForAction(o).catch(() => [] as any[])))
+
+      type Line = { client: string; order: string; qty: number }
+      const groups = new Map<string, { name: string; unit: string; total: number; lines: Line[] }>()
+      list.forEach((o, idx) => {
+        for (const it of (itemsByOrder[idx] || []) as any[]) {
+          const qty = Number(it?.quantity) || 0
+          if (!qty) continue
+          const name = getOrderItemDisplayName(it)
+          const unit = String(it?.unit_type || 'unit')
+          const key = `${it?.product_id || name}|${unit}`
+          const g = groups.get(key) || { name, unit, total: 0, lines: [] }
+          g.total += qty
+          const existing = g.lines.find(l => l.order === o.order_number)
+          if (existing) existing.qty += qty
+          else g.lines.push({ client: clientName(o), order: o.order_number || '', qty })
+          groups.set(key, g)
+        }
+      })
+      const products = Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+      const totalsByUnit = new Map<string, number>()
+      products.forEach(p => totalsByUnit.set(p.unit, (totalsByUnit.get(p.unit) || 0) + p.total))
+      const grandAmount = list.reduce((s, o) => s + (Number(o.final_amount || o.total_amount) || 0), 0)
+
+      let companyInfo: any = {}
+      try { companyInfo = JSON.parse(localStorage.getItem('companyInfo') || '{}') || {} } catch { companyInfo = {} }
+      const companyName = companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'
+      const now = new Date()
+      const box = '<span style="display:inline-block;width:15px;height:15px;border:2px solid #000;margin-left:6px;vertical-align:middle;"></span>'
+      const sellers = Array.from(new Set(list.map(sellerName).filter(Boolean)))
+
+      const productsHtml = products.map((p, i) => `
+        <div style="border-bottom: 1px dashed #000; padding: 6px 0; page-break-inside: avoid;">
+          <div style="display:flex; align-items:flex-start; gap:4px; font-size: 17px;">
+            ${box}<div style="flex:1;">${i + 1}. ${esc(p.name)}</div>
+          </div>
+          ${p.lines.map(l => `
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size: 14px; padding: 2px 0; margin-right: 22px;">
+              <div>${box}${esc(l.client)} <span style="font-size:11px;">(${esc(l.order)})</span></div>
+              <div style="white-space:nowrap;">${fmt(l.qty)} ${unitLabel(p.unit)}</div>
+            </div>`).join('')}
+          <div style="display:flex; justify-content:space-between; font-size: 18px; margin-top: 3px; border-top: 1px solid #000; padding-top: 3px;">
+            <div>المجموع</div>
+            <div>${fmt(p.total)} ${unitLabel(p.unit)}</div>
+          </div>
+        </div>`).join('')
+
+      const deliveryHtml = list.map((o, i) => {
+        const addr = [o.client?.address, o.client?.city].filter(Boolean).join(' - ')
+        return `
+        <div style="border-bottom: 1px dashed #000; padding: 5px 0; page-break-inside: avoid;">
+          <div style="display:flex; justify-content:space-between; font-size: 16px;">
+            <div>${box}${i + 1}. ${esc(clientName(o))}</div>
+            <div style="white-space:nowrap;">${(Number(o.final_amount || o.total_amount) || 0).toFixed(2)} د.م</div>
+          </div>
+          <div style="font-size: 12px; margin-right: 22px;">
+            ${esc(o.order_number || '')}${sellerName(o) ? ` • ${esc(sellerName(o))}` : ''}
+            ${o.client?.contact_person_phone ? `<br/>📞 ${esc(o.client.contact_person_phone)}` : ''}
+            ${addr ? `<br/>📍 ${esc(addr)}` : ''}
+          </div>
+        </div>`
+      }).join('')
+
+      const html = `
+        <html>
+          <head>
+            <title>بون التجميع (${list.length})</title>
+            <style>@page { size: 80mm auto; margin: 0; } body { margin: 0; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }</style>
+          </head>
+          <body>
+            <div style="direction: rtl; font-family: Arial, Tahoma, sans-serif; color: #000; width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; padding: 3mm; font-size: 14px; line-height: 1.4; font-weight: bold;">
+              <div style="text-align: center; margin-bottom: 6px;">
+                <div style="font-size: 20px;">${esc(companyName)}</div>
+                <div style="font-size: 19px; border: 2px solid #000; padding: 2px; margin-top: 4px;">بون التجميع والتحضير</div>
+                <div style="font-size: 12px; margin-top: 4px;">${now.toLocaleDateString('fr-MA')} ${now.toLocaleTimeString('fr-MA', { hour: '2-digit', minute: '2-digit' })}</div>
+              </div>
+              <div style="border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 4px 0; margin: 6px 0; font-size: 13px;">
+                <div style="display:flex; justify-content:space-between;"><div>عدد الطلبات</div><div>${list.length}</div></div>
+                <div style="display:flex; justify-content:space-between;"><div>عدد المنتجات</div><div>${products.length}</div></div>
+                ${sellers.length ? `<div>التجار: ${sellers.map(esc).join('، ')}</div>` : ''}
+              </div>
+
+              <div style="font-size: 17px; text-align:center; background:#000; color:#fff; padding: 3px 0;">المنتجات مجمّعة</div>
+              ${productsHtml || '<div style="text-align:center;padding:8px;">لا توجد منتجات</div>'}
+
+              <div style="border: 2px solid #000; padding: 4px; margin: 8px 0; font-size: 15px;">
+                <div style="text-align:center; font-size:16px;">المجموع العام</div>
+                ${Array.from(totalsByUnit.entries()).map(([u, q]) => `<div style="display:flex; justify-content:space-between;"><div>${unitLabel(u)}</div><div>${fmt(q)}</div></div>`).join('')}
+                <div style="display:flex; justify-content:space-between; border-top:1px solid #000; margin-top:3px; padding-top:3px;"><div>القيمة</div><div>${grandAmount.toFixed(2)} د.م</div></div>
+              </div>
+
+              <div style="font-size: 17px; text-align:center; background:#000; color:#fff; padding: 3px 0; margin-top: 10px;">التوصيل حسب الزبون</div>
+              ${deliveryHtml}
+
+              <div style="margin-top: 12px; font-size: 13px;">
+                <div>المحضّر: ......................</div>
+                <div style="margin-top: 8px;">الموزّع: ......................</div>
+              </div>
+            </div>
+            <script>
+              window.onload = function() { window.print(); setTimeout(() => window.close(), 150); }
+            </script>
+          </body>
+        </html>
+      `
+      printWindow.document.open()
+      printWindow.document.write(html)
+      printWindow.document.close()
+    } catch (error) {
+      console.error('Error printing picking ticket:', error)
+      printWindow.close()
+      alert('حدث خطأ أثناء تحضير بون التجميع')
+    }
+  }
+
   const cancelOrder = async (order: Order) => {
     if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
     try {
@@ -2114,11 +2264,7 @@ export default function OrdersPage() {
     const s = normalizeSearch(searchTerm)
     if (s && !selectedClient) {
       filtered = filtered.filter(order =>
-        normalizeSearch(order.order_number).includes(s) ||
-        normalizeSearch(order.client?.company_name_ar).includes(s) ||
-        normalizeSearch(order.client?.contact_person_phone).includes(s) ||
-        normalizeSearch((order as any).phone).includes(s) ||
-        normalizeSearch(order.client?.contact_person_email).includes(s)
+        searchMatches(s, order.order_number, order.client?.company_name_ar, order.client?.contact_person_phone, (order as any).phone, order.client?.contact_person_email, (order as any).employee?.name)
       )
     }
 
@@ -2164,9 +2310,7 @@ export default function OrdersPage() {
     const s = normalizeSearch(searchTerm)
     if (!s || selectedClient) return []
     return clients
-      .filter((c: any) =>
-        normalizeSearch(c.company_name_ar).includes(s) ||
-        normalizeSearch(c.contact_person_phone).includes(s))
+      .filter((c: any) => searchMatches(s, c.company_name_ar, c.contact_person_phone, c.contact_person_name))
       .slice(0, 8)
   }, [clients, searchTerm, selectedClient])
 

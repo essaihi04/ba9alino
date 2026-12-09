@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Plus, Eye, FileText, Clock, CheckCircle, Package, Truck, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface DeliveryNote {
   id: string
@@ -74,9 +75,7 @@ export default function DeliveryNotesPage() {
 
   const filteredNotes = deliveryNotes.filter(note => {
     const matchesSearch = 
-      note.note_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      note.client_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      note.company_name_ar.toLowerCase().includes(searchTerm.toLowerCase())
+      searchMatches(searchTerm, note.note_number, note.client_name, note.company_name_ar)
     
     const matchesStatus = filterStatus === 'all' || note.status === filterStatus
     const matchesPayment = filterPayment === 'all' || note.order?.payment_status === filterPayment

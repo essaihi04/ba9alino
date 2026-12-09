@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Search, Plus, Package, TrendingUp, Edit2, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Warehouse {
   id: string
@@ -360,8 +361,7 @@ export default function WarehousesPage() {
   }
 
   const filteredWarehouses = warehouses.filter(warehouse =>
-    warehouse.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    warehouse.address?.toLowerCase().includes(searchTerm.toLowerCase())
+    searchMatches(searchTerm, warehouse.name, warehouse.address)
   )
 
   const getMovementTypeLabel = (type: string) => {

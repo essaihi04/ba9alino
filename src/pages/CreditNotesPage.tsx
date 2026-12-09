@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Search, Eye, Edit2, Trash2, Plus } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { searchMatches } from '../utils/searchNormalize'
 
 export default function CreditNotesPage() {
   const [creditNotes, setCreditNotes] = useState([])
@@ -39,7 +40,7 @@ export default function CreditNotesPage() {
   }
 
   const filteredCreditNotes = creditNotes.filter(note =>
-    note.credit_note_number?.toLowerCase().includes(searchTerm.toLowerCase())
+    searchMatches(searchTerm, note.credit_note_number, (note as any).client_name, (note as any).company_name_ar)
   )
 
   return (

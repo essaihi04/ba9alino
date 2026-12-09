@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Search, Eye, Edit2, Trash2, Plus, Copy, Check } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import { searchMatches } from '../utils/searchNormalize'
 
 interface Coupon {
   id: string
@@ -159,8 +160,7 @@ export default function CouponsPage() {
   }
 
   const filteredCoupons = coupons.filter(coupon =>
-    coupon.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    coupon.description_ar?.toLowerCase().includes(searchTerm.toLowerCase())
+    searchMatches(searchTerm, coupon.code, coupon.description_ar)
   )
 
   const getDiscountDisplay = (coupon: Coupon) => {

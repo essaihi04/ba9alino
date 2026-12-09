@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User, Wallet, CalendarClock } from 'lucide-react'
 import { fetchOrderBalances, isLegacyOrder, OrderBalance } from '../../lib/invoiceBalance'
-import { normalizeSearch } from '../../utils/searchNormalize'
+import { normalizeSearch, searchMatches } from '../../utils/searchNormalize'
 import { unitLabel } from '../../utils/units'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
@@ -160,9 +160,7 @@ export default function CommercialOrdersPage() {
     const q = normalizeSearch(orderSearch)
     if (!q) return orders
     return orders.filter(o =>
-      normalizeSearch(o.order_number).includes(q) ||
-      normalizeSearch(o.clients?.company_name_ar).includes(q) ||
-      normalizeSearch(o.clients?.contact_person_phone).includes(q)
+      searchMatches(q, o.order_number, o.clients?.company_name_ar, o.clients?.contact_person_phone)
     )
   }, [orders, selectedClient, orderSearch])
 
@@ -170,9 +168,7 @@ export default function CommercialOrdersPage() {
     const q = normalizeSearch(orderSearch)
     if (!q || selectedClient) return []
     return myClients
-      .filter(c =>
-        normalizeSearch(c.company_name_ar).includes(q) ||
-        normalizeSearch(c.contact_person_phone).includes(q))
+      .filter(c => searchMatches(q, c.company_name_ar, c.contact_person_phone, (c as any).contact_person_name))
       .slice(0, 6)
   }, [myClients, orderSearch, selectedClient])
 
@@ -993,8 +989,7 @@ export default function CommercialOrdersPage() {
               {(() => {
                 const q = normalizeSearch(productSearch)
                 const shownProducts = q
-                  ? availableProducts.filter((p) =>
-                      normalizeSearch(p.name_ar).includes(q) || normalizeSearch(p.sku).includes(q))
+                  ? availableProducts.filter((p) => searchMatches(q, p.name_ar, p.sku, (p as any).barcode))
                   : availableProducts
                 return loadingProducts ? (
                 <div className="text-center py-8 text-gray-500">جاري التحميل...</div>

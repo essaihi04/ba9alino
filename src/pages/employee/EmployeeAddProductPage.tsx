@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { setProductTotalStock } from '../../lib/stockMovements'
 import { ArrowLeft, Plus, Barcode, Package, Upload, AlertCircle, X } from 'lucide-react'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { goBack } from '../../lib/navigation'
@@ -358,7 +359,6 @@ export default function EmployeeAddProductPage() {
         price_c: parsePrice(formData.price_c),
         price_d: parsePrice(formData.price_d),
         price_e: parsePrice(formData.price_e),
-        stock: parseQuantity(formData.quantity_in_stock),
         image_url: formData.image_url || null,
         is_active: true,
       }
@@ -370,6 +370,11 @@ export default function EmployeeAddProductPage() {
         .single()
 
       if (error) throw error
+      // Stock unifié : le stock initial saisi entre dans le dépôt par défaut (journal)
+      if (productResult?.id && parseQuantity(formData.quantity_in_stock) !== 0) {
+        try { await setProductTotalStock(productResult.id, parseQuantity(formData.quantity_in_stock)) }
+        catch (stockErr: any) { alert(`⚠️ ${stockErr?.message || stockErr}`) }
+      }
 
       // Ajouter les variants si présents
       if (variants.length > 0 && productResult) {
