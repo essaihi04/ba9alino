@@ -420,7 +420,9 @@ export default function CommercialNewOrderPage() {
         let from = 0
         const pageSize = 1000
         while (true) {
-          let query = supabase.from(table).select(select).range(from, from + pageSize - 1)
+          // Ordre stable obligatoire : sans .order(), la pagination .range() peut sauter
+          // ou dupliquer des lignes => produits manquants au-delà de 1000.
+          let query = supabase.from(table).select(select).order('id', { ascending: true }).range(from, from + pageSize - 1)
           if (filters) for (const f of filters) query = query.eq(f.col, f.val)
           const { data: page, error } = await query
           if (error) throw error

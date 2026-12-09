@@ -124,6 +124,7 @@ export default function PurchasesPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [showCreatePurchaseModal, setShowCreatePurchaseModal] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [purchaseVisibleCount, setPurchaseVisibleCount] = useState(120)
   const [purchaseItems, setPurchaseItems] = useState<PurchaseLineItem[]>([])
   const [purchaseProductQuery, setPurchaseProductQuery] = useState('')
   const [purchaseProductLookupLoading, setPurchaseProductLookupLoading] = useState(false)
@@ -370,7 +371,8 @@ export default function PurchasesPage() {
       let allProducts: any[] = []
       let from = 0
       const pageSize = 1000
-      const maxPages = 10
+      // Pas de plafond de pages : sinon les produits au-delà étaient absents des achats.
+      const maxPages = Number.MAX_SAFE_INTEGER
 
       // Premier essai avec filtre is_active
       let useIsActiveFilter = true
@@ -379,6 +381,9 @@ export default function PurchasesPage() {
           .from('products')
           .select(selectFields)
           .order('name_ar')
+          // Tiebreaker unique : sans lui, la pagination .range() saute/duplique des
+          // produits quand plusieurs ont le même nom (au-delà de 1000 produits).
+          .order('id', { ascending: true })
           .range(from, from + pageSize - 1)
 
         if (useIsActiveFilter) {
@@ -426,6 +431,7 @@ export default function PurchasesPage() {
           .from('product_primary_variants')
           .select('id, product_id, variant_name, barcode, is_default, is_active')
           .eq('is_active', true)
+          .order('id', { ascending: true })
           .range(pvFrom, pvFrom + pvPageSize - 1)
         if (pvErr) { console.warn('Error loading product primary variants:', pvErr); break }
         if (!pvPage || pvPage.length === 0) break
@@ -485,7 +491,7 @@ export default function PurchasesPage() {
 
   // Filtrer les produits par catégorie sélectionnée
   const filteredProducts = selectedCategory
-    ? products.filter(p => p.category_id === selectedCategory)
+    ? products.filter(p => selectedCategory === 'no-family' ? !p.category_id : p.category_id === selectedCategory)
     : products
 
   const normalizedPurchaseQuery = normalizeSearch(purchaseProductQuery)
@@ -494,7 +500,7 @@ export default function PurchasesPage() {
         const hay = normalizeSearch(`${p.name_ar || ''} ${p.sku || ''}`)
         if (hay.includes(normalizedPurchaseQuery)) return true
         const pvs = primaryVariantsByProductId[p.id] || []
-        return pvs.some(v => normalizeSearch(v.variant_name).includes(normalizedPurchaseQuery))
+        return pvs.some(v => normalizeSearch(`${v.variant_name || ''} ${v.barcode || ''}`).includes(normalizedPurchaseQuery))
       })
     : filteredProducts
 
@@ -502,11 +508,11 @@ export default function PurchasesPage() {
   // est choisie automatiquement dans addProductToInvoice et reste modifiable ensuite.
   const purchaseSelectableItems: Array<{ key: string; product: Product; primaryVariant?: ProductPrimaryVariant }> = filteredProductsForPurchase.map((p) => ({ key: p.id, product: p }))
 
-  const purchaseInitialVisibleLimit = 120
-  const shouldLimitPurchaseItems = !normalizedPurchaseQuery && !selectedCategory
-  const visiblePurchaseSelectableItems = shouldLimitPurchaseItems
-    ? purchaseSelectableItems.slice(0, purchaseInitialVisibleLimit)
-    : purchaseSelectableItems
+  // Affichage progressif (performance) : tous les produits restent accessibles via
+  // « عرض المزيد » — avant, seuls les 120 premiers étaient visibles sans recherche.
+  const purchaseVisibleStep = 120
+  const visiblePurchaseSelectableItems = purchaseSelectableItems.slice(0, purchaseVisibleCount)
+  const hiddenPurchaseItemsCount = purchaseSelectableItems.length - visiblePurchaseSelectableItems.length
 
   // Ajouter un produit à la facture
   const calculateBaseQuantity = (form: { quantity: number; unit_type: UnitType; units_per_carton?: number | null; weight_per_unit?: number | null; packaging_mode?: 'none' | 'carton' | 'sachet' }) => {
@@ -2932,7 +2938,7 @@ export default function PurchasesPage() {
                       placeholder="بحث بالاسم أو SKU أو باركود..."
                       className="w-full pr-9 pl-3 py-2 border-2 border-gray-200 rounded-lg focus:border-green-500 focus:outline-none text-sm"
                       value={purchaseProductQuery}
-                      onChange={(e) => setPurchaseProductQuery(e.target.value)}
+                      onChange={(e) => { setPurchaseProductQuery(e.target.value); setPurchaseVisibleCount(120) }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault()
@@ -2949,10 +2955,12 @@ export default function PurchasesPage() {
                       onChange={(e) => {
                         const value = e.target.value
                         setSelectedCategory(value === '__all__' ? null : value)
+                        setPurchaseVisibleCount(120)
                       }}
                       className="flex-1 min-w-0 p-2 border-2 border-gray-200 rounded-lg text-sm bg-white focus:border-green-500 focus:outline-none"
                     >
                       <option value="__all__">جميع المنتجات</option>
+                      <option value="no-family">بدون عائلة</option>
                       {categories.map((category) => (
                         <option key={category.id} value={category.id}>
                           {category.name_ar}
@@ -2975,11 +2983,9 @@ export default function PurchasesPage() {
                       </div>
                     ) : (
                       <>
-                        {shouldLimitPurchaseItems && purchaseSelectableItems.length > purchaseInitialVisibleLimit && (
-                          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                            يتم عرض أول {purchaseInitialVisibleLimit} عنصر فقط لتسريع النافذة. استخدم البحث أو اختر عائلة لعرض نتائج أدق.
-                          </div>
-                        )}
+                        <div className="mb-2 text-xs text-gray-500">
+                          عرض {visiblePurchaseSelectableItems.length} من {purchaseSelectableItems.length} منتج
+                        </div>
                         <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
                         {visiblePurchaseSelectableItems.map((item) => (
                           <button
@@ -3020,6 +3026,24 @@ export default function PurchasesPage() {
                           </button>
                         ))}
                         </div>
+                        {hiddenPurchaseItemsCount > 0 && (
+                          <div className="mt-3 flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPurchaseVisibleCount(c => c + purchaseVisibleStep)}
+                              className="px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-bold hover:bg-green-700"
+                            >
+                              عرض المزيد ({hiddenPurchaseItemsCount})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPurchaseVisibleCount(purchaseSelectableItems.length)}
+                              className="px-4 py-2 rounded-lg border-2 border-gray-200 text-gray-700 text-sm font-bold hover:border-green-500"
+                            >
+                              عرض الكل
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

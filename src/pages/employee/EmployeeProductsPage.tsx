@@ -72,15 +72,24 @@ export default function EmployeeProductsPage() {
   const loadProducts = async () => {
     setLoading(true)
     try {
-      const { data: productsData, error: productsError } = await supabase
-        .from('products')
-        .select(
+      // Pagination complète : sans elle Supabase plafonne à 1000 lignes et les
+      // produits au-delà étaient absents (incohérence avec la page des produits).
+      const productsData: any[] = []
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        const { data: page, error: productsError } = await supabase
+          .from('products')
+          .select(
           'id, sku, name_ar, name_en, price, cost_price, price_a, price_b, price_c, price_d, price_e, stock, image_url, is_active, created_at, product_variants (id, product_id, unit_type, quantity_contained, purchase_price, price_a, price_b, price_c, price_d, price_e, stock, is_active, is_default)'
         )
-        .eq('is_active', true)
-        .order('name_ar')
-
-      if (productsError) throw productsError
+          .eq('is_active', true)
+          .order('name_ar')
+          .order('id', { ascending: true })
+          .range(from, from + pageSize - 1)
+        if (productsError) throw productsError
+        productsData.push(...(page || []))
+        if (!page || page.length < pageSize) break
+      }
 
       const { data: stocksData, error: stocksError } = await supabase
         .from('stock')
