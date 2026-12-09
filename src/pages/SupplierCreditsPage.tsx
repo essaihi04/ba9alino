@@ -121,14 +121,19 @@ export default function SupplierCreditsPage() {
       const openingBalance = Number(supplier.opening_balance) || 0
       const totalPurchases = supplierPurchases.reduce((sum, p) => sum + (p.total_amount || 0), 0)
       const totalDebt = openingBalance + totalPurchases
-      const totalPaid = supplierPayments.reduce((sum, p) => sum + (p.amount || 0), 0)
+      // Payé = paiements saisis sur chaque achat (page المشتريات, plafonnés au
+      // total de l'achat) + paiements généraux au fournisseur. Avant, seuls les
+      // paiements généraux comptaient : un achat payé comptant restait une dette.
+      const paidOnPurchases = supplierPurchases.reduce((sum, p) =>
+        sum + Math.min(Math.max(Number(p.paid_amount) || 0, 0), Number(p.total_amount) || 0), 0)
+      const totalPaid = paidOnPurchases + supplierPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
       const remainingAmount = totalDebt - totalPaid
 
       let status: 'debt' | 'partial' | 'paid' | 'no-debt' = 'no-debt'
       if (totalDebt > 0) {
-        if (totalPaid === 0) {
+        if (totalPaid <= 0.009) {
           status = 'debt'
-        } else if (totalPaid < totalDebt) {
+        } else if (totalPaid < totalDebt - 0.009) {
           status = 'partial'
         } else if (totalPaid >= totalDebt) {
           status = 'paid'
@@ -253,20 +258,9 @@ export default function SupplierCreditsPage() {
         return
       }
 
-      // Si paiement > 0, créer un enregistrement supplier_payments
-      if (actualPaidAmount > 0) {
-        const { error: paymentErr } = await supabase
-          .from('supplier_payments')
-          .insert({
-            supplier_id: purchase.supplier_id,
-            amount: actualPaidAmount,
-            payment_date: new Date().toISOString().split('T')[0],
-            payment_method: 'check',
-            notes: `Purchase ${purchase.purchase_number} - Cheque payment`
-          })
-
-        if (paymentErr) throw paymentErr
-      }
+      // Le montant du chèque est porté par l'achat (paid_amount), déjà compté
+      // dans la dette fournisseur. Avant, chaque mise à jour ajoutait AUSSI le
+      // montant cumulé dans supplier_payments : compté deux fois (ou plus).
 
       // Mettre à jour l'état local
       setPurchases(prev => 

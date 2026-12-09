@@ -3,7 +3,7 @@ import { X, TrendingUp, Package, Users, Wallet, AlertTriangle, ShoppingCart, Bar
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from 'recharts'
-import { supabase } from '../lib/supabase'
+import { loadSalesCosts, unitCostOf as sharedUnitCostOf, invoiceLineFactor } from '../lib/salesProfit'
 import { invoicePaid, invoiceRemaining, isBillableInvoice } from '../lib/invoiceBalance'
 
 // Rapport de la période choisie dans la page Ventes : chiffre d'affaires,
@@ -95,23 +95,8 @@ export default function SalesPeriodReport({ invoices, from, to, periodName, onCl
     const load = async () => {
       setLoadingCosts(true)
       try {
-        const products = new Map<string, any>()
-        const variants = new Map<string, any[]>()
-        const parts: string[][] = []
-        for (let i = 0; i < productIds.length; i += 150) parts.push(productIds.slice(i, i + 150))
-        const results = await Promise.all(parts.map(part => Promise.all([
-          supabase.from('products').select('id, cost_price, name_ar').in('id', part),
-          supabase.from('product_variants').select('id, product_id, primary_variant_id, unit_type, quantity_contained, purchase_price, is_default').in('product_id', part),
-        ])))
-        for (const [pRes, vRes] of results) {
-          for (const p of pRes.data || []) products.set(String((p as any).id), p)
-          for (const v of vRes.data || []) {
-            const k = String((v as any).product_id)
-            const list = variants.get(k)
-            if (list) list.push(v); else variants.set(k, [v])
-          }
-        }
-        if (!cancelled) setCosts({ products, variants })
+        const loaded = await loadSalesCosts(productIds)
+        if (!cancelled) setCosts(loaded)
       } catch (e) {
         console.warn('Costs could not be loaded:', e)
         if (!cancelled) setCosts({ products: new Map(), variants: new Map() })
@@ -124,26 +109,7 @@ export default function SalesPeriodReport({ invoices, from, to, periodName, onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productKey])
 
-  const unitCostOf = (it: any): number | null => {
-    if (!costs) return null
-    const pid = String(it?.product_id || '')
-    const unitType = String(it?.unit_type || 'unit')
-    const pvid = String(it?.primary_variant_id || '')
-    const vlist = costs.variants.get(pid) || []
-    const scoped = pvid ? vlist.filter(v => String(v.primary_variant_id || '') === pvid) : vlist
-    const sameUnit = (scoped.length ? scoped : vlist).find(v => String(v.unit_type || 'unit') === unitType)
-    if (sameUnit && num(sameUnit.purchase_price) > 0) return num(sameUnit.purchase_price)
-    const productCost = num(costs.products.get(pid)?.cost_price)
-    if (productCost > 0) {
-      if (unitType === 'carton') {
-        const carton = (scoped.length ? scoped : vlist).find(v => v.unit_type === 'carton')
-        const qc = num(carton?.quantity_contained)
-        return qc > 0 ? productCost * qc : null
-      }
-      return productCost
-    }
-    return null
-  }
+  const unitCostOf = (it: any): number | null => sharedUnitCostOf(costs, it)
 
   const report = useMemo(() => {
     let revenue = 0, paid = 0, remaining = 0, qty = 0, cost = 0, revenueWithCost = 0, lines = 0, linesWithoutCost = 0
@@ -174,9 +140,12 @@ export default function SalesPeriodReport({ invoices, from, to, periodName, onCl
       }
 
       let invProfit = 0
+      // Remise globale de la facture répartie sur les lignes (avant : la marge
+      // était calculée sur les lignes avant remise, donc surévaluée)
+      const lineFactor = invoiceLineFactor(inv)
       for (const it of (Array.isArray(inv.items) ? inv.items : [])) {
         const q = num(it.quantity)
-        const lineTotal = num(it.total ?? it.line_total ?? q * num(it.unit_price))
+        const lineTotal = num(it.total ?? it.line_total ?? q * num(it.unit_price)) * lineFactor
         qty += q
         lines += 1
         const key = `${it.product_id || it.product_name || it.product_name_ar}|${it.unit_type || 'unit'}`

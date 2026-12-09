@@ -43,7 +43,16 @@ export const paymentsNet = (payments?: any[] | null) => {
 
 export const invoiceTotal = (inv: any) => num(inv?.total_amount ?? inv?.final_amount)
 
-const isChequeInvoice = (inv: any) => ['check', 'cheque'].includes(String(inv?.payment_method || ''))
+const isChequeMethod = (m: any) => ['check', 'cheque'].includes(String(m || ''))
+export const isChequeInvoice = (inv: any) => isChequeMethod(inv?.payment_method)
+
+// Facture réglée (en tout ou partie) par chèque : méthode de la facture, ou au
+// moins un paiement chèque encaissé. Sert uniquement au suivi des chèques :
+// la dette, elle, est toujours le reste réel (invoiceRemaining), chèque ou non.
+export const hasChequePayment = (inv: any) =>
+  isChequeInvoice(inv) ||
+  (Array.isArray(inv?.payments) && inv.payments.some((p: any) =>
+    isChequeMethod(p?.payment_method) && String(p?.status || 'completed') === 'completed'))
 
 export const invoicePaid = (inv: any, payments: any[] | null | undefined = inv?.payments) => {
   const total = invoiceTotal(inv)

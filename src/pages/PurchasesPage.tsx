@@ -1523,9 +1523,10 @@ ${stockErr?.message || stockErr}`)
     setSaving(true)
     try {
       const amount = parseFloat(paymentForm.amount)
-      const newPaidAmount = selectedPurchase.paid_amount + amount
-      const newRemainingAmount = Math.max(0, selectedPurchase.total_amount - newPaidAmount)
-      const newPaymentStatus = newRemainingAmount === 0 ? 'paid' : (newPaidAmount > 0 ? 'partial' : 'pending')
+      const newPaidAmount = Math.round(((Number(selectedPurchase.paid_amount) || 0) + amount) * 100) / 100
+      const newRemainingAmount = Math.round(Math.max(0, selectedPurchase.total_amount - newPaidAmount) * 100) / 100
+      // Tolérance d'arrondi (0,1 + 0,2 ≠ 0,3) : sinon l'achat restait « partiel »
+      const newPaymentStatus = newRemainingAmount <= 0.009 ? 'paid' : (newPaidAmount > 0 ? 'partial' : 'pending')
 
       // Mettre à jour la facture
       await supabase
@@ -1698,11 +1699,16 @@ const updateEditItem = (index: number, field: keyof PurchaseLineItem, value: any
 
       const subtotalUpdated = updatedItems.reduce((sum, item) => sum + item.line_total, 0)
       const taxRate = editingPurchase.tax_rate || 0
-      const taxAmount = subtotalUpdated * (taxRate / 100)
-      const totalAmount = subtotalUpdated + taxAmount
+      // Même formule qu'à la création : (sous-total − remise) + TVA + transport.
+      // Avant, la modification perdait la remise et le transport enregistrés.
+      const keptDiscount = Number((editingPurchase as any).discount_amount) || 0
+      const keptTransport = Number((editingPurchase as any).transport_amount) || 0
+      const afterDiscount = Math.max(0, subtotalUpdated - keptDiscount)
+      const taxAmount = afterDiscount * (taxRate / 100)
+      const totalAmount = Math.round((afterDiscount + taxAmount + keptTransport) * 100) / 100
       const paidAmount = editingPurchase.paid_amount || 0
-      const remainingAmount = Math.max(0, totalAmount - paidAmount)
-      const paymentStatus = remainingAmount === 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending')
+      const remainingAmount = Math.round(Math.max(0, totalAmount - paidAmount) * 100) / 100
+      const paymentStatus = remainingAmount <= 0.009 ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending')
 
       // Ajuster stocks pour chaque produit selon delta
       for (const newItem of updatedItems) {
@@ -3185,8 +3191,9 @@ ${stockErr?.message || stockErr}`)
             {(() => {
               const newSubtotal = editPurchaseItems.reduce((sum, it) => sum + (Number(it.line_total) || 0), 0)
               const taxRate = editingPurchase.tax_rate || 0
-              const newTax = newSubtotal * (taxRate / 100)
-              const newTotal = newSubtotal + newTax
+              const afterDiscount = Math.max(0, newSubtotal - (Number((editingPurchase as any).discount_amount) || 0))
+              const newTax = afterDiscount * (taxRate / 100)
+              const newTotal = afterDiscount + newTax + (Number((editingPurchase as any).transport_amount) || 0)
               const paid = editingPurchase.paid_amount || 0
               const newRemaining = Math.max(0, newTotal - paid)
               return (

@@ -70,7 +70,9 @@ export default function CommercialPerformancePage() {
       if (ordersRes.error) throw ordersRes.error
       if (clientsRes.error) throw clientsRes.error
 
-      const orders = ordersRes.data || []
+      // Commandes annulées / refusées exclues du chiffre d'affaires
+      const allOrders = ordersRes.data || []
+      const orders = allOrders.filter(o => !['cancelled', 'canceled', 'rejected'].includes(String(o.status || '')))
       const clients = clientsRes.data || []
 
       const monthlyOrders = orders.filter(o => o.created_at.startsWith(currentMonth))

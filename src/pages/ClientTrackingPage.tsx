@@ -301,8 +301,10 @@ export default function ClientTrackingPage() {
         order.order_number,
         new Date(order.order_date).toLocaleDateString('ar-MA'),
         (order.final_amount || order.total_amount || 0).toFixed(2),
-        (order.payments?.reduce((sum, p) => sum + (p.amount || 0), 0) || 0).toFixed(2),
-        ((order.final_amount || order.total_amount || 0) - (order.payments?.reduce((sum, p) => sum + (p.amount || 0), 0) || 0)).toFixed(2),
+        // Payé / reste de la règle commune (avant : total − TOUS les paiements,
+        // annulés et remboursés compris)
+        Number((order as any).paid_amount || 0).toFixed(2),
+        Number((order as any).remaining_amount || 0).toFixed(2),
         order.payment_status,
         (order.items?.length || 0)
       ])
@@ -628,7 +630,7 @@ export default function ClientTrackingPage() {
               <div className="bg-gray-50 rounded-lg p-3 text-sm">
                 <p className="text-gray-600">فاتورة: <span className="font-bold">{paymentInvoice.order_number}</span></p>
                 <p className="text-gray-600">المبلغ الإجمالي: <span className="font-bold">{(paymentInvoice.final_amount || paymentInvoice.total_amount || 0).toFixed(2)} MAD</span></p>
-                <p className="text-red-600 font-bold">المتبقي: {((paymentInvoice.final_amount || paymentInvoice.total_amount || 0) - (paymentInvoice.payments || []).reduce((sum, p) => sum + (p.amount || 0), 0)).toFixed(2)} MAD</p>
+                <p className="text-red-600 font-bold">المتبقي: {Number((paymentInvoice as any).remaining_amount || 0).toFixed(2)} MAD</p>
               </div>
 
               <div>

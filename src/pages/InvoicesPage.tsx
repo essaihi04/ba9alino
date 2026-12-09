@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { markUnpaid, fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
+import { markUnpaid, fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
 import ListSearchInput from '../components/ListSearchInput'
@@ -395,7 +395,9 @@ export default function InvoicesPage() {
           ? 'paid'
           : (computedPaidAmount > 0 ? 'partial' : 'unpaid')
 
-        const finalPaymentStatus = (invoice.payment_status === 'credit')
+        // Une facture soldée est « payée », même si son statut d'origine était
+        // « credit » (avant, elle restait affichée en crédit après paiement)
+        const finalPaymentStatus = (invoice.payment_status === 'credit' && computedRemaining > 0.009)
           ? 'credit'
           : computedPaymentStatus
 
@@ -422,11 +424,14 @@ export default function InvoicesPage() {
   }
 
   // Calculer les statistiques
+  // Montants : factures réelles seulement (hors brouillons / annulées), comme
+  // la page الديون. Avant, une facture annulée non payée gonflait le « reste ».
+  const billableInvoices = invoices.filter(isBillableInvoice)
   const stats = {
     totalInvoices: invoices.length,
-    totalAmount: invoices.reduce((sum, inv) => sum + (inv.total_amount || 0), 0),
-    paidAmount: invoices.reduce((sum, inv) => sum + (inv.paid_amount || 0), 0),
-    remainingAmount: invoices.reduce((sum, inv) => sum + (inv.remaining_amount || 0), 0),
+    totalAmount: billableInvoices.reduce((sum, inv) => sum + (inv.total_amount || 0), 0),
+    paidAmount: billableInvoices.reduce((sum, inv) => sum + (inv.paid_amount || 0), 0),
+    remainingAmount: billableInvoices.reduce((sum, inv) => sum + (inv.remaining_amount || 0), 0),
     paidCount: invoices.filter(inv => (inv.payment_status || '') === 'paid').length,
     partialCount: invoices.filter(inv => (inv.payment_status || '') === 'partial').length,
     creditCount: invoices.filter(inv => (inv.payment_status || '') === 'credit').length,

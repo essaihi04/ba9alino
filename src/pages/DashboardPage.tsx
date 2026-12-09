@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ShoppingCart, DollarSign, AlertCircle, TrendingUp, Package, Users, TrendingDown, CreditCard, FileText, Calendar } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { invoicePaid, invoiceRemaining, isBillableInvoice } from '../lib/invoiceBalance'
+import { invoicePaid, invoiceRemaining, isBillableInvoice, hasChequePayment } from '../lib/invoiceBalance'
+import { loadSalesCosts, salesProfit, localDay } from '../lib/salesProfit'
 
 export default function DashboardPage() {
   const navigate = useNavigate()
@@ -60,19 +61,19 @@ export default function DashboardPage() {
   const fetchDashboardData = async () => {
     setLoading(true)
     try {
+      // Dates LOCALES (toISOString() donnait la date UTC : le 1er du mois
+      // devenait le dernier jour du mois précédent au Maroc)
       const today = new Date()
-      const todayStr = today.toISOString().split('T')[0]
-      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0]
-      const tomorrowStr = new Date(today.getTime() + 86400000).toISOString().split('T')[0]
+      const todayStr = localDay(today)
+      const monthStart = localDay(new Date(today.getFullYear(), today.getMonth(), 1))
 
       console.log('Dashboard fetch - Today:', todayStr, 'Month start:', monthStart)
 
       // 1. Ventes du jour
       const { data: todayInvoices, error: err1 } = await supabase
         .from('invoices')
-        .select('total_amount, status')
-        .gte('created_at', todayStr)
-        .lt('created_at', tomorrowStr)
+        .select('total_amount, status, items')
+        .eq('invoice_date', todayStr)
 
       if (err1) console.error('❌ Invoices error:', err1)
       else console.log('✅ Invoices fetched:', todayInvoices?.length)
@@ -83,7 +84,12 @@ export default function DashboardPage() {
       const todaySalesCount = todayBillable.length
 
       // 2. Bénéfice du jour
-      const todayProfit = todaySales * 0.3
+      // 2. Bénéfice du jour : ventes − coût d'achat réel des lignes (même calcul
+      // que le rapport des ventes ; avant : 30 % fixe des ventes)
+      const todayProductIds = Array.from(new Set(todayBillable.flatMap((inv: any) =>
+        (Array.isArray(inv.items) ? inv.items : []).map((it: any) => String(it?.product_id || '')).filter(Boolean))))
+      const todayCosts = todayProductIds.length ? await loadSalesCosts(todayProductIds) : null
+      const todayProfit = salesProfit(todayBillable, todayCosts).profit
 
       // 3. Crédits clients
       const { data: allInvoices, error: err2 } = await supabase
@@ -97,12 +103,10 @@ export default function DashboardPage() {
       // facture (règle commune), hors brouillons/annulées et hors chèques
       // (suivis à part). Avant : seuls les statuts sent/partial comptaient et
       // le payé ne tenait pas compte des paiements faits ailleurs.
-      const isChequeInv = (inv: any) => {
-        const method = inv.payment_method || inv.payments?.[0]?.payment_method
-        return method === 'check' || method === 'cheque'
-      }
+      // Même règle que الديون : le reste réel, chèque ou non (un chèque non
+      // encaissé couvre sa part, un chèque rejeté redevient dette).
       const debtInvoices = (allInvoices || []).filter((inv: any) =>
-        isBillableInvoice(inv) && !isChequeInv(inv) && invoiceRemaining(inv) > 0.009)
+        isBillableInvoice(inv) && invoiceRemaining(inv) > 0.009)
       const totalCredits = debtInvoices.reduce((sum, inv: any) => sum + invoiceRemaining(inv), 0)
 
       // 4. Stock faible
@@ -119,21 +123,35 @@ export default function DashboardPage() {
       // 5. Dettes fournisseurs
       const { data: purchases, error: err4 } = await supabase
         .from('purchases')
-        .select('total_amount')
+        .select('supplier_id, total_amount, paid_amount')
+        .eq('status', 'received')
 
       if (err4) console.error('❌ Purchases error:', err4)
       else console.log('✅ Purchases fetched:', purchases?.length)
 
       const { data: payments, error: err5 } = await supabase
         .from('supplier_payments')
-        .select('amount')
+        .select('supplier_id, amount')
 
       if (err5) console.error('❌ Payments error:', err5)
       else console.log('✅ Payments fetched:', payments?.length)
 
-      const totalPurchases = purchases?.reduce((sum, p) => sum + (p.total_amount || 0), 0) || 0
-      const totalPayments = payments?.reduce((sum, p) => sum + (p.amount || 0), 0) || 0
-      const supplierDebts = Math.max(0, totalPurchases - totalPayments)
+      // Même calcul que la page ديون الموردين : par fournisseur, ancien crédit +
+      // achats reçus − (payé sur les achats + paiements généraux) ; seuls les
+      // restes positifs sont des dettes.
+      const { data: supplierRows } = await supabase.from('suppliers').select('id, opening_balance')
+      const debtBySupplier = new Map<string, number>()
+      const addDebt = (id: any, v: number) => {
+        const k = String(id || '')
+        debtBySupplier.set(k, (debtBySupplier.get(k) || 0) + v)
+      }
+      for (const s of supplierRows || []) addDebt((s as any).id, Number((s as any).opening_balance) || 0)
+      for (const p of purchases || []) {
+        const total = Number((p as any).total_amount) || 0
+        addDebt((p as any).supplier_id, total - Math.min(Math.max(Number((p as any).paid_amount) || 0, 0), total))
+      }
+      for (const p of payments || []) addDebt((p as any).supplier_id, -(Number((p as any).amount) || 0))
+      const supplierDebts = Array.from(debtBySupplier.values()).reduce((sum, v) => sum + Math.max(0, v), 0)
 
       // 6. Dépenses du mois (expenses + salaires)
       const [monthExpensesRes, salaryPaymentsRes] = await Promise.all([
@@ -177,6 +195,7 @@ export default function DashboardPage() {
         .select(`
           purchase_number,
           total_amount,
+          paid_amount,
           payment_type,
           check_number,
           bank_name,
@@ -196,11 +215,14 @@ export default function DashboardPage() {
           if (!dueDate) return null
           const daysOverdue = Math.floor((new Date(todayStr).getTime() - new Date(dueDate).getTime()) / (1000 * 60 * 60 * 24))
           if (daysOverdue < 0) return null
+          // Reste réellement dû (avant : le total, même si l'achat était payé)
+          const due = Math.max(0, Number(p.total_amount || 0) - Number(p.paid_amount || 0))
+          if (due <= 0.009) return null
           return {
             purchaseNumber: p.purchase_number,
             supplierName: p.supplier?.name_ar || 'غير محدد',
             paymentType: p.payment_type,
-            amount: Number(p.total_amount || 0),
+            amount: due,
             dueDate,
             checkNumber: p.check_number || undefined,
             bankName: p.bank_name || undefined,
@@ -239,17 +261,15 @@ export default function DashboardPage() {
           client_name,
           company_name_ar,
           client:clients(company_name_ar),
-          payments(payment_method, check_number, check_deposit_date)
+          status,
+          payments(payment_method, status, check_number, check_deposit_date)
         `)
         .order('created_at', { ascending: false })
         .limit(200)
 
       if (err8) console.error('❌ Cheque invoices error:', err8)
 
-      const chequeInvoices = (chequeInvoicesRaw || []).filter((inv: any) => {
-        const method = inv.payment_method || inv.payments?.[0]?.payment_method
-        return method === 'check' || method === 'cheque'
-      })
+      const chequeInvoices = (chequeInvoicesRaw || []).filter((inv: any) => isBillableInvoice(inv) && hasChequePayment(inv))
 
       const chequesCount = chequeInvoices.length
       const chequesTotal = chequeInvoices.reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0)

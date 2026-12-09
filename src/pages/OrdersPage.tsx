@@ -1401,9 +1401,13 @@ export default function OrdersPage() {
         phone: orderData.phone,
         delivery_address: orderData.delivery_address,
         warehouse_id: orderData.warehouse_id,
-        subtotal: calculateSubtotal(),
+        // Total enregistré = total affiché (coupon et TVA compris). Avant, la
+        // somme brute des lignes était enregistrée : le client voyait 1080 et
+        // la commande valait 1000.
+        subtotal: orderTotal,
+        discount_amount: Math.round(Math.max(0, orderTotal - calculateSubtotal()) * 100) / 100,
         tax_amount: calculateTVA(),
-        total_amount: orderTotal,
+        total_amount: Math.round(calculateOrderTotal() * 100) / 100,
         status: 'pending',
         payment_status: 'unpaid',
         payment_method: null,

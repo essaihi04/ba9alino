@@ -425,6 +425,17 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           }
         })
         
+        // Remise de la commande conservée : convertie en % pour que tout
+        // recalcul (recalcInvoiceTotals) la garde. Avant, elle était ignorée :
+        // une commande de 1000 − 50 était vendue 1000 en caisse.
+        const loadedSubtotal = invoiceLines.reduce((sum: number, line: any) => sum + line.total, 0)
+        const loadedDiscountAmount = Math.max(0, Number(data.discount_amount) || 0)
+        const loadedDiscountPercent = Number(data.discount_percent) > 0
+          ? Number(data.discount_percent)
+          : (loadedSubtotal > 0 && loadedDiscountAmount > 0 ? Math.min(100, (loadedDiscountAmount / loadedSubtotal) * 100) : 0)
+        const loadedDiscount = loadedSubtotal * (loadedDiscountPercent / 100)
+        const loadedTotal = Math.max(0, loadedSubtotal - loadedDiscount)
+
         // Create new invoice with loaded lines
         const newInvoice = {
           id: data.invoiceId || `temp_${Date.now()}`,
@@ -435,12 +446,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           order_number: data.order_number || null,
           status: 'draft' as const,
           lines: invoiceLines,
-          subtotal: invoiceLines.reduce((sum: number, line: any) => sum + line.total, 0),
-          total_amount: invoiceLines.reduce((sum: number, line: any) => sum + line.total, 0),
-          discount_percent: data.discount_percent || 0,
-          discount_amount: data.discount_amount || 0,
+          subtotal: loadedSubtotal,
+          total_amount: loadedTotal,
+          discount_percent: loadedDiscountPercent,
+          discount_amount: loadedDiscount,
           paid_amount: data.paid_amount || 0,
-          remaining_amount: invoiceLines.reduce((sum: number, line: any) => sum + line.total, 0) - (data.paid_amount || 0),
+          remaining_amount: loadedTotal - (data.paid_amount || 0),
           created_at: data.created_at || new Date().toISOString(),
           validated_at: undefined,
           enable_tva: false,
@@ -2870,7 +2881,14 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       // Fixer explicitement paid_amount selon le mode de paiement avant de sauvegarder
       const isDebtSale = paymentMethod === 'debt'
-      const totalDue = Number(currentInvoice.total_amount || 0)
+      // Facture avec TVA : le montant dû et enregistré est le TTC (avant, le
+      // ticket imprimait le TTC mais la vente et la caisse gardaient le HT).
+      // currentInvoice.total_amount reste HT (le ticket y ajoute la TVA).
+      const totalHT = Number(currentInvoice.total_amount || 0)
+      const totalDue = Math.round(calculateWithTVA(totalHT) * 100) / 100
+      const tvaFields = enableTVA
+        ? { tax_rate: tvaRate, tax_amount: Math.round((totalDue - totalHT) * 100) / 100 }
+        : {}
       if (isDebtSale) {
         // Vente à crédit : déjà payé (acompte / reprise) ou avance saisie maintenant
         const advanceNow = Math.max(0, Number(paidAmount) || 0)
@@ -2893,10 +2911,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         order_number: currentInvoice.order_number || null,
         client_id: clientId,
         client_name: resolvedClientName,
-        invoice_date: orderDateForInvoice || new Date().toISOString(),
+        // Jour local (colonne date) : toISOString() donnait la veille entre 0 h et 1 h
+        invoice_date: orderDateForInvoice || (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })(),
         due_date: new Date().toISOString(),
         subtotal: currentInvoice.subtotal,
-        total_amount: currentInvoice.total_amount,
+        total_amount: totalDue,
+        ...tvaFields,
         ...(includeDiscounts
           ? {
               discount_percent: currentInvoice.discount_percent || 0,
@@ -2904,6 +2924,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             }
           : {}),
         paid_amount: currentInvoice.paid_amount,
+        // Vente par chèque : la facture suit le statut du chèque (encaissé /
+        // rejeté) dans الديون ; sans cela un chèque rejeté restait « payé ».
+        ...(paymentMethod === 'check' ? { payment_method: 'check' } : {}),
         cash_session_id: cashSession.id,
         // Priorité au vendeur d'origine de la commande (le caissier sinon)
         employee_id: orderEmployeeId || cashSession.employee_id,
@@ -3031,7 +3054,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (invoice?.id) {
         const { error: balErr } = await saveInvoicePaid(
           invoice.id,
-          Number(currentInvoice.total_amount || 0),
+          totalDue,
           Number(currentInvoice.paid_amount || 0),
           derivedInvoiceStatus,
           null
@@ -3120,9 +3143,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       if (currentInvoice.order_id) {
         const activeLines = currentInvoice.lines?.filter(line => !line.deleted) || []
-        const nextOrderTotal = Number(currentInvoice.total_amount || 0)
+        const nextOrderTotal = totalDue
         const nextPaidAmount = Number(currentInvoice.paid_amount || 0)
-        const nextPaymentStatus = nextPaidAmount >= nextOrderTotal
+        const nextPaymentStatus = nextPaidAmount >= nextOrderTotal - 0.009
           ? 'paid'
           : nextPaidAmount > 0
             ? 'partial'

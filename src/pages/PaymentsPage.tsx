@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber } from '../lib/invoiceBalance'
+import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
@@ -119,6 +119,8 @@ export default function PaymentsPage() {
 
         return {
           ...invoice,
+          // Statut d'origine (brouillon / annulée) gardé pour les totaux
+          billable: isBillableInvoice(invoice),
           paid_amount: computedPaidAmount,
           remaining_amount: computedRemaining,
           payment_method: latestPayment?.payment_method || null,
@@ -347,9 +349,11 @@ export default function PaymentsPage() {
     }
   }
 
-  const totalUnpaid = invoices.reduce((sum, inv) => sum + (inv.remaining_amount || 0), 0)
-  const unpaidCount = invoices.filter(inv => (inv.remaining_amount || 0) > 0).length
-  const totalPaid = invoices.reduce((sum, inv) => sum + (inv.paid_amount || 0), 0)
+  // Totaux hors brouillons / factures annulées (même règle que الديون)
+  const billableInvoices = invoices.filter((inv: any) => inv.billable !== false)
+  const totalUnpaid = billableInvoices.reduce((sum, inv) => sum + (inv.remaining_amount || 0), 0)
+  const unpaidCount = billableInvoices.filter(inv => (inv.remaining_amount || 0) > 0.009).length
+  const totalPaid = billableInvoices.reduce((sum, inv) => sum + (inv.paid_amount || 0), 0)
 
   const getPaymentTypeDisplay = (paymentMethod: string | null | undefined) => {
     if (!paymentMethod) return '-'

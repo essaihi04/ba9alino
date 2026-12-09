@@ -3,7 +3,7 @@ import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, C
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { searchMatches } from '../utils/searchNormalize'
-import { invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, saveInvoicePaid } from '../lib/invoiceBalance'
+import { invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, saveInvoicePaid, hasChequePayment } from '../lib/invoiceBalance'
 
 const toInputDateValue = (value?: string | null) => {
   if (!value) return ''
@@ -134,23 +134,15 @@ export default function CreditsPage() {
         console.log('🔍 Processing', invoices.length, 'invoices for credits')
         
         // Séparer les factures payées par chèque des autres
-        const chequePaid = invoices.filter(invoice => {
-          const method = invoice.payment_method || invoice.payments?.[0]?.payment_method
-          return method === 'check' || method === 'cheque'
-        })
+        const chequePaid = invoices.filter(invoice => isBillableInvoice(invoice) && hasChequePayment(invoice))
         
         // Filtrer les factures non soldées côté client (dettes)
         const unpaidInvoices = invoices.filter(invoice => {
           if (!isBillableInvoice(invoice)) return false
-          const remaining = invoiceRemaining(invoice)
-          const method = invoice.payment_method || invoice.payments?.[0]?.payment_method
-          // Seul le solde réel compte (un statut « partial/credit » resté en
-          // place après paiement complet affichait une fausse dette)
-          const isUnpaid = remaining > 0.009
-          
-          console.log(`💳 Invoice ${invoice.invoice_number}: status=${invoice.payment_status}, remaining=${remaining}, isUnpaid=${isUnpaid}`)
-          
-          return isUnpaid && method !== 'check' && method !== 'cheque'
+          // Seul le solde réel compte, chèque ou non : un chèque non encaissé
+          // couvre sa part ; un chèque rejeté (payé remis à 0) redevient dette.
+          // Avant, un 1er paiement par chèque retirait TOUTE la facture des dettes.
+          return invoiceRemaining(invoice) > 0.009
         })
 
         const unpaidInvoicesWithDetails = unpaidInvoices.map(invoice => ({
@@ -544,6 +536,11 @@ export default function CreditsPage() {
       const { error: updateError } = await saveInvoicePaid(
         invoiceId, totalAmount, actualPaidAmount, (invoice as any).status, (invoice as any).order_id
       )
+      // Marquer la facture « chèque » : son payé suit alors le statut du chèque
+      // (sinon la ligne de paiement chèque la laissait payée même rejeté).
+      if (!updateError) {
+        await supabase.from('invoices').update({ payment_method: 'check' }).eq('id', invoiceId)
+      }
 
       if (updateError) {
         console.error('Error updating invoice status:', updateError)

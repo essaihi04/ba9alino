@@ -68,7 +68,7 @@ export default function CommercialDashboardPage() {
       // Commandes du jour
       const { data: todayOrders, error: todayError } = await supabase
         .from('orders')
-        .select('total_amount')
+        .select('total_amount, status')
         .eq('created_by', commercialId)
         .gte('created_at', today)
 
@@ -121,7 +121,9 @@ export default function CommercialDashboardPage() {
       setStats({
         todayOrders: todayOrders?.length || 0,
         pendingOrders: pendingOrders?.length || 0,
-        todayRevenue: todayOrders?.reduce((sum, o) => sum + (o.total_amount || 0), 0) || 0,
+        // Commandes annulées / refusées : pas de chiffre d'affaires
+        todayRevenue: todayOrders?.filter((o: any) => !['cancelled', 'canceled', 'rejected'].includes(String(o.status || '')))
+          .reduce((sum, o) => sum + (o.total_amount || 0), 0) || 0,
         myClients: myClients?.length || 0
       })
       

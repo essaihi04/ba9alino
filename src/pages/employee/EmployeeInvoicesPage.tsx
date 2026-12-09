@@ -118,7 +118,9 @@ export default function EmployeeInvoicesPage() {
           ? 'paid'
           : (computedPaidAmount > 0 ? 'partial' : 'unpaid')
 
-        const finalPaymentStatus = (invoice.payment_status === 'credit')
+        // Une facture soldée est « payée », même si son statut d'origine était
+        // « credit » (avant, elle restait affichée en crédit après paiement)
+        const finalPaymentStatus = (invoice.payment_status === 'credit' && computedRemaining > 0.009)
           ? 'credit'
           : computedPaymentStatus
 

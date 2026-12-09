@@ -175,8 +175,11 @@ export default function SellerStatsPage() {
       const bal = real.length ? await fetchOrderBalances(real) : new Map()
       const simple = new Map<string, { total: number; paid: number; remaining: number }>()
       for (const o of real) {
-        const total = Number(o.final_amount || o.total_amount) || 0
         const b: any = bal.get(o.id)
+        // Total de la facture quand elle existe (même règle que la page
+        // Commandes) : une commande vendue plus cher en caisse gardait sinon
+        // un faux reste à 0
+        const total = b && Number(b.total) > 0 ? Number(b.total) : (Number(o.total_amount) || 0)
         let paid = b ? Number(b.paid) || 0 : 0
         // Anciennes commandes : l'état saisi à la main fait foi (comme la page Commandes)
         if (isLegacyOrder(o)) {
@@ -340,7 +343,7 @@ export default function SellerStatsPage() {
     if (printParts.orders) parts.push(sec('الطلبات', `
       <table style="width:100%;border-collapse:collapse;font-size:11px;">
         <tr><th style="${th}">الرقم</th><th style="${th}">التاريخ</th><th style="${th}">الزبون</th><th style="${th}">الحالة</th><th style="${th}">المجموع</th><th style="${th}">الباقي</th></tr>
-        ${orders.filter(o => o.status !== 'cancelled').map(o => { const b = balances.get(o.id); return `<tr><td style="${td}">${esc(o.order_number)}</td><td style="${td}">${String(o.order_date || '').slice(0, 10)}</td><td style="${td}">${esc(o.client?.company_name_ar || '')}</td><td style="${td}">${esc(o.status)}</td><td style="${td}">${money(Number(o.final_amount || o.total_amount) || 0)}</td><td style="${td}">${b ? money(b.remaining) : '-'}</td></tr>` }).join('')}
+        ${orders.filter(o => o.status !== 'cancelled').map(o => { const b = balances.get(o.id); return `<tr><td style="${td}">${esc(o.order_number)}</td><td style="${td}">${String(o.order_date || '').slice(0, 10)}</td><td style="${td}">${esc(o.client?.company_name_ar || '')}</td><td style="${td}">${esc(o.status)}</td><td style="${td}">${money(b ? b.total : (Number(o.total_amount) || 0))}</td><td style="${td}">${b ? money(b.remaining) : '-'}</td></tr>` }).join('')}
       </table>`))
     if (printParts.payout) parts.push(sec('المستحقات', `
       <table style="width:60%;border-collapse:collapse;">

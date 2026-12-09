@@ -94,7 +94,8 @@ export default function CommercialPaymentsPage() {
             company_name_ar,
             contact_person_name,
             credit_limit
-          )
+          ),
+          payments (amount, status, order_id, payment_method)
         `)
         .eq('client_id', clientId)
         .order('created_at', { ascending: false })
