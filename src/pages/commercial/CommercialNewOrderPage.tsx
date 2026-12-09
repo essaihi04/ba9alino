@@ -17,6 +17,7 @@ import {
   tierPricesOf,
   unitLabel,
 } from '../../utils/units'
+import { isProductCacheFresh, onProductsChanged } from '../../lib/productSync'
 import { SALE_UNIT_ICONS } from '../../components/SaleUnitsEditor'
 
 const PAGE_SIZE = 60
@@ -372,6 +373,12 @@ export default function CommercialNewOrderPage() {
     }
   }
 
+  // Produit modifié ailleurs (page Produits, caisse) : recharger sans cache.
+  useEffect(() => onProductsChanged(() => {
+    const cid = localStorage.getItem('commercial_id')
+    if (cid) loadData(cid, true)
+  }), [])
+
   // Reload on tab focus (debounced via loadingRef)
   useEffect(() => {
     const handleVisibility = () => {
@@ -390,11 +397,10 @@ export default function CommercialNewOrderPage() {
     setLoading(true)
     try {
       if (!forceRefresh) {
-        const now = Date.now()
         if (
           commercialNewOrderMemoryCache &&
           commercialNewOrderMemoryCache.commercialId === commercialId &&
-          now - commercialNewOrderMemoryCache.ts < CACHE_TTL_MS
+          isProductCacheFresh(commercialNewOrderMemoryCache.ts, CACHE_TTL_MS)
         ) {
           applyCachedData(commercialNewOrderMemoryCache)
           return
@@ -408,7 +414,7 @@ export default function CommercialNewOrderPage() {
               const isValid =
                 typeof parsed?.ts === 'number' &&
                 parsed?.commercialId === commercialId &&
-                now - parsed.ts < CACHE_TTL_MS &&
+                isProductCacheFresh(parsed.ts, CACHE_TTL_MS) &&
                 Array.isArray(parsed?.products) &&
                 Array.isArray(parsed?.categories) &&
                 Array.isArray(parsed?.clients) &&

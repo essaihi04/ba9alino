@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { BarcodeScanner } from './BarcodeScanner'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from './SaleUnitsEditor'
+import { markProductsChanged } from '../lib/productSync'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
 import { normalizeUnitType, tierPricesOf } from '../utils/units'
 
@@ -79,18 +80,7 @@ const emptyForm = {
 
 // Invalide le cache des produits utilisé par la caisse (POSPage) afin que
 // les modifications (image, prix, nom...) apparaissent sans rafraîchir la page.
-const invalidateProductCaches = () => {
-  try {
-    const keysToRemove: string[] = []
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i)
-      if (k && k.includes('pos_products_cache')) keysToRemove.push(k)
-    }
-    keysToRemove.forEach((k) => sessionStorage.removeItem(k))
-  } catch (e) {
-    console.warn('Could not invalidate product caches:', e)
-  }
-}
+const invalidateProductCaches = () => markProductsChanged()
 
 export default function ProductFormModal({ isOpen, mode, productId, onClose, onSaved }: ProductFormModalProps) {
   const [categories, setCategories] = useState<Category[]>([])

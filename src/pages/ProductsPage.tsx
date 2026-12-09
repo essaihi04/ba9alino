@@ -2,7 +2,8 @@ import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { Search, Plus, Package, Edit2, AlertCircle, TrendingUp, Upload, Barcode, Trash2, Box, ChevronLeft, ChevronRight } from 'lucide-react'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from '../components/SaleUnitsEditor'
-import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
+import { isProductCacheFresh, markProductsChanged } from '../lib/productSync'
+import { saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
 import { normalizeUnitType, tierPricesOf } from '../utils/units'
 import { supabase } from '../lib/supabase'
 import * as XLSX from 'xlsx'
@@ -263,7 +264,7 @@ export default function ProductsPage() {
       if (!forceRefresh) {
         if (
           productsMemoryCache &&
-          Date.now() - productsMemoryCache.ts < PRODUCTS_CACHE_TTL_MS
+          isProductCacheFresh(productsMemoryCache.ts, PRODUCTS_CACHE_TTL_MS)
         ) {
           setProducts(productsMemoryCache.products || [])
           lastLoadRef.current = Date.now()
@@ -275,8 +276,7 @@ export default function ProductsPage() {
           if (rawCache) {
             const parsed = JSON.parse(rawCache) as { ts?: number; products?: Product[] }
             const isValid =
-              typeof parsed?.ts === 'number' &&
-              Date.now() - parsed.ts < PRODUCTS_CACHE_TTL_MS &&
+              isProductCacheFresh(parsed?.ts, PRODUCTS_CACHE_TTL_MS) &&
               Array.isArray(parsed?.products)
 
             if (isValid) {
@@ -869,6 +869,7 @@ export default function ProductsPage() {
         .in('id', ids)
 
       if (error) throw error
+      markProductsChanged()
       await loadProducts(true)
       await loadCategories()
       clearSelection()
@@ -914,6 +915,7 @@ export default function ProductsPage() {
         if (error) throw error
       }
 
+      markProductsChanged()
       await loadProducts(true)
       clearSelection()
       alert('✅ تم حذف/أرشفة المنتجات')
@@ -1002,6 +1004,7 @@ export default function ProductsPage() {
 
       await propagatePriceToVariants(selectedProduct.id, 'price_a', parseFloat(editPrice))
 
+      markProductsChanged()
       await loadProducts(true)
       setShowEditModal(false)
       setSelectedProduct(null)
@@ -1094,6 +1097,7 @@ export default function ProductsPage() {
         })
         .eq('id', selectedProduct.id)
 
+      markProductsChanged()
       await loadProducts(true)
       setShowStockModal(false)
       setSelectedProduct(null)
@@ -1261,6 +1265,7 @@ export default function ProductsPage() {
         }
       }
 
+      markProductsChanged()
       await loadProducts(true)
       setFormData({
         name_ar: '',
@@ -1564,6 +1569,7 @@ export default function ProductsPage() {
               setBarcodeInput('')
               setBarcodeLookupError(null)
               setBarcodeLookupResult(null)
+              markProductsChanged()
               await loadProducts(true)
               return
             } else {
@@ -1711,6 +1717,7 @@ export default function ProductsPage() {
       setBarcodeLookupResult(null)
       
       alert('✅ تم إضافة المنتج بنجاح')
+      markProductsChanged()
       await loadProducts(true)
     } catch (error) {
       console.error('Error adding product:', error)
@@ -1754,12 +1761,8 @@ export default function ProductsPage() {
 
         await propagatePriceToVariants(productId, priceField, numValue)
 
-        // La caisse garde les produits en cache (sessionStorage) : l'invalider
-        try {
-          Object.keys(sessionStorage).forEach(k => {
-            if (k.includes('pos_products_cache')) sessionStorage.removeItem(k)
-          })
-        } catch {}
+        // Caisse et commercial gardent les produits en cache : les prévenir.
+        markProductsChanged()
       } catch (error) {
         console.error('Error updating price:', error)
         alert(`❌ خطأ في تحديث السعر: ${error instanceof Error ? error.message : 'Erreur inconnue'}`)
@@ -1934,6 +1937,7 @@ export default function ProductsPage() {
       }
 
       setImportProgress(null)
+      markProductsChanged()
       await loadProducts(true)
       await loadCategories()
 

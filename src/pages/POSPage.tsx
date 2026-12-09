@@ -21,6 +21,7 @@ import {
   saleBaseFactor,
   unitLabel,
 } from '../utils/units'
+import { isProductCacheFresh, markProductsChanged, onProductsChanged } from '../lib/productSync'
 import { computePurchaseLots, type PurchaseLot } from '../utils/purchaseLots'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
 import { 
@@ -984,8 +985,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               packagingFlat?: PackagingVariant[]
             }
             const isValid =
-              typeof parsed?.ts === 'number' &&
-              Date.now() - parsed.ts < PRODUCTS_CACHE_TTL_MS &&
+              isProductCacheFresh(parsed?.ts, PRODUCTS_CACHE_TTL_MS) &&
               Array.isArray(parsed?.products)
 
             if (isValid) {
@@ -1780,6 +1780,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (error) throw error
       if (!data || data.length === 0) throw new Error('0 ligne mise à jour (permissions)')
     }
+    markProductsChanged()
     await loadProducts(true)
   }
 
@@ -2392,6 +2393,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     setEditLinePricingTier((line.pricing_tier as any) || 'auto')
     setShowEditInvoiceLineModal(true)
   }
+
+  // Produit modifié dans un autre onglet (page Produits…) : recharger le catalogue.
+  useEffect(() => onProductsChanged(() => { loadProducts(true) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [])
 
   // Stock restant par prix d'achat pour le produit de la ligne ouverte.
   useEffect(() => {
