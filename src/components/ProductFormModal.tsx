@@ -3,6 +3,9 @@ import { Barcode, Box, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { BarcodeScanner } from './BarcodeScanner'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
+import SaleUnitsEditor from './SaleUnitsEditor'
+import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
+import { normalizeUnitType, tierPricesOf } from '../utils/units'
 
 // =====================================================================
 //  ProductFormModal — formulaire d'ajout / modification de produit
@@ -73,17 +76,6 @@ const emptyForm = {
   quantity_in_stock: '0',
   image_url: '',
 }
-
-const unitTypes = [
-  { value: 'unit', label: 'وحدة' },
-  { value: 'kilo', label: 'كيلو' },
-  { value: 'kg', label: 'كيلو' },
-  { value: 'litre', label: 'لتر' },
-  { value: 'carton', label: 'كرتون' },
-  { value: 'pack', label: 'باك' },
-  { value: 'palette', label: 'بالط' },
-  { value: 'sac', label: 'كيس' },
-]
 
 // Invalide le cache des produits utilisé par la caisse (POSPage) afin que
 // les modifications (image, prix, nom...) apparaissent sans rafraîchir la page.
@@ -354,17 +346,6 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
     })
   }
 
-  const updateVariant = (index: number, field: keyof ProductVariant, value: any) => {
-    setVariants((prev) => {
-      const updated = [...prev]
-      updated[index] = { ...updated[index], [field]: value }
-      if (field === 'is_default' && value === true) {
-        updated.forEach((v, i) => { if (i !== index) v.is_default = false })
-      }
-      return updated
-    })
-  }
-
   // ---- Chargement du produit a editer -------------------------------
   const loadProductForEdit = async (id: string) => {
     setLoadingEdit(true)
@@ -415,7 +396,10 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
           .eq('product_id', id)
           .order('is_default', { ascending: false })
         if (!vErr && variantsData) {
-          const filtered = variantsData.filter((v) => {
+          const filtered = variantsData
+            .filter((v) => v.is_active !== false)
+            .map((v) => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
+            .filter((v) => {
             if (v.unit_type !== 'kilo') return true
             const qc = v.quantity_contained === null || v.quantity_contained === undefined ? null : Number(v.quantity_contained)
             if (!qc) return true
@@ -624,6 +608,11 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
   const handleEditProduct = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!productId) return
+    const saleUnitsError = validateSaleUnits(variants)
+    if (saleUnitsError) {
+      alert(saleUnitsError)
+      return
+    }
     setIsSavingProduct(true)
     try {
       const activePrimary = primaryVariants.filter((v) => v.is_active !== false)
@@ -733,33 +722,14 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         }
       }
 
-      // Variantes (vendeur): on met a jour le lien primary/unite sans toucher
-      // au stock ni au prix d'achat (geres par les achats).
-      {
-        const { data: existingVariants } = await supabase.from('product_variants').select('id').eq('product_id', productId)
-        const existingIds = (existingVariants || []).map((v) => v.id)
-        const currentIds = variants.filter((v) => v.id).map((v) => v.id)
-        const toDelete = existingIds.filter((id) => !currentIds.includes(id))
-        if (toDelete.length > 0) {
-          await supabase.from('product_variants').delete().in('id', toDelete)
-        }
-        // IMPORTANT: product_primary_variants est une VUE (sans filtre) de
-        // product_variants → les lignes chargées dans `primaryVariants` ET dans
-        // `variants` sont PHYSIQUEMENT LES MÊMES. La passe "variantes primaires"
-        // ci-dessus a déjà écrit les prix / nom / barcode / actif / défaut édités.
-        // Cette passe-ci (section "unités de vente") ne doit donc écrire QUE les
-        // champs de structure d'emballage (unité / contenu / lien / seuil) — jamais
-        // les prix, le nom ni is_default, sinon elle réécraserait la passe primaire
-        // avec l'état `variants` NON modifié par l'édition des prix (le bug persistant).
-        for (const variant of variants.filter((v) => v.id)) {
-          await supabase.from('product_variants').update({
-            unit_type: variant.unit_type,
-            quantity_contained: variant.quantity_contained,
-            primary_variant_id: variant.primary_variant_id || null,
-            alert_threshold: variant.alert_threshold,
-          }).eq('id', variant.id)
-        }
-      }
+      // Unités de vente (carton, kilo…) et leurs prix. Le stock et le prix d'achat
+      // des unités existantes restent gérés par les achats.
+      await saveSaleUnits({
+        productId,
+        rows: variants,
+        primaryVariants: normalizedPrimary,
+        baseCost: parsePrice(formData.cost_price),
+      })
 
       invalidateProductCaches()
       alert('✅ تم تحديث المنتج بنجاح')
@@ -974,9 +944,7 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
             </div>
           ) : (
             <div className="space-y-4">
-              {primaryVariants.filter((pv) => pv.is_active !== false).map((pv, index) => {
-                const showPrimarySelector = primaryVariants.filter((v) => v.is_active !== false).length > 1
-                const hasScopedPackaging = variants.some((v) => Boolean(v.primary_variant_id))
+              {primaryVariants.filter((pv) => pv.is_active !== false).map((pv, index) => {                const hasScopedPackaging = variants.some((v) => Boolean(v.primary_variant_id))
                 const packaging = variants.filter((v) => {
                   if (!hasScopedPackaging) return true
                   if (pv.id && v.primary_variant_id) return v.primary_variant_id === pv.id
@@ -1065,91 +1033,23 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
                     </div>
 
                     {isEdit && (
-                      <div className="mt-4 border border-gray-200 rounded-lg bg-white p-3">
-                        <div className="font-bold text-gray-700 mb-2">وحدات البيع</div>
-                        {!variants.some((v) => Boolean(v.primary_variant_id)) && variants.length > 0 && (
-                          <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 mb-2">
-                            ملاحظة: وحدات البيع غير مربوطة بمتغير أساسي لذلك يتم عرضها كـ وحدات عامة.
-                          </div>
-                        )}
-                        {packaging.length === 0 ? (
-                          <div className="text-sm text-gray-500">لا توجد وحدات بيع لهذا المتغير</div>
-                        ) : (
-                          <div className="space-y-2">
-                            {packaging.map((v, vi) => (
-                              <div
-                                key={v.id || vi}
-                                className={`grid grid-cols-2 ${showPrimarySelector ? 'md:grid-cols-8' : 'md:grid-cols-7'} gap-2 text-sm bg-gray-50 border border-gray-200 rounded p-2`}
-                              >
-                                <div className="col-span-2 md:col-span-2">
-                                  <div className="text-xs text-gray-500">الاسم</div>
-                                  <div className="font-semibold text-gray-800">{v.variant_name}</div>
-                                </div>
-                                {showPrimarySelector && (
-                                  <div>
-                                    <div className="text-xs text-gray-500">المتغير الأساسي</div>
-                                    <select
-                                      value={v.primary_variant_id || ''}
-                                      onChange={(e) => {
-                                        const next = e.target.value || null
-                                        const idx = variants.findIndex((x) => (x.id && v.id ? x.id === v.id : x === v))
-                                        if (idx >= 0) updateVariant(idx, 'primary_variant_id', next)
-                                      }}
-                                      className="w-full p-1 border border-gray-300 rounded bg-white text-gray-800"
-                                    >
-                                      {primaryVariants.filter((p) => p.is_active !== false).map((p) => (
-                                        <option key={p.id || p.variant_name} value={p.id || ''}>{p.variant_name}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                )}
-                                <div>
-                                  <div className="text-xs text-gray-500">الوحدة</div>
-                                  <select
-                                    value={v.unit_type}
-                                    onChange={(e) => {
-                                      const idx = variants.findIndex((x) => (x.id && v.id ? x.id === v.id : x === v))
-                                      if (idx >= 0) updateVariant(idx, 'unit_type', e.target.value)
-                                    }}
-                                    className="w-full p-1 border border-gray-300 rounded bg-white text-gray-800"
-                                  >
-                                    {unitTypes.map((u) => (
-                                      <option key={u.value} value={u.value}>{u.label}</option>
-                                    ))}
-                                  </select>
-                                </div>
-                                <div>
-                                  <div className="text-xs text-gray-500">المحتوى</div>
-                                  <input
-                                    type="number"
-                                    step="0.001"
-                                    min="0"
-                                    value={Number(v.quantity_contained ?? 0)}
-                                    onChange={(e) => {
-                                      const next = Number(e.target.value)
-                                      const idx = variants.findIndex((x) => (x.id && v.id ? x.id === v.id : x === v))
-                                      if (idx >= 0) updateVariant(idx, 'quantity_contained', Number.isFinite(next) ? next : 0)
-                                    }}
-                                    className="w-full p-1 border border-gray-300 rounded bg-white text-gray-800"
-                                  />
-                                </div>
-                                <div>
-                                  <div className="text-xs text-gray-500">سعر الشراء</div>
-                                  <div className="text-gray-800">{Number(v.purchase_price ?? 0).toFixed(2)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-xs text-gray-500">الباركود</div>
-                                  <div className="text-gray-800">{v.barcode || '-'}</div>
-                                </div>
-                                <div>
-                                  <div className="text-xs text-gray-500">المخزون</div>
-                                  <div className="text-gray-800">{v.stock}</div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      <SaleUnitsEditor
+                        rows={packaging}
+                        basePrices={tierPricesOf(pv)}
+                        baseCost={parsePrice(formData.cost_price)}
+                        onChange={(row, patch) => {
+                          const idx = variants.findIndex((x) => (x.id && row.id ? x.id === row.id : x === row))
+                          if (idx < 0) return
+                          const updated = [...variants]
+                          updated[idx] = { ...updated[idx], ...patch } as ProductVariant
+                          setVariants(updated)
+                        }}
+                        onAdd={(unitType) => setVariants([...variants, newSaleUnitRow(unitType, pv.id) as ProductVariant])}
+                        onRemove={(row) => {
+                          if (Number(row.stock) > 0 && !confirm(`هذه الوحدة فيها مخزون (${row.stock}). إيقاف بيعها؟`)) return
+                          setVariants(variants.filter((x) => (x.id && row.id ? x.id !== row.id : x !== row)))
+                        }}
+                      />
                     )}
                   </div>
                 )
@@ -1157,9 +1057,11 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
             </div>
           )}
 
-          <div className="mt-4 text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3">
-            وحدات البيع (وحدة/كرتون/كيلو) تُنشأ وتُحدَّث من صفحة المشتريات.
-          </div>
+          {!isEdit && (
+            <div className="mt-4 text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3">
+              بعد حفظ المنتج، افتحه للتعديل لإضافة وحدات البيع (كرتون، كيلو…) وأثمنتها.
+            </div>
+          )}
         </form>
       </div>
 

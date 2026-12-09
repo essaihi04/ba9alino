@@ -472,16 +472,7 @@ export default function OrdersPage() {
           address,
           is_active
         ),
-        order_items:order_items (
-          id,
-          product_id,
-          variant_id,
-          quantity,
-          unit_price,
-          line_total,
-          product_name_ar,
-          product_sku
-        )
+        order_items:order_items (*)
       `
 
       // Fetch orders without employee join (we'll enrich manually)
@@ -1394,7 +1385,8 @@ export default function OrdersPage() {
         quantity: item.quantity,
         unit_price: item.unit_price,
         line_total: (item.line_total ?? (Number(item.unit_price || 0) * Number(item.quantity || 0))),
-        variant_id: item.variant_id || null
+        variant_id: item.variant_id || null,
+        unit_type: item.unit_type || 'unit'
       }))
 
       const orderPayload = {
@@ -1437,6 +1429,12 @@ export default function OrdersPage() {
       }
 
       let { error: orderItemsInsertError } = await tryInsertOrderItems(orderItemsToInsert)
+
+      // Colonne unit_type absente (migration non appliquée) : on réessaie sans elle.
+      if (orderItemsInsertError && String((orderItemsInsertError as any)?.message || '').includes('unit_type')) {
+        const retry = await tryInsertOrderItems(orderItemsToInsert.map(({ unit_type: _unit, ...rest }: any) => rest))
+        orderItemsInsertError = retry.error
+      }
 
       if (orderItemsInsertError) {
         const msg = String((orderItemsInsertError as any)?.message || '')
@@ -1815,13 +1813,7 @@ export default function OrdersPage() {
     const { data, error } = await supabase
       .from('order_items')
       .select(`
-        id,
-        product_id,
-        quantity,
-        unit_price,
-        line_total,
-        product_name_ar,
-        product_sku,
+        *,
         products (
           id,
           sku,
@@ -2065,7 +2057,8 @@ export default function OrdersPage() {
           stock: 999,
           customPrice: Number(item.unit_price || 0),
           image_url: item.product?.image_url,
-          total: Number(item.line_total || 0)
+          total: Number(item.line_total || 0),
+          unit_type: (item as any).unit_type || 'unit'
         }))
       }
 

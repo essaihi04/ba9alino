@@ -9,6 +9,15 @@ import ListSearchInput from '../../components/ListSearchInput'
 import { CATEGORY_LABELS_AR } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
 import { goBack } from '../../lib/navigation'
+import {
+  allowsDecimalQuantity,
+  availableSaleUnits,
+  normalizeUnitType,
+  pricesForSaleUnit,
+  tierPricesOf,
+  unitLabel,
+} from '../../utils/units'
+import { SALE_UNIT_ICONS } from '../../components/SaleUnitsEditor'
 
 const PAGE_SIZE = 60
 
@@ -71,6 +80,8 @@ interface Promotion {
 interface CartItem extends Product {
   quantity: number
   selectedPrice: number
+  /** Unité vendue (unit, carton, kilo…). Absente dans les anciens brouillons = unité de base. */
+  sale_unit?: string
   is_gift?: boolean
   promotion_id?: string | null
 }
@@ -436,7 +447,7 @@ export default function CommercialNewOrderPage() {
 
       const [allProducts, allVariants, catRes, clientsRes, promotionsRes] = await Promise.all([
         fetchAllPages('products', 'id, name_ar, sku, price, price_a, price_b, price_c, price_d, price_e, stock, category_id, image_url, is_active_for_commercial', [{ col: 'is_active', val: true }]),
-        fetchAllPages('product_variants', 'product_id, price_a, price_b, price_c, price_d, price_e, purchase_price, stock, unit_type, quantity_contained', [{ col: 'is_active', val: true }]),
+        fetchAllPages('product_variants', 'id, product_id, price_a, price_b, price_c, price_d, price_e, purchase_price, stock, unit_type, quantity_contained', [{ col: 'is_active', val: true }]),
         supabase.from('product_categories').select('id, name_ar').eq('is_active', true).order('name_ar'),
         supabase.from('clients').select('*').or(commercialClientsFilter(commercialId)).order('company_name_ar'),
         supabase.from('promotions').select('*').eq('is_active', true).order('created_at', { ascending: false })
@@ -444,7 +455,8 @@ export default function CommercialNewOrderPage() {
 
       // Build variant lookup map
       const variantMap = new Map<string, any[]>()
-      for (const v of allVariants) {
+      for (const raw of allVariants) {
+        const v = { ...raw, unit_type: normalizeUnitType(raw.unit_type) }
         const existing = variantMap.get(v.product_id)
         if (!existing) variantMap.set(v.product_id, [v])
         else existing.push(v)
@@ -455,14 +467,16 @@ export default function CommercialNewOrderPage() {
       // Enrich products with variant data
       const enriched = visibleProducts.map((p: any) => {
         const vs = variantMap.get(p.id) || []
+        // Prix de la pièce (ou du kilo) : ceux du produit ; à défaut ceux de la
+        // ligne « unité de base » des unités de vente.
+        const own = tierPricesOf(p)
+        const hasOwn = Object.values(own).some(x => x > 0)
+        const baseRow = vs.find((v: any) => v.unit_type === 'unit') || vs.find((v: any) => allowsDecimalQuantity(v.unit_type)) || vs[0]
+        const base = hasOwn ? own : tierPricesOf(baseRow)
         return {
           ...p,
           product_variants: vs,
-          price_a: vs[0]?.price_a || p.price_a || 0,
-          price_b: vs[0]?.price_b || p.price_b || 0,
-          price_c: vs[0]?.price_c || p.price_c || 0,
-          price_d: vs[0]?.price_d || p.price_d || 0,
-          price_e: vs[0]?.price_e || p.price_e || 0,
+          ...base,
           stock: vs[0]?.stock ?? p.stock ?? 0,
         }
       })
@@ -492,45 +506,27 @@ export default function CommercialNewOrderPage() {
     }
   }
 
-  const getPriceForTier = (product: Product, tier: string): number => {
-    // Normaliser le tier (gérer 'a'/'A', 'd'/'D', espaces, valeurs inconnues comme 'basic')
+  const saleUnitsOf = (product: Product) => availableSaleUnits(product.product_variants || [])
+  const defaultUnitOf = (product: Product) => {
+    const units = saleUnitsOf(product)
+    return units.includes('unit') ? 'unit' : units[0] || 'unit'
+  }
+  const lineKey = (item: { id: string; sale_unit?: string }) => `${item.id}|${normalizeUnitType(item.sale_unit || 'unit')}`
+
+  // Prix d'une unité de vente pour un niveau de client (règle commune : utils/units).
+  const getPriceForTier = (product: Product, tier: string, unit?: string): number => {
     const normalizedTier = String(tier || '').trim().toUpperCase()
     const safeTier = ['A', 'B', 'C', 'D', 'E'].includes(normalizedTier) ? normalizedTier : 'E'
-
-    const tierPriceFrom = (src: any): number => {
-      if (!src) return 0
-      switch (safeTier) {
-        case 'A': return Number(src.price_a) || 0
-        case 'B': return Number(src.price_b) || 0
-        case 'C': return Number(src.price_c) || 0
-        case 'D': return Number(src.price_d) || 0
-        case 'E': return Number(src.price_e) || 0
-        default: return Number(src.price_e) || 0
-      }
+    const prices = pricesForSaleUnit(unit || defaultUnitOf(product), product.product_variants || [], product)
+    const order = [safeTier, 'E', 'A', 'B', 'C', 'D']
+    for (const t of order) {
+      const v = Number((prices as any)[`price_${t.toLowerCase()}`]) || 0
+      if (v > 0) return v
     }
-
-    // 1) Chercher dans toutes les variantes une qui a un prix > 0 pour ce tier
-    const variants = product.product_variants || []
-    for (const v of variants) {
-      const p = tierPriceFrom(v)
-      if (p > 0) return p
-    }
-
-    // 2) Sinon, fallback au prix du produit pour ce tier
-    const productTierPrice = tierPriceFrom(product)
-    if (productTierPrice > 0) return productTierPrice
-
-    // 3) Sinon, fallback au prix E de toute variante
-    for (const v of variants) {
-      const p = Number(v?.price_e) || 0
-      if (p > 0) return p
-    }
-
-    // 4) Sinon, fallback au prix E du produit puis au prix de base
-    return Number(product.price_e) || Number(product.price) || 0
+    return Number(product.price) || 0
   }
 
-  const addToCart = (product: Product) => {
+  const addToCart = (product: Product, unit?: string) => {
     if (!selectedClient) {
       alert('يرجى اختيار العميل أولاً')
       return
@@ -541,46 +537,53 @@ export default function CommercialNewOrderPage() {
       return
     }
 
-    const price = getPriceForTier(product, selectedClient.subscription_tier)
-    const existingItem = cart.find(item => item.id === product.id)
+    const saleUnit = normalizeUnitType(unit || defaultUnitOf(product))
+    const price = getPriceForTier(product, selectedClient.subscription_tier, saleUnit)
+    const key = lineKey({ id: product.id, sale_unit: saleUnit })
+    const existingItem = cart.find(item => !item.is_gift && lineKey(item) === key)
 
     if (existingItem) {
       setCart(cart.map(item =>
-        item.id === product.id
+        item === existingItem
           ? { ...item, quantity: item.quantity + 1 }
           : item
       ))
     } else {
-      setCart([...cart, { ...product, quantity: 1, selectedPrice: price }])
+      setCart([...cart, { ...product, quantity: 1, selectedPrice: price, sale_unit: saleUnit }])
     }
   }
 
-  const updateQuantity = (productId: string, delta: number) => {
+  // Les lignes sont identifiées par produit + unité (un même produit peut être
+  // commandé en cartons et à la pièce).
+  const updateQuantity = (key: string, delta: number) => {
     setCart(prev => prev.map(item => {
-      if (item.id === productId) {
-        const newQuantity = Math.max(1, item.quantity + delta)
+      if (lineKey(item) === key) {
+        const min = allowsDecimalQuantity(item.sale_unit) ? 0.1 : 1
+        const newQuantity = Math.max(min, Number((item.quantity + delta).toFixed(3)))
         return { ...item, quantity: newQuantity }
       }
       return item
     }))
   }
 
-  const setQuantity = (productId: string, rawValue: string | number) => {
-    const parsed = typeof rawValue === 'number' ? rawValue : parseInt(rawValue, 10)
-    const safeValue = Number.isFinite(parsed) ? Math.max(1, parsed) : 1
-    setCart(prev => prev.map(item => (item.id === productId ? { ...item, quantity: safeValue } : item)))
+  const setQuantity = (key: string, rawValue: string | number, decimal: boolean) => {
+    const parsed = typeof rawValue === 'number' ? rawValue : decimal ? parseFloat(rawValue) : parseInt(rawValue, 10)
+    const min = decimal ? 0.001 : 1
+    const safeValue = Number.isFinite(parsed) ? Math.max(min, decimal ? Number(parsed.toFixed(3)) : parsed) : 1
+    setCart(prev => prev.map(item => (lineKey(item) === key ? { ...item, quantity: safeValue } : item)))
   }
 
   const openQuantityPad = (item: CartItem) => {
+    const decimal = allowsDecimalQuantity(item.sale_unit)
     inputPad.open({
-      title: `الكمية: ${item.name_ar}`,
-      mode: 'number',
+      title: `الكمية (${unitLabel(item.sale_unit || 'unit')}): ${item.name_ar}`,
+      mode: decimal ? 'decimal' : 'number',
       dir: 'ltr',
       initialValue: String(item.quantity || 1),
-      min: 1,
-      maxLength: 5,
+      min: decimal ? 0.001 : 1,
+      maxLength: 7,
       showLanguageToggle: false,
-      onConfirm: (value) => setQuantity(item.id, value),
+      onConfirm: (value) => setQuantity(lineKey(item), value, decimal),
     })
   }
 
@@ -634,7 +637,7 @@ export default function CommercialNewOrderPage() {
       }
 
       const requiredQty = Math.max(1, Number(promo.min_quantity || 1))
-      const unitPrice = getPriceForTier(targetProduct, selectedClient.subscription_tier)
+      const unitPrice = getPriceForTier(targetProduct, selectedClient.subscription_tier, 'unit')
 
       setCart((prev) => {
         const existingItem = prev.find((item) => item.id === targetProduct.id)
@@ -648,7 +651,7 @@ export default function CommercialNewOrderPage() {
           )
         }
 
-        return [...prev, { ...targetProduct, quantity: requiredQty, selectedPrice: unitPrice }]
+        return [...prev, { ...targetProduct, quantity: requiredQty, selectedPrice: unitPrice, sale_unit: 'unit' }]
       })
 
       alert(`✅ تم إضافة ${requiredQty} من ${targetProduct.name_ar} للاستفادة من العرض`)
@@ -860,12 +863,21 @@ export default function CommercialNewOrderPage() {
         product_id: item.id,
         quantity: item.quantity,
         unit_price: item.selectedPrice,
-        line_total: item.selectedPrice * item.quantity
+        line_total: item.selectedPrice * item.quantity,
+        unit_type: normalizeUnitType(item.sale_unit || 'unit'),
       }))
 
-      const { error: itemsError } = await supabase
+      let { error: itemsError } = await supabase
         .from('order_items')
         .insert(orderItems)
+
+      // Colonne unit_type absente (migration non appliquée) : on réessaie sans elle.
+      if (itemsError && String(itemsError.message || '').includes('unit_type')) {
+        const retry = await supabase
+          .from('order_items')
+          .insert(orderItems.map(({ unit_type: _unit, ...rest }) => rest))
+        itemsError = retry.error
+      }
 
       if (itemsError) throw itemsError
 
@@ -1086,8 +1098,11 @@ export default function CommercialNewOrderPage() {
           <>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {displayedProducts.map((product) => {
-              const price = selectedClient ? getPriceForTier(product, selectedClient.subscription_tier) : product.price_e
-              const inCart = cart.find(item => item.id === product.id)
+              const tier = selectedClient?.subscription_tier || 'E'
+              const defaultUnit = defaultUnitOf(product)
+              const otherUnits = saleUnitsOf(product).filter(u => u !== defaultUnit)
+              const price = getPriceForTier(product, tier, defaultUnit)
+              const inCart = cart.find(item => !item.is_gift && lineKey(item) === lineKey({ id: product.id, sale_unit: defaultUnit }))
               return (
                 <div key={product.id} className="bg-white rounded-xl shadow-sm overflow-hidden hover:shadow-lg transition-shadow border border-gray-100">
                   {/* Product Image - Large */}
@@ -1123,14 +1138,52 @@ export default function CommercialNewOrderPage() {
                     <div className="text-center mb-3">
                       <p className="text-lg font-bold text-green-600">
                         {price.toFixed(2)} MAD
+                        {defaultUnit !== 'unit' && <span className="text-xs text-gray-500 font-normal"> / {unitLabel(defaultUnit)}</span>}
                       </p>
                     </div>
+
+                    {/* Autres unités de vente : carton, kilo… avec leur prix */}
+                    {otherUnits.length > 0 && (
+                      <div className="mb-2 grid grid-cols-2 gap-1">
+                        {otherUnits.map(unit => {
+                          const Icon = SALE_UNIT_ICONS[unit]
+                          const qty = cart.find(item => !item.is_gift && lineKey(item) === lineKey({ id: product.id, sale_unit: unit }))?.quantity
+                          return (
+                            <button
+                              key={unit}
+                              type="button"
+                              onClick={() => {
+                                if (!selectedClient) {
+                                  alert('الرجاء اختيار العميل أولاً')
+                                  setShowClientModal(true)
+                                  return
+                                }
+                                if (product.stock === 0) {
+                                  alert('المنتج غير متوفر في المخزون')
+                                  return
+                                }
+                                addToCart(product, unit)
+                              }}
+                              disabled={product.stock === 0}
+                              className="flex flex-col items-center rounded-lg border border-green-200 bg-green-50 px-1 py-1 text-[11px] font-bold text-green-800 hover:bg-green-100 disabled:opacity-50"
+                            >
+                              <span className="flex items-center gap-1">
+                                {Icon && <Icon size={13} />}
+                                {unitLabel(unit)}
+                                {qty ? <span className="rounded bg-green-600 px-1 text-white">{qty}</span> : null}
+                              </span>
+                              <span>{getPriceForTier(product, tier, unit).toFixed(2)}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
 
                     {/* Add to Cart Button */}
                     {inCart ? (
                       <div className="flex items-center gap-1 bg-green-50 rounded-lg p-2">
                         <button
-                          onClick={() => updateQuantity(product.id, -1)}
+                          onClick={() => updateQuantity(lineKey(inCart), -1)}
                           className="flex-1 bg-red-100 text-red-600 p-1 rounded hover:bg-red-200 text-sm font-bold"
                         >
                           <Minus size={16} className="mx-auto" />
@@ -1144,7 +1197,7 @@ export default function CommercialNewOrderPage() {
                           {inCart.quantity}
                         </button>
                         <button
-                          onClick={() => updateQuantity(product.id, 1)}
+                          onClick={() => updateQuantity(lineKey(inCart), 1)}
                           className="flex-1 bg-green-100 text-green-600 p-1 rounded hover:bg-green-200 text-sm font-bold"
                         >
                           <Plus size={16} className="mx-auto" />
@@ -1162,7 +1215,7 @@ export default function CommercialNewOrderPage() {
                             alert('المنتج غير متوفر في المخزون')
                             return
                           }
-                          addToCart(product)
+                          addToCart(product, defaultUnit)
                         }}
                         disabled={product.stock === 0}
                         className="w-full bg-green-600 text-white py-2 rounded-lg font-bold hover:bg-green-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed text-sm"
@@ -1220,7 +1273,7 @@ export default function CommercialNewOrderPage() {
           {/* Cart Items List */}
           <div className="border-t border-b border-gray-200 py-3 mb-3 space-y-3 max-h-[35vh] overflow-y-auto">
             {cart.map((item) => (
-              <div key={item.id} className="flex items-center gap-3 bg-gray-50 rounded-lg p-2">
+              <div key={`${lineKey(item)}${item.is_gift ? '|gift' : ''}`} className="flex items-center gap-3 bg-gray-50 rounded-lg p-2">
                 {/* Product Image */}
                 <div className="w-16 h-16 bg-white rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden border border-gray-200">
                   {item.image_url ? (
@@ -1232,13 +1285,13 @@ export default function CommercialNewOrderPage() {
                 {/* Product Info */}
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-sm text-gray-800 truncate">{item.name_ar}</p>
-                  <p className="text-xs text-gray-500">{item.selectedPrice.toFixed(2)} MAD / وحدة</p>
+                  <p className="text-xs text-gray-500">{item.selectedPrice.toFixed(2)} MAD / {unitLabel(item.sale_unit || 'unit')}</p>
                   {item.is_gift && <span className="text-xs text-orange-600 font-medium">🎁 هدية</span>}
                 </div>
                 {/* Quantity Controls */}
                 <div className="flex items-center gap-1 bg-white rounded-lg p-1 border border-gray-200">
                   <button
-                    onClick={() => updateQuantity(item.id, -1)}
+                    onClick={() => updateQuantity(lineKey(item), -1)}
                     className="w-7 h-7 bg-red-100 text-red-600 rounded hover:bg-red-200 flex items-center justify-center text-sm font-bold"
                   >
                     <Minus size={14} />
@@ -1252,7 +1305,7 @@ export default function CommercialNewOrderPage() {
                     {item.quantity}
                   </button>
                   <button
-                    onClick={() => updateQuantity(item.id, 1)}
+                    onClick={() => updateQuantity(lineKey(item), 1)}
                     className="w-7 h-7 bg-green-100 text-green-600 rounded hover:bg-green-200 flex items-center justify-center text-sm font-bold"
                   >
                     <Plus size={14} />
@@ -1260,7 +1313,7 @@ export default function CommercialNewOrderPage() {
                 </div>
                 {/* Total */}
                 <div className="text-left min-w-[60px]">
-                  <p className="font-bold text-green-600 text-sm">{(item.selectedPrice * item.quantity).toFixed(0)} DH</p>
+                  <p className="font-bold text-green-600 text-sm">{(item.selectedPrice * item.quantity).toFixed(2)} DH</p>
                 </div>
               </div>
             ))}

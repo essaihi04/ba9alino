@@ -8,6 +8,21 @@ import { getCurrentOrgId } from '../lib/withOrg'
 import { fetchOrderBalance, invoicePaid, isBillableInvoice, paymentsNet, saveInvoicePaid } from '../lib/invoiceBalance'
 import { normalizeSearch } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
+import {
+  allowsDecimalQuantity,
+  availableSaleUnits,
+  isBaseSaleUnit,
+  isBulkUnit,
+  isPackUnit,
+  normalizeUnitType,
+  packPieces,
+  piecesPerSaleUnit,
+  pricesForSaleUnit,
+  saleBaseFactor,
+  unitLabel,
+} from '../utils/units'
+import { computePurchaseLots, type PurchaseLot } from '../utils/purchaseLots'
+import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
 import { 
   Search, 
   ShoppingCart, 
@@ -249,6 +264,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [editLinePrice, setEditLinePrice] = useState('')
   const [editLineUnitType, setEditLineUnitType] = useState('unit')
   const [editLinePricingTier, setEditLinePricingTier] = useState<'auto' | 'A' | 'B' | 'C' | 'D' | 'E'>('auto')
+  // Enregistrer le prix modifié dans la fiche produit (pour les prochaines ventes)
+  const [saveLinePriceToProduct, setSaveLinePriceToProduct] = useState(false)
+  // Stock restant par prix d'achat, pour la ligne en cours de modification
+  const [lineLots, setLineLots] = useState<{ loading: boolean; lots: PurchaseLot[] }>({ loading: false, lots: [] })
+  const purchasesCacheRef = useRef<{ at: number; rows: any[] } | null>(null)
   // Modal produit (ajout/modification) reutilise depuis la page Produits,
   // pour creer/editer un produit sans quitter la caisse.
   const [showProductFormModal, setShowProductFormModal] = useState(false)
@@ -1104,7 +1124,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         id: v.id,
         product_id: v.product_id,
         primary_variant_id: v.primary_variant_id,
-        unit_type: v.unit_type,
+        unit_type: normalizeUnitType(v.unit_type),
         quantity_contained: Number(v.quantity_contained || 0),
         barcode: v.barcode || undefined,
         price_a: Number(v.price_a || 0),
@@ -1389,7 +1409,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           : null) || products.find(p => p.id === line.product_id)
         if (!prod) return
 
-        const newPrice = tierPrice(prod, newTier) || line.unit_price
+        const unitPricing = getPricingForPrimaryAndUnitType(line.primary_variant_id, line.unit_type || 'unit', line.product_id)
+        const newPrice = tierPrice({ ...prod, ...unitPricing }, newTier) || line.unit_price
         line.unit_price = newPrice
         line.original_unit_price = newPrice
         line.total = calculateLineTotal(line)
@@ -1680,47 +1701,86 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     return price
   }
 
-  const getPricingForPrimaryAndUnitType = (primaryVariantId: string, unitType: string) => {
-    const vs = packagingVariantsByPrimaryId[primaryVariantId] || []
-    const match = vs.find(v => v.unit_type === unitType)
-    if (match) {
-      const hasAny = [match.price_a, match.price_b, match.price_c, match.price_d, match.price_e].some(
-        x => Number(x || 0) > 0
-      )
-      if (hasAny) {
-        return match
-      }
-    }
-
-    const base = products.find(p => p.primary_variant_id === primaryVariantId)
-    return {
-      price_a: base?.price_a || 0,
-      price_b: base?.price_b || 0,
-      price_c: base?.price_c || 0,
-      price_d: base?.price_d || 0,
-      price_e: base?.price_e || 0,
-    }
+  // Unités de vente actives d'un produit (carton, kilo…) : celles de son variant
+  // principal, ou celles du produit quand il n'a pas de variant principal.
+  const saleVariantsFor = (primaryVariantId?: string | null, productId?: string): PackagingVariant[] => {
+    if (primaryVariantId && packagingVariantsByPrimaryId[primaryVariantId]) return packagingVariantsByPrimaryId[primaryVariantId]
+    if (!productId) return []
+    return packagingVariantsFlat.filter(v => v.product_id === productId && !v.primary_variant_id)
   }
 
-  const getAvailableUnitTypes = (primaryVariantId: string) => {
-    const types = Array.from(
-      new Set((packagingVariantsByPrimaryId[primaryVariantId] || []).map(v => v.unit_type))
+  const baseProductFor = (primaryVariantId?: string | null, productId?: string) =>
+    (primaryVariantId ? products.find(p => p.primary_variant_id === primaryVariantId) : undefined) ||
+    (productId ? products.find(p => p.id === productId) : undefined)
+
+  // Prix A..E d'une unité de vente (règle commune : utils/units). Un carton sans
+  // prix saisi vaut prix de la pièce × nombre de pièces.
+  const getPricingForPrimaryAndUnitType = (primaryVariantId: string, unitType: string, productId?: string) => {
+    const { proposed: _proposed, ...prices } = pricesForSaleUnit(
+      unitType,
+      saleVariantsFor(primaryVariantId, productId),
+      baseProductFor(primaryVariantId, productId) || {}
     )
-    return (types.length ? types : ['unit']).includes('unit')
-      ? (types.length ? types : ['unit'])
-      : ['unit', ...types]
+    return prices
   }
 
-  // Coût d'achat pour un type d'unité donné (carton/paquet/sac/...). Si aucune variante de
-  // conditionnement n'a de prix d'achat enregistré, on retombe sur le cost_price du produit.
-  const getCostForPrimaryAndUnitType = (primaryVariantId: string, unitType: string) => {
-    const vs = packagingVariantsByPrimaryId[primaryVariantId] || []
-    const match = vs.find(v => v.unit_type === unitType)
-    if (match && Number(match.purchase_price || 0) > 0) {
-      return Number(match.purchase_price)
+  const getAvailableUnitTypes = (primaryVariantId: string, productId?: string) =>
+    availableSaleUnits(saleVariantsFor(primaryVariantId, productId))
+
+  const defaultSaleUnitFor = (primaryVariantId: string, productId?: string) => {
+    const units = getAvailableUnitTypes(primaryVariantId, productId)
+    return units.includes('unit') ? 'unit' : units[0] || 'unit'
+  }
+
+  // Coût d'achat d'une unité de vente : celui enregistré par les achats, sinon le
+  // coût moyen du produit × nombre de pièces de l'unité.
+  const getCostForPrimaryAndUnitType = (primaryVariantId: string, unitType: string, productId?: string) => {
+    const vs = saleVariantsFor(primaryVariantId, productId)
+    const unit = normalizeUnitType(unitType)
+    const match = vs.find(v => normalizeUnitType(v.unit_type) === unit)
+    if (match && Number(match.purchase_price || 0) > 0) return Number(match.purchase_price)
+    const base = baseProductFor(primaryVariantId, productId)
+    return Number(base?.cost_price || 0) * piecesPerSaleUnit(unit, vs)
+  }
+
+  // Niveau de prix appliqué : forcé sur la ligne, sinon celui du client, sinon E.
+  const effectiveTierFor = (override: 'auto' | 'A' | 'B' | 'C' | 'D' | 'E'): 'A' | 'B' | 'C' | 'D' | 'E' => {
+    if (override !== 'auto') return override
+    const raw = String(selectedClient?.subscription_tier || selectedClient?.subscription_tier_old || '').trim().toUpperCase()
+    if (raw === 'BASIC') return 'A'
+    return (['A', 'B', 'C', 'D', 'E'].includes(raw) ? raw : 'E') as 'A' | 'B' | 'C' | 'D' | 'E'
+  }
+
+  // Enregistre un prix de vente dans la fiche produit (unité + niveau de prix).
+  const persistSalePrice = async (
+    productId: string,
+    primaryVariantId: string,
+    unitType: string,
+    tier: 'A' | 'B' | 'C' | 'D' | 'E',
+    price: number
+  ) => {
+    const field = `price_${tier.toLowerCase()}`
+    const unit = normalizeUnitType(unitType)
+    const vs = saleVariantsFor(primaryVariantId, productId)
+    if (isBaseSaleUnit(unit, vs)) {
+      const target = primaryVariantId
+        ? supabase.from('product_primary_variants').update({ [field]: price }).eq('id', primaryVariantId).select('id')
+        : supabase.from('products').update({ [field]: price }).eq('id', productId).select('id')
+      const { data, error } = await target
+      if (error) throw error
+      if (!data || data.length === 0) throw new Error('0 ligne mise à jour (permissions)')
+      // Garder les lignes « unité de base » des unités de vente alignées.
+      let q = supabase.from('product_variants').update({ [field]: price }).eq('product_id', productId).eq('unit_type', unit)
+      if (primaryVariantId) q = q.eq('primary_variant_id', primaryVariantId)
+      await q
+    } else {
+      const match = vs.find(v => normalizeUnitType(v.unit_type) === unit)
+      if (!match?.id) throw new Error(`${unitLabel(unit)} غير موجودة في وحدات البيع لهذا المنتج`)
+      const { data, error } = await supabase.from('product_variants').update({ [field]: price }).eq('id', match.id).select('id')
+      if (error) throw error
+      if (!data || data.length === 0) throw new Error('0 ligne mise à jour (permissions)')
     }
-    const base = products.find(p => p.primary_variant_id === primaryVariantId)
-    return Number(base?.cost_price || 0)
+    await loadProducts(true)
   }
 
   const getProductPriceForTier = (item: Product | CartItem, tier: 'A' | 'B' | 'C' | 'D' | 'E') => {
@@ -1820,8 +1880,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       invoice = createNewInvoice()
     }
 
-    const chosenUnitType = opts?.unitType || 'unit'
-    const pricing = getPricingForPrimaryAndUnitType(product.primary_variant_id, chosenUnitType)
+    const chosenUnitType = normalizeUnitType(opts?.unitType || defaultSaleUnitFor(product.primary_variant_id, product.id))
+    const pricing = getPricingForPrimaryAndUnitType(product.primary_variant_id, chosenUnitType, product.id)
     // Point 12 : si ce client a déjà acheté ce produit (même variante / unité),
     // reprendre le dernier prix qu'on lui a pratiqué plutôt que le tarif standard.
     const rememberedPrice = getRememberedClientPrice(product.id, product.primary_variant_id, chosenUnitType)
@@ -1835,7 +1895,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     const existingLine = invoice.lines.find(line =>
       line.product_id === product.id &&
       line.primary_variant_id === product.primary_variant_id &&
-      (line.unit_type || 'unit') === chosenUnitType
+      normalizeUnitType(line.unit_type) === chosenUnitType
     )
 
     if (existingLine) {
@@ -2270,7 +2330,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const handleEditInvoiceLineConfirm = () => {
     if (!currentInvoice || !editingInvoiceLine) return
 
-    const newQty = parseInt(editLineQuantity)
+    const newQty = allowsDecimalQuantity(editLineUnitType)
+      ? Number(parseFloat(editLineQuantity).toFixed(3))
+      : parseInt(editLineQuantity)
     const newPrice = parseFloat(editLinePrice)
 
     if (newQty > 0 && !isNaN(newQty) && newPrice >= 0 && !isNaN(newPrice)) {
@@ -2292,6 +2354,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       line.unit_type = editLineUnitType || line.unit_type || 'unit'
       line.pricing_tier = editLinePricingTier !== 'auto' ? editLinePricingTier : undefined
       line.total = calculateLineTotal(line)
+
+      if (saveLinePriceToProduct && !line.is_gift) {
+        const tier = effectiveTierFor(editLinePricingTier)
+        persistSalePrice(line.product_id, line.primary_variant_id, line.unit_type || 'unit', tier, newPrice)
+          .catch((err) => alert(`❌ لم يتم حفظ الثمن في بطاقة المنتج: ${err instanceof Error ? err.message : String(err)}`))
+      }
 
       // Recalculer les totaux
       recalcInvoiceTotals(currentInvoice)
@@ -2316,13 +2384,51 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   }
 
   const openEditInvoiceLineModal = (line: InvoiceLine) => {
+    setSaveLinePriceToProduct(false)
     setEditingInvoiceLine(line)
     setEditLineQuantity(line.quantity.toString())
     setEditLinePrice(line.unit_price.toFixed(2))
-    setEditLineUnitType(line.unit_type || 'unit')
+    setEditLineUnitType(normalizeUnitType(line.unit_type || 'unit'))
     setEditLinePricingTier((line.pricing_tier as any) || 'auto')
     setShowEditInvoiceLineModal(true)
   }
+
+  // Stock restant par prix d'achat pour le produit de la ligne ouverte.
+  useEffect(() => {
+    const line = showEditInvoiceLineModal ? editingInvoiceLine : null
+    if (!line) return
+    let cancelled = false
+    const product = baseProductFor(line.primary_variant_id, line.product_id)
+    setLineLots({ loading: true, lots: [] })
+    ;(async () => {
+      const cache = purchasesCacheRef.current
+      let rows = cache && Date.now() - cache.at < 2 * 60 * 1000 ? cache.rows : null
+      if (!rows) {
+        const { data, error } = await supabase
+          .from('purchases')
+          .select('purchase_date, created_at, status, items')
+          .order('created_at', { ascending: false })
+          .limit(600)
+        rows = error ? [] : data || []
+        if (!error) purchasesCacheRef.current = { at: Date.now(), rows }
+      }
+      if (cancelled) return
+      setLineLots({
+        loading: false,
+        lots: computePurchaseLots({
+          stock: Number(product?.stock || 0),
+          productId: line.product_id,
+          primaryVariantId: line.primary_variant_id,
+          purchases: rows,
+          fallbackCost: Number(product?.cost_price || 0),
+        }),
+      })
+    })()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showEditInvoiceLineModal, editingInvoiceLine?.id])
 
   // Ouvre le formulaire produit (meme que page Produits) sans quitter la caisse.
   const openAddProductForm = () => {
@@ -2409,12 +2515,21 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       unit_price: Number(line.unit_price || 0),
       line_total: Number(line.total || 0),
       variant_id: (line as any).primary_variant_id || null,
+      unit_type: normalizeUnitType((line as any).unit_type || 'unit'),
       created_at: new Date().toISOString(),
     }))
 
     let { error: insertOrderItemsError } = await supabase
       .from('order_items')
       .insert(replacementItems)
+
+    // Colonne unit_type absente (migration non appliquée) : on réessaie sans elle.
+    if (insertOrderItemsError && String((insertOrderItemsError as any)?.message || '').includes('unit_type')) {
+      const retry = await supabase
+        .from('order_items')
+        .insert(replacementItems.map(({ unit_type: _unit, ...rest }) => rest))
+      insertOrderItemsError = retry.error
+    }
 
     if (insertOrderItemsError) {
       const msg = String((insertOrderItemsError as any)?.message || '')
@@ -3014,62 +3129,58 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         if (!saleQty) continue
 
         const primaryVariantId = delta.primary_variant_id
-        const unitType = delta.unit_type
+        const unitType = normalizeUnitType(delta.unit_type)
 
-        const { data: variants } = await supabase
-          .from('product_variants')
-          .select('id, unit_type, quantity_contained, stock, primary_variant_id')
-          .eq('product_id', line.product_id)
+        // Variantes du produit, avec le facteur de conversion enregistré à l'achat
+        // (colonne `base_factor`, absente tant que la migration n'est pas appliquée).
+        let variants: any[] = []
+        {
+          const withFactor = await supabase
+            .from('product_variants')
+            .select('id, unit_type, quantity_contained, stock, primary_variant_id, base_factor')
+            .eq('product_id', line.product_id)
+          if (withFactor.error) {
+            const legacy = await supabase
+              .from('product_variants')
+              .select('id, unit_type, quantity_contained, stock, primary_variant_id')
+              .eq('product_id', line.product_id)
+            variants = legacy.data || []
+          } else {
+            variants = withFactor.data || []
+          }
+        }
 
+        variants = variants.map(v => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
         const scopedVariants = primaryVariantId
-          ? (variants || []).filter(v => String((v as any).primary_variant_id || '') === primaryVariantId)
-          : (variants || [])
+          ? variants.filter(v => String((v as any).primary_variant_id || '') === primaryVariantId)
+          : variants
 
+        // Unités de stock retirées pour une unité vendue (règle unique: utils/units).
+        const baseDelta = saleQty * saleBaseFactor(unitType, scopedVariants)
+
+        const adjustVariantStock = async (variant: any, qty: number) => {
+          if (!variant?.id || !qty) return
+          await supabase
+            .from('product_variants')
+            .update({ stock: Math.max(0, Number(variant.stock || 0) - qty) })
+            .eq('id', variant.id)
+        }
+
+        const soldVariant = scopedVariants.find(v => v.unit_type === unitType)
         const unitVariant = scopedVariants.find(v => v.unit_type === 'unit')
-        const cartonVariant = scopedVariants.find(v => v.unit_type === 'carton')
-        const kiloVariant = scopedVariants.find(v => v.unit_type === 'kilo')
-        const unitsPerCarton = cartonVariant?.quantity_contained ? Number(cartonVariant.quantity_contained) : 0
 
-        if (unitType === 'carton') {
-          const cartonQty = saleQty
-          const pieces = unitsPerCarton > 0 ? cartonQty * unitsPerCarton : cartonQty
-
-          if (cartonVariant?.id) {
-            await supabase
-              .from('product_variants')
-              .update({ stock: Math.max(0, Number(cartonVariant.stock || 0) - cartonQty) })
-              .eq('id', cartonVariant.id)
-          }
-          if (unitVariant?.id) {
-            await supabase
-              .from('product_variants')
-              .update({ stock: Math.max(0, Number(unitVariant.stock || 0) - pieces) })
-              .eq('id', unitVariant.id)
-          }
-        } else if (unitType === 'kilo') {
-          if (kiloVariant?.id) {
-            await supabase
-              .from('product_variants')
-              .update({ stock: Math.max(0, Number(kiloVariant.stock || 0) - saleQty) })
-              .eq('id', kiloVariant.id)
-          }
+        if (isPackUnit(unitType)) {
+          // Vente d'un carton / paquet / sac : l'emballage et les pièces qu'il contient.
+          await adjustVariantStock(soldVariant, saleQty)
+          await adjustVariantStock(unitVariant, saleQty * packPieces(unitType, scopedVariants))
+        } else if (isBulkUnit(unitType)) {
+          await adjustVariantStock(soldVariant, saleQty)
         } else {
-          // unit
-          if (unitVariant?.id) {
-            const nextUnitStock = Math.max(0, Number(unitVariant.stock || 0) - saleQty)
-            await supabase
-              .from('product_variants')
-              .update({ stock: nextUnitStock })
-              .eq('id', unitVariant.id)
-          }
-
-          if (cartonVariant?.id && unitsPerCarton > 0) {
-            const cartonDelta = saleQty / unitsPerCarton
-            const nextCartonStock = Math.max(0, Number(cartonVariant.stock || 0) - cartonDelta)
-            await supabase
-              .from('product_variants')
-              .update({ stock: nextCartonStock })
-              .eq('id', cartonVariant.id)
+          // Vente à la pièce : la pièce, et la part correspondante de chaque emballage.
+          await adjustVariantStock(unitVariant, saleQty)
+          for (const packVariant of scopedVariants.filter(v => isPackUnit(v.unit_type))) {
+            const pieces = Number(packVariant.quantity_contained) || 0
+            if (pieces > 1) await adjustVariantStock(packVariant, saleQty / pieces)
           }
         }
 
@@ -3094,9 +3205,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
           if (!stockErr && stockRow?.id) {
             const currentInStock = Number(stockRow.quantity_in_stock || 0) || 0
-            const baseDelta = unitType === 'carton'
-              ? (unitsPerCarton > 0 ? saleQty * unitsPerCarton : saleQty)
-              : saleQty
             const nextInStock = Math.max(0, currentInStock - baseDelta)
             const { error: updErr } = await supabase
               .from('stock')
@@ -3109,9 +3217,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         }
 
         // Also decrement products.stock (legacy column read by StockPage when no warehouse selected)
-        const baseDelta = unitType === 'carton'
-          ? (unitsPerCarton > 0 ? saleQty * unitsPerCarton : saleQty)
-          : saleQty
         {
           const { data: prodRow } = await supabase
             .from('products')
@@ -3317,16 +3422,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // EXACTEMENT la même mise en page que le ticket de vente (demande client),
       // seul le titre du document change.
       const docTitle = type === 'order' ? 'بون الطلب' : 'تذكرة البيع'
-      const unitLabel = (u?: string) => {
-        switch (String(u || 'unit')) {
-          case 'carton': return 'كرتون'
-          case 'kilo': case 'kg': return 'كيلو'
-          case 'litre': return 'لتر'
-          case 'paquet': case 'pack': return 'باكيت'
-          case 'sac': return 'كيس'
-          default: return 'وحدة'
-        }
-      }
       const ticketDate = new Date(confirmedInvoice.created_at)
       const ticketDateStr = ticketDate.toLocaleDateString('fr-FR')
       const ticketTimeStr = ticketDate.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -3802,13 +3897,24 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           )}
           <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
             {visibleProducts.map((product, productIndex) => {
-              const unitTypes = getAvailableUnitTypes(product.primary_variant_id)
+              const unitTypes = getAvailableUnitTypes(product.primary_variant_id, product.id)
+              const defaultUnit = defaultSaleUnitFor(product.primary_variant_id, product.id)
+              const otherUnits = unitTypes.filter(u => u !== defaultUnit)
+              const priceFor = (unit: string) =>
+                getProductPrice({ ...product, ...getPricingForPrimaryAndUnitType(product.primary_variant_id, unit, product.id) } as any)
               return (
-                <button
+                <div
                   key={`${product.id}-${product.primary_variant_id}`}
-                  type="button"
-                  onClick={() => addToInvoice(product)}
-                  className="p-1.5 rounded border bg-white border-gray-200 hover:border-green-500 hover:shadow transition-all text-right"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => addToInvoice(product, { unitType: defaultUnit })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      addToInvoice(product, { unitType: defaultUnit })
+                    }
+                  }}
+                  className="p-1.5 rounded border bg-white border-gray-200 hover:border-green-500 hover:shadow transition-all text-right cursor-pointer"
                 >
                   <div className="w-full h-24 mb-1 flex items-center justify-center bg-gray-50 rounded overflow-hidden">
                     {product.image_url ? (
@@ -3836,14 +3942,37 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                     {product.name_ar}
                   </div>
                   <div className="text-[12px] font-bold text-green-600">
-                    {getProductPrice(product).toFixed(2)}
+                    {priceFor(defaultUnit).toFixed(2)}
+                    {defaultUnit !== 'unit' && <span className="text-[10px] text-gray-500 font-normal"> / {unitLabel(defaultUnit)}</span>}
                   </div>
                   {!!product.cost_price && (
                     <div className="text-[10px] text-gray-400">
                       شراء: {product.cost_price.toFixed(2)}
                     </div>
                   )}
-                </button>
+                  {otherUnits.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {otherUnits.map(unit => {
+                        const Icon = SALE_UNIT_ICONS[unit]
+                        return (
+                          <button
+                            key={unit}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              addToInvoice(product, { unitType: unit })
+                            }}
+                            title={`بيع ب${unitLabel(unit)}: ${priceFor(unit).toFixed(2)}`}
+                            className="flex items-center gap-0.5 rounded border border-green-200 bg-green-50 px-1 py-0.5 text-[10px] font-bold text-green-800 hover:bg-green-100"
+                          >
+                            {Icon && <Icon size={11} />}
+                            {unitLabel(unit)} {priceFor(unit).toFixed(0)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -4020,6 +4149,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                                   هدية مجانية
                                 </span>
                               )}
+                              {normalizeUnitType(line.unit_type) !== 'unit' && (
+                                <span className="text-[9px] font-bold text-green-800 bg-green-50 border border-green-200 rounded px-1.5 py-0.5">
+                                  {unitLabel(line.unit_type)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -4053,12 +4187,15 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                             type="button"
                             onClick={() => {
                               if (line.deleted) return
+                              const decimal = allowsDecimalQuantity(line.unit_type)
                               inputPad.open({
-                                title: 'الكمية',
-                                mode: 'number',
+                                title: `الكمية (${unitLabel(line.unit_type)})`,
+                                mode: decimal ? 'decimal' : 'number',
+                                dir: 'ltr',
                                 initialValue: String(line.quantity || 1),
-                                min: 1,
-                                onConfirm: (v) => updateInvoiceLineQuantity(line.id, parseInt(v) || 1),
+                                min: decimal ? 0.001 : 1,
+                                onConfirm: (v) =>
+                                  updateInvoiceLineQuantity(line.id, decimal ? Number((parseFloat(v) || 1).toFixed(3)) : parseInt(v) || 1),
                               })
                             }}
                             className={`w-10 text-center text-xs font-bold border border-gray-200 rounded py-1 ${
@@ -4066,7 +4203,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                             }`}
                             disabled={!!line.deleted}
                           >
-                            {line.deleted ? 0 : line.quantity}
+                            {line.deleted ? 0 : Number(Number(line.quantity).toFixed(3))}
                           </button>
                           <button
                             onClick={() => {
@@ -4418,18 +4555,21 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             <div className="p-3 overflow-y-auto flex-1">
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">الكمية</label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">الكمية ({unitLabel(editLineUnitType)})</label>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const decimal = allowsDecimalQuantity(editLineUnitType)
                       inputPad.open({
-                        title: 'الكمية',
-                        mode: 'number',
+                        title: `الكمية (${unitLabel(editLineUnitType)})`,
+                        mode: decimal ? 'decimal' : 'number',
+                        dir: 'ltr',
                         initialValue: editLineQuantity || '1',
-                        min: 1,
-                        onConfirm: (v) => setEditLineQuantity(String(parseInt(v) || 1)),
+                        min: decimal ? 0.001 : 1,
+                        onConfirm: (v) =>
+                          setEditLineQuantity(String(decimal ? Number((parseFloat(v) || 1).toFixed(3)) : parseInt(v) || 1)),
                       })
-                    }
+                    }}
                     className="w-full p-2.5 border border-gray-200 rounded-lg hover:border-green-500 focus:border-green-500 focus:outline-none transition-colors text-left bg-gray-50"
                   >
                     <span className="text-base font-semibold text-gray-800">{editLineQuantity || '1'}</span>
@@ -4459,12 +4599,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                 {/* Prix d'achat (lecture seule) + marge — dépend du نوع البيع sélectionné */}
                 {(() => {
                   const pid = (editingInvoiceLine as any).primary_variant_id
-                  const cost = pid
-                    ? getCostForPrimaryAndUnitType(pid, editLineUnitType)
-                    : (() => {
-                        const prod = products.find(p => p.id === editingInvoiceLine.product_id)
-                        return Number(prod?.cost_price || 0)
-                      })()
+                  const cost = getCostForPrimaryAndUnitType(pid, editLineUnitType, editingInvoiceLine.product_id)
                   if (cost <= 0) return null
                   const sale = parseFloat(editLinePrice || '0') || 0
                   const margin = sale - cost
@@ -4480,34 +4615,69 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                   )
                 })()}
 
+                {/* Stock restant par prix d'achat (le plus ancien est vendu en premier) */}
+                {(lineLots.loading || lineLots.lots.length > 0) && (() => {
+                  const pid = (editingInvoiceLine as any).primary_variant_id
+                  const factor = saleBaseFactor(editLineUnitType, saleVariantsFor(pid, editingInvoiceLine.product_id))
+                  const sameUnit = Math.abs(factor - 1) < 1e-9
+                  return (
+                    <div className="border border-gray-200 rounded-lg p-2.5 text-xs space-y-1.5">
+                      <div className="font-bold text-gray-700">المخزون حسب ثمن الشراء</div>
+                      {lineLots.loading ? (
+                        <div className="text-gray-400">جارٍ الحساب…</div>
+                      ) : (
+                        lineLots.lots.map((lot, i) => (
+                          <div
+                            key={`${lot.date}-${i}`}
+                            className={`flex items-center justify-between rounded px-2 py-1 ${i === 0 ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700'}`}
+                          >
+                            <span>
+                              {lot.date ? new Date(lot.date).toLocaleDateString('fr-MA') : 'بدون فاتورة شراء'}
+                              {i === 0 && lineLots.lots.length > 1 && <span className="font-bold"> · يباع الآن</span>}
+                            </span>
+                            <span className="font-bold" dir="ltr">
+                              {(lot.unitCost * factor).toFixed(2)} MAD{!sameUnit && ` / ${unitLabel(editLineUnitType)}`} · {lot.remaining}
+                              {!sameUnit && factor > 0 && ` (${Number((lot.remaining / factor).toFixed(2))} ${unitLabel(editLineUnitType)})`}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )
+                })()}
+
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">نوع البيع</label>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(() => {
                       const pid = (editingInvoiceLine as any).primary_variant_id
-                      const types = Array.from(
-                        new Set((packagingVariantsByPrimaryId[pid] || []).map(v => v.unit_type))
-                      )
-                      const available = (types.length ? types : ['unit']).includes('unit') ? (types.length ? types : ['unit']) : ['unit', ...types]
+                      const available = getAvailableUnitTypes(pid, editingInvoiceLine.product_id)
 
-                      return available.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => {
-                            setEditLineUnitType(t)
-                            const base = products.find(p => p.primary_variant_id === pid)
-                            if (base) {
-                              const pricing = getPricingForPrimaryAndUnitType(pid, t)
-                              const nextPrice = getProductPriceWithTierOverride({ ...base, ...pricing } as any, editLinePricingTier)
-                              setEditLinePrice(Number(nextPrice || 0).toFixed(2))
-                            }
-                          }}
-                          className={`${editLineUnitType === t ? 'bg-green-600 text-white border-green-600' : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-green-500'} border rounded-lg py-2 text-sm font-bold transition-colors`}
-                        >
-                          {t === 'unit' ? 'وحدة' : t === 'carton' ? 'كرتون' : t === 'kilo' ? 'كيلو' : t}
-                        </button>
-                      ))
+                      return available.map((t) => {
+                        const Icon = SALE_UNIT_ICONS[t]
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => {
+                              setEditLineUnitType(t)
+                              if (!allowsDecimalQuantity(t)) {
+                                setEditLineQuantity(String(Math.max(1, Math.round(parseFloat(editLineQuantity) || 1))))
+                              }
+                              const base = baseProductFor(pid, editingInvoiceLine.product_id)
+                              if (base) {
+                                const pricing = getPricingForPrimaryAndUnitType(pid, t, editingInvoiceLine.product_id)
+                                const nextPrice = getProductPriceWithTierOverride({ ...base, ...pricing } as any, editLinePricingTier)
+                                setEditLinePrice(Number(nextPrice || 0).toFixed(2))
+                              }
+                            }}
+                            className={`${editLineUnitType === t ? 'bg-green-600 text-white border-green-600' : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-green-500'} border rounded-lg py-2 text-sm font-bold transition-colors flex items-center justify-center gap-1`}
+                          >
+                            {Icon && <Icon size={16} />}
+                            {unitLabel(t)}
+                          </button>
+                        )
+                      })
                     })()}
                   </div>
                 </div>
@@ -4522,9 +4692,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                         onClick={() => {
                           setEditLinePricingTier(tier)
                           const pid = (editingInvoiceLine as any).primary_variant_id
-                          const base = products.find(p => p.primary_variant_id === pid)
+                          const base = baseProductFor(pid, editingInvoiceLine.product_id)
                           if (base) {
-                            const pricing = getPricingForPrimaryAndUnitType(pid, editLineUnitType)
+                            const pricing = getPricingForPrimaryAndUnitType(pid, editLineUnitType, editingInvoiceLine.product_id)
                             const nextPrice = getProductPriceWithTierOverride({ ...base, ...pricing } as any, tier)
                             setEditLinePrice(Number(nextPrice || 0).toFixed(2))
                           }
@@ -4536,6 +4706,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                     ))}
                   </div>
                 </div>
+
+                {!editingInvoiceLine.is_gift && (
+                  <label className="flex items-start gap-2 rounded-lg border border-purple-200 bg-purple-50 p-2.5 text-xs text-purple-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={saveLinePriceToProduct}
+                      onChange={(e) => setSaveLinePriceToProduct(e.target.checked)}
+                      className="mt-0.5 w-4 h-4"
+                    />
+                    <span>
+                      <span className="font-bold">احفظ هذا الثمن في بطاقة المنتج</span>
+                      <span className="block text-purple-700">
+                        ثمن {unitLabel(editLineUnitType)} لفئة {getCategoryLabelArabic(effectiveTierFor(editLinePricingTier))} — يستعمل في البيعات القادمة.
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
             </div>
 

@@ -3,7 +3,19 @@ import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, Shop
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import PurchaseLineForm from '../components/PurchaseLineForm'
 import { normalizeSearch } from '../utils/searchNormalize'
+import {
+  UNIT_TYPE_LABELS,
+  getRememberedPurchaseUnit,
+  normalizeRememberedUnit,
+  purchaseBaseQuantity,
+  purchaseVariantFactors,
+  rememberPurchaseUnit,
+  isPackUnit,
+  type UnitType,
+} from '../utils/units'
+import { suggestPurchaseUnit, type ProductSize } from '../utils/purchaseSuggest'
 import {
   parsePurchaseConfig,
   getApplicableTier,
@@ -55,17 +67,6 @@ interface ProductPrimaryVariant {
   barcode?: string
   is_default?: boolean
   is_active?: boolean
-}
-
-type UnitType = 'kilo' | 'litre' | 'carton' | 'paquet' | 'sac' | 'unit'
-
-const UNIT_TYPE_LABELS: Record<UnitType, string> = {
-  kilo: 'كيلو',
-  litre: 'لتر',
-  carton: 'كرتون',
-  paquet: 'باكيت',
-  sac: 'كيس',
-  unit: 'وحدة',
 }
 
 interface PurchaseLineItem {
@@ -132,6 +133,9 @@ export default function PurchasesPage() {
   const [editingItem, setEditingItem] = useState<PurchaseLineItem | null>(null)
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null)
   const [editPrimaryVariantId, setEditPrimaryVariantId] = useState<string>('')
+  // Proposition automatique affichée dans le popup de ligne (nouveau produit uniquement)
+  const [editSuggestion, setEditSuggestion] = useState<{ source: 'history' | 'auto'; reason: string } | null>(null)
+  const [editSizeHint, setEditSizeHint] = useState<ProductSize | null>(null)
   const [editForm, setEditForm] = useState({
     quantity: 1,
     unit_price: 0,
@@ -515,24 +519,22 @@ export default function PurchasesPage() {
   const hiddenPurchaseItemsCount = purchaseSelectableItems.length - visiblePurchaseSelectableItems.length
 
   // Ajouter un produit à la facture
-  const calculateBaseQuantity = (form: { quantity: number; unit_type: UnitType; units_per_carton?: number | null; weight_per_unit?: number | null; packaging_mode?: 'none' | 'carton' | 'sachet' }) => {
-    const safeQuantity = Number(form.quantity) || 0
-    const hasUnitsPerCarton = form.units_per_carton !== null && form.units_per_carton !== undefined && form.units_per_carton > 0
-    const hasWeightPerUnit = form.weight_per_unit !== null && form.weight_per_unit !== undefined && form.weight_per_unit > 0
-    const unitsPerCarton = hasUnitsPerCarton ? Number(form.units_per_carton) : 1
-    const weightPerUnit = hasWeightPerUnit ? Number(form.weight_per_unit) : 1
+  const calculateBaseQuantity = (form: { quantity: number; unit_type: UnitType; units_per_carton?: number | null; weight_per_unit?: number | null; packaging_mode?: 'none' | 'carton' | 'sachet' }) =>
+    purchaseBaseQuantity(form)
 
-    switch (form.unit_type) {
-      case 'carton':
-      case 'paquet':
-      case 'sac':
-        // Paquet/sac gérés comme le carton: quantité × unités par paquet × poids/unité
-        return safeQuantity * unitsPerCarton * weightPerUnit
-      case 'litre':
-      case 'kilo':
-      default:
-        return safeQuantity
+  // Dernier conditionnement utilisé pour acheter ce produit : mémoire de l'appareil,
+  // sinon la facture d'achat la plus récente qui contient le produit.
+  const getLastPurchaseUnit = (productId: string) => {
+    const remembered = getRememberedPurchaseUnit(productId)
+    if (remembered) return remembered
+    let best: { at: string; line: PurchaseLineItem } | null = null
+    for (const purchase of purchases) {
+      const line = parsePurchaseItems(purchase.items).find(i => i.product_id === productId)
+      if (!line) continue
+      const at = String(purchase.created_at || purchase.purchase_date || '')
+      if (!best || at > best.at) best = { at, line }
     }
+    return best ? normalizeRememberedUnit(best.line) : null
   }
 
   const buildPurchaseKey = (productId: string, primaryVariantId?: string | null) => `${productId}:${primaryVariantId || ''}`
@@ -572,13 +574,23 @@ export default function PurchasesPage() {
       openEditModal(nextItem)
     } else {
       // Ajouter un nouvel item
-      const unitPrice = product.cost_price || product.price_a
+      // Pré-remplissage : dernier achat du produit, sinon proposition d'après
+      // son nom et sa catégorie. Le commerçant peut tout modifier.
+      const suggestion = suggestPurchaseUnit(
+        {
+          name_ar: product.name_ar,
+          sku: product.sku,
+          category_name: categories.find(c => c.id === product.category_id)?.name_ar,
+        },
+        getLastPurchaseUnit(product.id)
+      )
+      const unitPrice = suggestion.unit_price || product.cost_price || product.price_a
       const defaultForm = {
         quantity: 1,
-        unit_type: 'kilo' as UnitType,
-        units_per_carton: null as number | null,
-        weight_per_unit: null as number | null,
-        packaging_mode: 'none' as 'none' | 'carton' | 'sachet'
+        unit_type: suggestion.unit_type as UnitType,
+        units_per_carton: suggestion.units_per_carton as number | null,
+        weight_per_unit: suggestion.weight_per_unit as number | null,
+        packaging_mode: suggestion.packaging_mode as 'none' | 'carton' | 'sachet'
       }
       const nextItem: PurchaseLineItem = {
         product_id: product.id,
@@ -602,7 +614,7 @@ export default function PurchasesPage() {
         nextItem
       ])
 
-      openEditModal(nextItem)
+      openEditModal(nextItem, undefined, preset ? undefined : suggestion)
     }
   }
 
@@ -734,7 +746,13 @@ export default function PurchasesPage() {
 
   
   // Ouvrir le popup d'édition
-  const openEditModal = (item: PurchaseLineItem, index?: number) => {
+  const openEditModal = (
+    item: PurchaseLineItem,
+    index?: number,
+    suggestion?: { source: 'history' | 'auto'; reason: string; size: ProductSize | null }
+  ) => {
+    setEditSuggestion(suggestion ? { source: suggestion.source, reason: suggestion.reason } : null)
+    setEditSizeHint(suggestion?.size ?? null)
     setEditingItem(item)
     setEditingItemIndex(typeof index === 'number' ? index : null)
     const pvs = primaryVariantsByProductId[item.product_id] || []
@@ -744,7 +762,9 @@ export default function PurchasesPage() {
       quantity: item.quantity,
       unit_price: item.unit_price,
       unit_type: item.unit_type || 'kilo',
-      units_per_carton: item.units_per_carton ?? 1,
+      // Carton / paquet / sac sans contenu connu : on laisse vide pour que le
+      // commerçant le saisisse (on ne devine jamais ce nombre).
+      units_per_carton: item.units_per_carton ?? (isPackUnit(item.unit_type) ? null : 1),
       weight_per_unit: item.weight_per_unit ?? 1,
       packaging_mode: item.packaging_mode || 'none',
     })
@@ -819,6 +839,9 @@ export default function PurchasesPage() {
       base_quantity: baseQuantity,
       line_total: editForm.quantity * editForm.unit_price,
     }
+
+    if (editForm.quantity > 0) rememberPurchaseUnit(editingItem.product_id, editForm)
+    setEditSuggestion(null)
 
     if (editForm.quantity <= 0) {
       if (editingPurchase && editingItemIndex !== null) {
@@ -1148,6 +1171,26 @@ export default function PurchasesPage() {
       alert('❌ حدث خطأ أثناء المزامنة. راجع الكونسول.')
     } finally {
       setSyncingOldPurchases(false)
+    }
+  }
+
+  // Enregistre sur les variantes combien d'unités de stock vaut chaque unité de
+  // vente, pour que la caisse retire exactement ce que l'achat a ajouté.
+  // Sans la colonne `base_factor` (migration non appliquée), on ne fait rien.
+  const syncVariantBaseFactors = async (item: PurchaseLineItem) => {
+    const factors = purchaseVariantFactors({ ...item, quantity: Number(item.quantity) || 0 })
+    for (const [unitType, factor] of Object.entries(factors)) {
+      let q = supabase
+        .from('product_variants')
+        .update({ base_factor: factor })
+        .eq('product_id', item.product_id)
+        .eq('unit_type', unitType)
+      if (item.primary_variant_id) q = q.eq('primary_variant_id', item.primary_variant_id)
+      const { error } = await q
+      if (error) {
+        console.warn('base_factor sync skipped:', error.message)
+        return
+      }
     }
   }
 
@@ -1690,6 +1733,8 @@ export default function PurchasesPage() {
                 })
             }
           }
+
+          await syncVariantBaseFactors(item)
         }
       }
 
@@ -2435,6 +2480,8 @@ export default function PurchasesPage() {
 
           await deleteDerivedKiloVariants(newItem.product_id, primaryVariantId)
         }
+
+        await syncVariantBaseFactors(newItem)
       }
 
       // Lignes retirées pendant l'édition: reprendre leur stock, sinon la
@@ -3051,284 +3098,6 @@ export default function PurchasesPage() {
               </div>
             </div>
 
-            {/* Popup d'édition de produit */}
-            {showEditModal && editingItem && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-                <div className="bg-white rounded-2xl p-4 sm:p-5 w-full max-w-[420px] max-h-[92vh] overflow-y-auto shadow-2xl">
-                  <h3 className="text-lg font-bold text-gray-800 mb-3">تعديل المنتج</h3>
-
-                  <div className="mb-3">
-                    <p className="text-xs text-gray-500 mb-1">المنتج:</p>
-                    <p className="font-bold text-gray-800 text-sm">{editingItem.product_name_ar}</p>
-                    <p className="text-[11px] text-gray-500">SKU: {editingItem.product_sku}</p>
-                  </div>
-
-                  {(primaryVariantsByProductId[editingItem.product_id] || []).length > 0 && (
-                    <div className="mb-3">
-                      <label className="block text-xs font-bold text-gray-700 mb-1">المتغير</label>
-                      <select
-                        value={editPrimaryVariantId}
-                        onChange={(e) => setEditPrimaryVariantId(e.target.value)}
-                        className="w-full p-2 border rounded-lg bg-white"
-                      >
-                        {(primaryVariantsByProductId[editingItem.product_id] || []).filter(v => v?.is_active !== false).map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.variant_name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="space-y-3 text-sm">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1">الكمية</label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            inputPad.open({
-                              title: 'الكمية',
-                              mode: 'number',
-                              dir: 'ltr',
-                              initialValue: editForm.quantity.toString(),
-                              min: 1,
-                              onConfirm: (v) => setEditForm({ ...editForm, quantity: parseInt(v) || 1 }),
-                            })
-                          }
-                          className="w-full p-2 border rounded-lg text-left"
-                        >
-                          {editForm.quantity}
-                        </button>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1">سعر وحدة الشراء (MAD)</label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            inputPad.open({
-                              title: 'سعر وحدة الشراء (MAD)',
-                              mode: 'decimal',
-                              dir: 'ltr',
-                              initialValue: editForm.unit_price.toString(),
-                              min: 0,
-                              onConfirm: (v) => setEditForm({ ...editForm, unit_price: parseFloat(v) || 0 }),
-                            })
-                          }
-                          className="w-full p-2 border rounded-lg text-left"
-                        >
-                          {editForm.unit_price}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">وحدة الشراء</label>
-                      <select
-                        value={editForm.unit_type}
-                        onChange={(e) => {
-                          const newUnit = e.target.value as UnitType
-                          setEditForm(prev => ({
-                            ...prev,
-                            unit_type: newUnit,
-                            packaging_mode: (newUnit === 'kilo' || newUnit === 'litre') ? prev.packaging_mode : 'none'
-                          }))
-                        }}
-                        className="w-full p-2 border rounded-lg bg-white"
-                      >
-                        <option value="kilo">كيلو</option>
-                        <option value="litre">لتر</option>
-                        <option value="carton">كرتون</option>
-                        <option value="paquet">باكيت</option>
-                        <option value="sac">كيس</option>
-                        <option value="unit">وحدة</option>
-                      </select>
-                    </div>
-
-                    {(editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && (
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1">خيارات التعبئة</label>
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          {[
-                            { key: 'none', label: 'بدون' },
-                            { key: 'carton', label: 'يوجد كرتون' },
-                            { key: 'sachet', label: 'يوجد كيس/ساشي' },
-                          ].map(option => (
-                            <button
-                              key={option.key}
-                              type="button"
-                              onClick={() => setEditForm({ ...editForm, packaging_mode: option.key as 'none' | 'carton' | 'sachet' })}
-                              className={`border rounded-lg py-2 ${editForm.packaging_mode === option.key ? 'border-green-500 text-green-600 font-bold' : 'border-gray-200 text-gray-600'}`}
-                            >
-                              {option.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {(editForm.unit_type === 'carton' || ((editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && editForm.packaging_mode === 'carton')) && (
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-bold text-gray-700">عدد الوحدات في الكرتون (اختياري)</label>
-                          {editForm.units_per_carton !== null && (
-                            <button
-                              type="button"
-                              onClick={() => setEditForm({ ...editForm, units_per_carton: null })}
-                              className="text-xs text-red-500 hover:underline"
-                            >
-                              مسح
-                            </button>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            inputPad.open({
-                              title: 'عدد الوحدات في الكرتون',
-                              mode: 'number',
-                              dir: 'ltr',
-                              initialValue: editForm.units_per_carton?.toString() || '',
-                              min: 1,
-                              onConfirm: (v) => {
-                                const parsed = parseInt(v)
-                                setEditForm({ ...editForm, units_per_carton: Number.isNaN(parsed) ? null : parsed })
-                              },
-                            })
-                          }
-                          className="w-full p-2 border rounded-lg text-left"
-                        >
-                          {editForm.units_per_carton ?? 'غير محدد'}
-                        </button>
-                      </div>
-                    )}
-
-                    {(editForm.unit_type !== 'kilo' && editForm.unit_type !== 'litre' || editForm.packaging_mode !== 'none') && (
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-bold text-gray-700">
-                            {(editForm.unit_type === 'litre' ? 'سعة/لتر لكل وحدة' : 'وزن الوحدة')} ({(editForm.unit_type === 'carton' || ((editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && editForm.packaging_mode === 'carton')) ? 'داخل الكرتون' : (editForm.unit_type === 'sac' || ((editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && editForm.packaging_mode === 'sachet')) ? 'الكيس' : 'الوحدة'}) - اختياري
-                          </label>
-                          {editForm.weight_per_unit !== null && (
-                            <button
-                              type="button"
-                              onClick={() => setEditForm({ ...editForm, weight_per_unit: null })}
-                              className="text-xs text-red-500 hover:underline"
-                            >
-                              مسح
-                            </button>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            inputPad.open({
-                              title: editForm.unit_type === 'litre' ? 'سعة/لتر لكل وحدة' : 'وزن الوحدة (كغ)',
-                              mode: 'decimal',
-                              dir: 'ltr',
-                              initialValue: editForm.weight_per_unit?.toString() || '',
-                              min: 0,
-                              onConfirm: (v) => {
-                                const parsed = parseFloat(v)
-                                setEditForm({ ...editForm, weight_per_unit: Number.isNaN(parsed) ? null : parsed })
-                              },
-                            })
-                          }
-                          className="w-full p-2 border rounded-lg text-left"
-                        >
-                          {editForm.weight_per_unit ?? 'غير محدد'}
-                        </button>
-                        <p className="text-[11px] text-gray-500 mt-1">يمكن تركه فارغًا إذا لم تكن هذه المعلومة متوفرة.</p>
-                      </div>
-                    )}
-
-                    {(() => {
-                      const totalCost = editForm.quantity * editForm.unit_price
-                      const baseQty = calculateBaseQuantity(editForm)
-                      const baseCost = baseQty > 0 ? totalCost / baseQty : 0
-                      let packagingInfo: {
-                        packagesLabel: string
-                        packagesCount: number
-                        unitsCount: number
-                        costPerPackage: number
-                        costPerUnit: number
-                      } | null = null
-
-                      const hasPackagingQuantities = (editForm.units_per_carton ?? 0) > 0 && (editForm.weight_per_unit ?? 0) > 0
-                      if ((editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && editForm.packaging_mode !== 'none' && hasPackagingQuantities) {
-                        const kilosPerPackage = (editForm.units_per_carton || 0) * (editForm.weight_per_unit || 0)
-                        if (kilosPerPackage > 0) {
-                          const packagesCount = editForm.quantity / kilosPerPackage
-                          const unitsCount = packagesCount * (editForm.units_per_carton || 0)
-                          const costPerPackage = kilosPerPackage * editForm.unit_price
-                          const costPerUnit = (editForm.weight_per_unit || 0) * editForm.unit_price
-                          packagingInfo = {
-                            packagesLabel: editForm.packaging_mode === 'carton' ? 'الكراتين المحسوبة' : 'الأكياس المحسوبة',
-                            packagesCount,
-                            unitsCount,
-                            costPerPackage,
-                            costPerUnit,
-                          }
-                        }
-                      }
-
-                      return (
-                        <div className="bg-gray-50 rounded-lg p-2.5 space-y-1 text-xs">
-                          <div className="flex justify-between">
-                            <span className="text-gray-600">المجموع:</span>
-                            <span className="font-bold text-green-600">{totalCost.toFixed(2)} MAD</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-gray-600">الكمية الأساسية المضافة:</span>
-                            <span className="font-bold text-gray-800">{baseQty.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-gray-600">التكلفة لكل وحدة أساسية:</span>
-                            <span className="font-bold text-gray-800">{baseCost.toFixed(2)} MAD</span>
-                          </div>
-                          {packagingInfo && (
-                            <div className="pt-2 mt-1 border-t border-dashed border-gray-200 space-y-1">
-                              <div className="flex justify-between">
-                                <span className="text-gray-600">{packagingInfo.packagesLabel}:</span>
-                                <span className="font-bold text-gray-800">{packagingInfo.packagesCount.toFixed(2)}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-gray-600">عدد الوحدات/القطع:</span>
-                                <span className="font-bold text-gray-800">{packagingInfo.unitsCount.toFixed(2)}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-gray-600">التكلفة لكل {editForm.packaging_mode === 'carton' ? 'كرتون' : 'كيس'}:</span>
-                                <span className="font-bold text-gray-800">{packagingInfo.costPerPackage.toFixed(2)} MAD</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-gray-600">التكلفة لكل وحدة/قطعة:</span>
-                                <span className="font-bold text-gray-800">{packagingInfo.costPerUnit.toFixed(2)} MAD</span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })()}
-                  </div>
-
-                  <div className="flex gap-2 mt-5 text-sm">
-                    <button
-                      onClick={() => setShowEditModal(false)}
-                      className="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg hover:bg-gray-300 font-bold"
-                    >
-                      إلغاء
-                    </button>
-                    <button
-                      onClick={saveEdit}
-                      className="flex-1 bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 font-bold"
-                    >
-                      حفظ
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* Popup d'ajout de paiement */}
             {showPaymentModal && selectedPurchase && (
               <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -3817,304 +3586,30 @@ export default function PurchasesPage() {
               <p className="text-[11px] text-gray-500">SKU: {editingItem.product_sku}</p>
             </div>
 
-            <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">الكمية</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'الكمية',
-                        mode: 'number',
-                        dir: 'ltr',
-                        initialValue: editForm.quantity.toString(),
-                        min: 1,
-                        onConfirm: (v) => setEditForm({ ...editForm, quantity: parseInt(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {editForm.quantity}
-                  </button>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">سعر وحدة الشراء (MAD)</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'سعر وحدة الشراء (MAD)',
-                        mode: 'decimal',
-                        dir: 'ltr',
-                        initialValue: editForm.unit_price.toString(),
-                        min: 0,
-                        onConfirm: (v) => setEditForm({ ...editForm, unit_price: parseFloat(v) || 0 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {editForm.unit_price}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">وحدة الشراء</label>
+            {(primaryVariantsByProductId[editingItem.product_id] || []).filter(v => v?.is_active !== false).length > 1 && (
+              <div className="mb-3">
+                <label className="block text-xs font-bold text-gray-700 mb-1">المتغير</label>
                 <select
-                  value={editForm.unit_type}
-                  onChange={(e) => {
-                    const newUnit = e.target.value as UnitType
-                    setEditForm(prev => ({
-                      ...prev,
-                      unit_type: newUnit,
-                      packaging_mode: (newUnit === 'kilo' || newUnit === 'litre') ? prev.packaging_mode : 'none'
-                    }))
-                  }}
+                  value={editPrimaryVariantId}
+                  onChange={(e) => setEditPrimaryVariantId(e.target.value)}
                   className="w-full p-2 border rounded-lg bg-white"
                 >
-                  <option value="kilo">كيلو</option>
-                  <option value="litre">لتر</option>
-                  <option value="carton">كرتون</option>
-                  <option value="paquet">باكيت</option>
-                  <option value="sac">كيس</option>
-                  <option value="unit">وحدة</option>
+                  {(primaryVariantsByProductId[editingItem.product_id] || []).filter(v => v?.is_active !== false).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.variant_name}
+                    </option>
+                  ))}
                 </select>
               </div>
+            )}
 
-              {(editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && (
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">خيارات التعبئة للكِيلو</label>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    {[
-                      { key: 'none', label: 'بدون' },
-                      { key: 'carton', label: 'يوجد كرتون' },
-                      { key: 'sachet', label: 'يوجد كيس/ساشي' },
-                    ].map(option => (
-                      <button
-                        key={option.key}
-                        type="button"
-                        onClick={() => setEditForm(prev => ({ ...prev, packaging_mode: option.key as any }))}
-                        className={`p-2 border rounded-lg ${editForm.packaging_mode === option.key ? 'bg-purple-100 border-purple-400' : 'bg-white'}`}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {editForm.packaging_mode === 'carton' && (
-                    <div className="mt-3">
-                      <label className="block text-xs font-bold text-gray-700 mb-1">عدد الوحدات في الكرتون</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inputPad.open({
-                            title: 'عدد الوحدات في الكرتون',
-                            mode: 'number',
-                            dir: 'ltr',
-                            initialValue: (editForm.units_per_carton || 0).toString(),
-                            min: 1,
-                            onConfirm: (v) => setEditForm({ ...editForm, units_per_carton: parseInt(v) || 1 }),
-                          })
-                        }
-                        className="w-full p-2 border rounded-lg text-left"
-                      >
-                        {editForm.units_per_carton || 1}
-                      </button>
-                      <label className="block text-xs font-bold text-gray-700 mb-1 mt-3">وزن/كمية كل وحدة داخل الكرتون</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inputPad.open({
-                            title: 'وزن/كمية كل وحدة داخل الكرتون',
-                            mode: 'decimal',
-                            dir: 'ltr',
-                            initialValue: (editForm.weight_per_unit || 0).toString(),
-                            min: 0.001,
-                            onConfirm: (v) => setEditForm({ ...editForm, weight_per_unit: parseFloat(v) || 1 }),
-                          })
-                        }
-                        className="w-full p-2 border rounded-lg text-left"
-                      >
-                        {editForm.weight_per_unit || 1}
-                      </button>
-                    </div>
-                  )}
-
-                  {editForm.packaging_mode === 'sachet' && (
-                    <div className="mt-3">
-                      <label className="block text-xs font-bold text-gray-700 mb-1">عدد/وزن كل كيس</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inputPad.open({
-                            title: 'عدد/وزن كل كيس',
-                            mode: 'decimal',
-                            dir: 'ltr',
-                            initialValue: (editForm.weight_per_unit || 0).toString(),
-                            min: 0.001,
-                            onConfirm: (v) => setEditForm({ ...editForm, weight_per_unit: parseFloat(v) || 1 }),
-                          })
-                        }
-                        className="w-full p-2 border rounded-lg text-left"
-                      >
-                        {editForm.weight_per_unit || 1}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {editForm.unit_type === 'carton' && (
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">عدد الوحدات في الكرتون</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'عدد الوحدات في الكرتون',
-                        mode: 'number',
-                        dir: 'ltr',
-                        initialValue: (editForm.units_per_carton || 0).toString(),
-                        min: 1,
-                        onConfirm: (v) => setEditForm({ ...editForm, units_per_carton: parseInt(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {editForm.units_per_carton || 1}
-                  </button>
-                  <label className="block text-xs font-bold text-gray-700 mb-1 mt-3">الوزن/الكمية لكل وحدة</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'الوزن/الكمية لكل وحدة داخل الكرتون',
-                        mode: 'decimal',
-                        dir: 'ltr',
-                        initialValue: (editForm.weight_per_unit || 0).toString(),
-                        min: 0.001,
-                        onConfirm: (v) => setEditForm({ ...editForm, weight_per_unit: parseFloat(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {editForm.weight_per_unit || 1}
-                  </button>
-                </div>
-              )}
-              {(editForm.unit_type === 'paquet' || editForm.unit_type === 'sac') && (
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">عدد الوحدات في الباكيت/الكيس</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'عدد الوحدات في الباكيت/الكيس',
-                        mode: 'number',
-                        dir: 'ltr',
-                        initialValue: (editForm.units_per_carton || 0).toString(),
-                        min: 1,
-                        onConfirm: (v) => setEditForm({ ...editForm, units_per_carton: parseInt(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {editForm.units_per_carton || 1}
-                  </button>
-                  <label className="block text-xs font-bold text-gray-700 mb-1 mt-3">الوزن/الكمية لكل وحدة</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'الوزن/الكمية لكل وحدة داخل الباكيت/الكيس',
-                        mode: 'decimal',
-                        dir: 'ltr',
-                        initialValue: (editForm.weight_per_unit || 0).toString(),
-                        min: 0.001,
-                        onConfirm: (v) => setEditForm({ ...editForm, weight_per_unit: parseFloat(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {editForm.weight_per_unit || 1}
-                  </button>
-                </div>
-              )}
-
-              {/* ملخص الأسعار والكمية الأساسية */}
-              {(() => {
-                const baseQty = calculateBaseQuantity(editForm)
-                const total = editForm.quantity * editForm.unit_price
-                const baseUnitCost = baseQty > 0 ? total / baseQty : 0
-                const rawUnitsPerCarton = editForm.units_per_carton || 1
-                const rawPieceWeight = editForm.weight_per_unit || 1
-                const isCartonUnit = editForm.unit_type === 'carton'
-                const isPaquetUnit = editForm.unit_type === 'paquet' || editForm.unit_type === 'sac'
-                const isKiloCarton = (editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && editForm.packaging_mode === 'carton'
-                const usesPack = isCartonUnit || isPaquetUnit || isKiloCarton
-
-                // Mot de l'emballage (carton / باكيت / كيس) pour les libellés
-                const packWord = isPaquetUnit ? (editForm.unit_type === 'sac' ? 'الكيس' : 'الباكيت') : 'الكرتون'
-                const packCountLabel = isPaquetUnit
-                  ? (editForm.unit_type === 'sac' ? 'عدد الأكياس المشتراة' : 'عدد الباكيتات المشتراة')
-                  : 'عدد الكراتين المشتراة'
-
-                const unitsPerCarton = usesPack ? rawUnitsPerCarton : 1
-                const pieceWeight = usesPack ? rawPieceWeight : 1
-                const cartonWeight = unitsPerCarton * pieceWeight // الوزن/الكمية الإجمالية للعبوة (بـ وحدة الأساس)
-
-                const totalPieces = (isCartonUnit || isPaquetUnit)
-                  ? editForm.quantity * unitsPerCarton
-                  : (isKiloCarton && pieceWeight > 0 ? (editForm.quantity / pieceWeight) : editForm.quantity)
-
-                const cartonCount = (isCartonUnit || isPaquetUnit)
-                  ? editForm.quantity
-                  : (isKiloCarton && unitsPerCarton > 0 ? (totalPieces / unitsPerCarton) : null)
-
-                const cartonPrice = (isCartonUnit || isPaquetUnit)
-                  ? editForm.unit_price
-                  : (isKiloCarton ? editForm.unit_price * cartonWeight : null)
-
-                const unitPriceInsideCarton = (isCartonUnit || isPaquetUnit)
-                  ? (unitsPerCarton ? editForm.unit_price / unitsPerCarton : null)
-                  : (isKiloCarton && unitsPerCarton > 0 ? (cartonPrice ?? 0) / unitsPerCarton : null)
-
-                const costPerCartonUnit = unitPriceInsideCarton ?? baseUnitCost
-                const cartonUnitsDisplay = usesPack ? unitsPerCarton : null
-                const costLabel = cartonUnitsDisplay ? `التكلفة لكل وحدة داخل ${packWord}:` : 'التكلفة لكل وحدة:'
-                const costValue = cartonUnitsDisplay ? costPerCartonUnit : baseUnitCost
-
-                return (
-                  <div className="mt-4 p-3 bg-gray-50 border rounded-lg space-y-2 text-sm">
-                    <p className="font-bold text-gray-800">ملخص السعر والكمية</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="flex justify-between"><span className="text-gray-600">المجموع:</span><span className="font-bold">{total.toFixed(2)} MAD</span></div>
-                      <div className="flex justify-between"><span className="text-gray-600">الكمية الأساسية المضافة:</span><span className="font-bold">{baseQty.toFixed(2)}</span></div>
-                      <div className="flex justify-between"><span className="text-gray-600">{costLabel}</span><span className="font-bold">{costValue.toFixed(2)} MAD</span></div>
-                      {cartonCount !== null && (
-                        <div className="flex justify-between"><span className="text-gray-600">{packCountLabel}:</span><span className="font-bold">{cartonCount}</span></div>
-                      )}
-                      {totalPieces !== null && (
-                        <div className="flex justify-between"><span className="text-gray-600">إجمالي القطع/الوحدات:</span><span className="font-bold">{totalPieces}</span></div>
-                      )}
-                      {(editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && (
-                        <div className="flex justify-between"><span className="text-gray-600">{editForm.unit_type === 'litre' ? 'سعر اللتر:' : 'سعر الكيلو:'}</span><span className="font-bold">{editForm.unit_price.toFixed(2)} MAD</span></div>
-                      )}
-                      {cartonUnitsDisplay && cartonPrice !== null && (
-                        <div className="flex justify-between"><span className="text-gray-600">سعر {packWord}:</span><span className="font-bold">{cartonPrice.toFixed(2)} MAD</span></div>
-                      )}
-                      {cartonUnitsDisplay && (
-                        <div className="flex justify-between"><span className="text-gray-600">عدد الوحدات في {packWord}:</span><span className="font-bold">{cartonUnitsDisplay}</span></div>
-                      )}
-                      {cartonUnitsDisplay && unitPriceInsideCarton !== null && (
-                        <div className="flex justify-between"><span className="text-gray-600">سعر الوحدة داخل {packWord}:</span><span className="font-bold">{unitPriceInsideCarton.toFixed(3)} MAD</span></div>
-                      )}
-                    </div>
-                  </div>
-                )
-              })()}
-            </div>
+            <PurchaseLineForm
+              value={editForm}
+              onChange={setEditForm}
+              openPad={inputPad.open}
+              suggestion={editSuggestion}
+              sizeHint={editSizeHint}
+            />
 
             <div className="flex gap-2 mt-5 text-sm">
               <button

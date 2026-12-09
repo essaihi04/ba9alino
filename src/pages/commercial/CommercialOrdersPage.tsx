@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User, Wallet, CalendarClock } from 'lucide-react'
 import { fetchOrderBalances, isLegacyOrder, OrderBalance } from '../../lib/invoiceBalance'
 import { normalizeSearch } from '../../utils/searchNormalize'
+import { unitLabel } from '../../utils/units'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import ClientSummaryCard, { SummaryClient } from '../../components/ClientSummaryCard'
@@ -43,6 +44,8 @@ interface OrderItem {
   quantity: number
   unit_price: number
   line_total: number
+  /** Unité vendue (NULL sur les anciennes lignes = unité de base). */
+  unit_type?: string | null
   products?: {
     name_ar: string
     image_url?: string
@@ -838,7 +841,7 @@ export default function CommercialOrdersPage() {
                       {/* Product Info */}
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-sm text-gray-800 truncate">{item.products?.name_ar || 'منتج'}</p>
-                        <p className="text-xs text-gray-500">{item.unit_price.toFixed(2)} MAD / وحدة</p>
+                        <p className="text-xs text-gray-500">{item.unit_price.toFixed(2)} MAD / {unitLabel(item.unit_type || 'unit')}</p>
                       </div>
                       
                       {/* Quantity Controls (if editing) */}
@@ -866,7 +869,7 @@ export default function CommercialOrdersPage() {
                         </div>
                       ) : (
                         <div className="text-left">
-                          <p className="font-bold text-sm">× {item.quantity}</p>
+                          <p className="font-bold text-sm">× {item.quantity} {unitLabel(item.unit_type || 'unit')}</p>
                           <p className="text-xs text-green-600">{item.line_total.toFixed(0)} DH</p>
                         </div>
                       )}
