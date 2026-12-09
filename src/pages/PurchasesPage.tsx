@@ -128,6 +128,14 @@ export default function PurchasesPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
+  // Filtres de la liste des achats
+  const [filterSupplier, setFilterSupplier] = useState('')
+  const [filterPayStatus, setFilterPayStatus] = useState<'' | 'paid' | 'partial' | 'pending'>('')
+  const [filterPayType, setFilterPayType] = useState<'' | 'cash' | 'credit' | 'transfer' | 'check'>('')
+  const [filterWarehouse, setFilterWarehouse] = useState('')
+  const [filterFrom, setFilterFrom] = useState('')
+  const [filterTo, setFilterTo] = useState('')
+  const [filterOverdue, setFilterOverdue] = useState(false)
   // Onglets : factures d'achat / historique d'achat par produit
   const [pageTab, setPageTab] = useState<'invoices' | 'history'>('invoices')
   // Toutes les lignes d'achat (historique + rappel du dernier prix)
@@ -169,6 +177,8 @@ export default function PurchasesPage() {
   const currentUserName = String(authUser?.user_metadata?.name || authUser?.user_metadata?.full_name || authUser?.email || '')
   const [showEditPurchaseModal, setShowEditPurchaseModal] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null)
+  const editingPurchaseIdRef = useRef<string | null>(null)
+  editingPurchaseIdRef.current = editingPurchase?.id || null
   const [editPurchaseItems, setEditPurchaseItems] = useState<PurchaseLineItem[]>([])
   const [showConfirmPurchaseModal, setShowConfirmPurchaseModal] = useState(false)
   const purchaseSearchInputRef = useRef<HTMLInputElement>(null)
@@ -389,7 +399,31 @@ export default function PurchasesPage() {
     }
   }
 
+  // Variantes actives (pagination, sans filtre IN = pas de limite d'URL)
+  const fetchAllPrimaryVariants = async () => {
+    let all: any[] = []
+    let pvFrom = 0
+    const pvPageSize = 1000
+    while (true) {
+      const { data: pvPage, error: pvErr } = await supabase
+        .from('product_primary_variants')
+        .select('id, product_id, variant_name, barcode, is_default, is_active')
+        .eq('is_active', true)
+        .order('id', { ascending: true })
+        .range(pvFrom, pvFrom + pvPageSize - 1)
+      if (pvErr) { console.warn('Error loading product primary variants:', pvErr); break }
+      if (!pvPage || pvPage.length === 0) break
+      all = all.concat(pvPage)
+      if (pvPage.length < pvPageSize) break
+      pvFrom += pvPageSize
+    }
+    return all
+  }
+
   const loadProducts = async () => {
+    // Variantes demandées EN MÊME TEMPS que les produits (avant : l'une après
+    // l'autre, ce qui doublait l'attente à l'ouverture de la fenêtre d'achat)
+    const variantsPromise = fetchAllPrimaryVariants()
     try {
       // Pagination complète comme dans POSPage pour charger TOUS les produits
       const selectFields = 'id, name_ar, sku, stock, cost_price, price_a, category_id, image_url'
@@ -447,23 +481,7 @@ export default function PurchasesPage() {
         return
       }
 
-      // Charger toutes les variantes actives par pagination (sans filtre IN = pas de limite d'URL)
-      let allPrimaryVariants: any[] = []
-      let pvFrom = 0
-      const pvPageSize = 1000
-      while (true) {
-        const { data: pvPage, error: pvErr } = await supabase
-          .from('product_primary_variants')
-          .select('id, product_id, variant_name, barcode, is_default, is_active')
-          .eq('is_active', true)
-          .order('id', { ascending: true })
-          .range(pvFrom, pvFrom + pvPageSize - 1)
-        if (pvErr) { console.warn('Error loading product primary variants:', pvErr); break }
-        if (!pvPage || pvPage.length === 0) break
-        allPrimaryVariants = allPrimaryVariants.concat(pvPage)
-        if (pvPage.length < pvPageSize) break
-        pvFrom += pvPageSize
-      }
+      const allPrimaryVariants = await variantsPromise
 
       const byProduct: Record<string, ProductPrimaryVariant[]> = {}
       allPrimaryVariants.forEach((v: any) => {
@@ -1876,20 +1894,27 @@ ${stockErr?.message || stockErr}`)
 
   // Fonctions pour éditer et supprimer une facture
   const openEditPurchaseModal = async (purchase: Purchase) => {
+    // Ouverture IMMÉDIATE avec les données déjà chargées dans la liste ; la
+    // version la plus récente est relue ensuite en arrière-plan. Avant, la
+    // fenêtre attendait la réponse du serveur (lent sur une connexion faible).
+    setEditingPurchase(purchase)
+    setEditPurchaseItems(parsePurchaseItems(purchase.items).map(resolvePrimaryVariantForItem))
+    setShowEditPurchaseModal(true)
     try {
       const { data } = await supabase
         .from('purchases')
         .select('*, supplier:suppliers(*)')
         .eq('id', purchase.id)
         .single()
-
-      const fullPurchase = (data as Purchase) || purchase
-      setEditingPurchase(fullPurchase)
-      setEditPurchaseItems(parsePurchaseItems(fullPurchase.items).map(resolvePrimaryVariantForItem))
-      setShowEditPurchaseModal(true)
+      if (!data) return
+      const fresh = data as Purchase
+      // Ne remplacer que si elle a changé entre-temps et que la même fenêtre est ouverte
+      if (JSON.stringify(fresh.items) !== JSON.stringify(purchase.items) || fresh.total_amount !== purchase.total_amount || fresh.paid_amount !== purchase.paid_amount) {
+        setEditingPurchase(prev => (prev && prev.id === fresh.id ? fresh : prev))
+        setEditPurchaseItems(prev => (editingPurchaseIdRef.current === fresh.id ? parsePurchaseItems(fresh.items).map(resolvePrimaryVariantForItem) : prev))
+      }
     } catch (error) {
-      console.error('Error loading purchase for edit:', error)
-      alert('تعذر تحميل بيانات الفاتورة للتعديل')
+      console.warn('Refresh of purchase for edit failed:', error)
     }
   }
 
@@ -2427,10 +2452,53 @@ ${stockErr?.message || stockErr}`)
     }
   }
 
-  const filteredPurchases = purchases.filter(purchase =>
-    searchMatches(searchTerm, purchase.purchase_number, purchase.supplier?.name_ar, purchase.supplier?.name_en, purchase.driver_name, purchase.vehicle_plate) ||
-    (purchase.items || []).some(item => searchMatches(searchTerm, item.product_name_ar, item.product_sku, purchase.supplier?.name_ar))
-  )
+  const purchaseRemaining = (p: any) => Math.max(0, (Number(p.total_amount) || 0) - (Number(p.paid_amount) || 0))
+  const purchasePayState = (p: any): 'paid' | 'partial' | 'pending' => {
+    const rem = purchaseRemaining(p)
+    if (rem <= 0.009) return 'paid'
+    return (Number(p.paid_amount) || 0) > 0.009 ? 'partial' : 'pending'
+  }
+  const todayLocal = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const setFilterPeriod = (kind: 'today' | 'week' | 'month' | 'year' | 'all') => {
+    const d = new Date()
+    const fmt = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+    if (kind === 'all') { setFilterFrom(''); setFilterTo(''); return }
+    let from = new Date(d)
+    if (kind === 'week') from.setDate(d.getDate() - 6)
+    if (kind === 'month') from = new Date(d.getFullYear(), d.getMonth(), 1)
+    if (kind === 'year') from = new Date(d.getFullYear(), 0, 1)
+    setFilterFrom(fmt(from)); setFilterTo(fmt(d))
+  }
+  const activeFilterCount = [filterSupplier, filterPayStatus, filterPayType, filterWarehouse, filterFrom, filterTo].filter(Boolean).length + (filterOverdue ? 1 : 0)
+  const resetPurchaseFilters = () => {
+    setFilterSupplier(''); setFilterPayStatus(''); setFilterPayType(''); setFilterWarehouse('')
+    setFilterFrom(''); setFilterTo(''); setFilterOverdue(false); setSearchTerm('')
+  }
+
+  const filteredPurchases = purchases.filter(purchase => {
+    const p: any = purchase
+    if (filterSupplier && String(p.supplier_id || '') !== filterSupplier) return false
+    if (filterPayStatus && purchasePayState(p) !== filterPayStatus) return false
+    if (filterPayType && String(p.payment_type || 'cash') !== filterPayType) return false
+    if (filterWarehouse && String(p.warehouse_id || '') !== filterWarehouse) return false
+    const day = String(p.purchase_date || '').slice(0, 10)
+    if (filterFrom && day < filterFrom) return false
+    if (filterTo && day > filterTo) return false
+    if (filterOverdue) {
+      // Dette échue : reste à payer et échéance (crédit / chèque) dépassée
+      const due = String(p.credit_due_date || p.check_deposit_date || '').slice(0, 10)
+      if (!(purchaseRemaining(p) > 0.009 && due && due <= todayLocal)) return false
+    }
+    if (!searchTerm) return true
+    return searchMatches(searchTerm, purchase.purchase_number, purchase.supplier?.name_ar, purchase.supplier?.name_en, purchase.driver_name, purchase.vehicle_plate) ||
+      (purchase.items || []).some(item => searchMatches(searchTerm, item.product_name_ar, item.product_sku, purchase.supplier?.name_ar))
+  })
+  const filteredTotals = filteredPurchases.reduce((acc, p: any) => {
+    acc.total += Number(p.total_amount) || 0
+    acc.paid += Math.min(Number(p.paid_amount) || 0, Number(p.total_amount) || 0)
+    acc.remaining += purchaseRemaining(p)
+    return acc
+  }, { total: 0, paid: 0, remaining: 0 })
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -2514,6 +2582,75 @@ ${stockErr?.message || stockErr}`)
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
+        </div>
+
+        {/* Filtres */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
+          <select value={filterSupplier} onChange={(e) => setFilterSupplier(e.target.value)} className="p-2 border-2 border-gray-200 rounded-lg text-sm">
+            <option value="">كل الموردين</option>
+            {suppliers.map(s => <option key={s.id} value={s.id}>{s.name_ar}</option>)}
+          </select>
+          <select value={filterPayStatus} onChange={(e) => setFilterPayStatus(e.target.value as any)} className="p-2 border-2 border-gray-200 rounded-lg text-sm">
+            <option value="">كل حالات الدفع</option>
+            <option value="paid">مدفوع</option>
+            <option value="partial">مدفوع جزئيا</option>
+            <option value="pending">غير مدفوع</option>
+          </select>
+          <select value={filterPayType} onChange={(e) => setFilterPayType(e.target.value as any)} className="p-2 border-2 border-gray-200 rounded-lg text-sm">
+            <option value="">كل أنواع الدفع</option>
+            <option value="cash">نقدي</option>
+            <option value="credit">دين</option>
+            <option value="check">شيك</option>
+            <option value="transfer">تحويل</option>
+          </select>
+          <select value={filterWarehouse} onChange={(e) => setFilterWarehouse(e.target.value)} className="p-2 border-2 border-gray-200 rounded-lg text-sm">
+            <option value="">كل المستودعات</option>
+            {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+          {([['today', 'اليوم'], ['week', '7 أيام'], ['month', 'هذا الشهر'], ['year', 'هذه السنة'], ['all', 'الكل']] as const).map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setFilterPeriod(k)} className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-green-100 text-sm font-bold">
+              {label}
+            </button>
+          ))}
+          <label className="flex items-center gap-1 text-sm">
+            من
+            <input type="date" value={filterFrom} onChange={(e) => setFilterFrom(e.target.value)} className="p-1.5 border-2 border-gray-200 rounded-lg text-sm" />
+          </label>
+          <label className="flex items-center gap-1 text-sm">
+            إلى
+            <input type="date" value={filterTo} onChange={(e) => setFilterTo(e.target.value)} className="p-1.5 border-2 border-gray-200 rounded-lg text-sm" />
+          </label>
+          <label className="flex items-center gap-1 text-sm font-bold text-red-700 bg-red-50 px-2 py-1.5 rounded-lg cursor-pointer">
+            <input type="checkbox" checked={filterOverdue} onChange={(e) => setFilterOverdue(e.target.checked)} />
+            ديون متأخرة
+          </label>
+          {(activeFilterCount > 0 || searchTerm) && (
+            <button type="button" onClick={resetPurchaseFilters} className="px-3 py-1.5 rounded-lg bg-red-100 text-red-700 text-sm font-bold hover:bg-red-200">
+              مسح الفلاتر
+            </button>
+          )}
+        </div>
+
+        {/* Totaux de la sélection */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-center">
+          <div className="bg-gray-50 rounded-lg p-2">
+            <p className="text-xs text-gray-500">عدد الفواتير</p>
+            <p className="font-bold">{filteredPurchases.length}</p>
+          </div>
+          <div className="bg-gray-50 rounded-lg p-2">
+            <p className="text-xs text-gray-500">الإجمالي</p>
+            <p className="font-bold">{filteredTotals.total.toFixed(2)} MAD</p>
+          </div>
+          <div className="bg-green-50 rounded-lg p-2">
+            <p className="text-xs text-gray-500">المدفوع</p>
+            <p className="font-bold text-green-700">{filteredTotals.paid.toFixed(2)} MAD</p>
+          </div>
+          <div className="bg-red-50 rounded-lg p-2">
+            <p className="text-xs text-gray-500">المتبقي</p>
+            <p className="font-bold text-red-600">{filteredTotals.remaining.toFixed(2)} MAD</p>
+          </div>
         </div>
       </div>
 
@@ -3340,13 +3477,14 @@ ${stockErr?.message || stockErr}`)
       {/* Modal تعديل المنتج متاح عالميًا (للاستخدام من نافذة التعديل أيضًا) */}
       {showEditModal && editingItem && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-4 sm:p-5 w-full max-w-[420px] max-h-[92vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-gray-800 mb-3">تعديل المنتج</h3>
-
-            <div className="mb-3">
-              <p className="text-xs text-gray-500 mb-1">المنتج:</p>
-              <p className="font-bold text-gray-800 text-sm">{editingItem.product_name_ar}</p>
-              <p className="text-[11px] text-gray-500">SKU: {editingItem.product_sku}</p>
+          {/* Large : tout tient sur un écran (2 colonnes), sans défilement */}
+          <div className="bg-white rounded-2xl p-4 sm:p-5 w-[96vw] max-w-5xl max-h-[96vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <h3 className="text-lg font-bold text-gray-800">تعديل المنتج</h3>
+              <div className="text-left">
+                <p className="font-bold text-gray-800 text-sm">{editingItem.product_name_ar}</p>
+                <p className="text-[11px] text-gray-500">SKU: {editingItem.product_sku}</p>
+              </div>
             </div>
 
             {(() => {
@@ -3389,9 +3527,10 @@ ${stockErr?.message || stockErr}`)
               openPad={inputPad.open}
               suggestion={editSuggestion}
               sizeHint={editSizeHint}
+              wide
             />
 
-            <div className="flex gap-2 mt-5 text-sm">
+            <div className="flex gap-2 mt-4 text-sm">
               <button
                 onClick={() => setShowEditModal(false)}
                 className="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg hover:bg-gray-300 font-bold"

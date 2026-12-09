@@ -189,7 +189,7 @@ export function WeightField({
   )
 }
 
-export default function PurchaseLineForm({ value, onChange, openPad, suggestion, sizeHint }: Props) {
+export default function PurchaseLineForm({ value, onChange, openPad, suggestion, sizeHint, wide }: Props & { wide?: boolean }) {
   const unitType = value.unit_type
   const unitLabel = UNIT_TYPE_LABELS[unitType]
   const pack = isPackUnit(unitType)
@@ -254,7 +254,8 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
   }
 
   return (
-    <div className="space-y-4 text-sm">
+    <div className={wide ? 'grid md:grid-cols-2 gap-4 md:gap-6 text-sm items-start' : 'space-y-4 text-sm'}>
+      <div className="space-y-4">
       {suggestion && (
         <div
           className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs ${
@@ -377,6 +378,8 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
         </div>
       )}
 
+      </div>
+      <div className="space-y-4">
       <Step n={2} title={`الكمية (${unitLabel})`}>
         <div className="flex items-center gap-2" dir="ltr">
           <button
@@ -448,6 +451,7 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
           <span className="font-bold">المجموع</span>
           <span className="font-bold" dir="ltr">{money(total)}</span>
         </div>
+      </div>
       </div>
     </div>
   )

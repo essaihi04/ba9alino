@@ -197,3 +197,24 @@ tr:hover {
     display: none;
   }
 }
+
+/* ==========================================================================
+   Fenêtres (modales) de toutes les pages :
+   - jamais plus hautes que l'écran : le contenu défile À L'INTÉRIEUR ;
+   - la rangée de boutons du bas (confirmer / annuler) reste fixée en bas,
+     toujours visible, même quand le contenu défile.
+   S'applique aux fenêtres « fond sombre centré » sans modifier chaque page.
+   ========================================================================== */
+.fixed.inset-0.items-center.justify-center > .bg-white {
+  max-height: 96vh;
+  overflow-y: auto;
+}
+.fixed.inset-0.items-center.justify-center > .bg-white > div.flex:last-child:has(> button) {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: #fff;
+  padding-top: 0.75rem;
+  padding-bottom: 0.25rem;
+  box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, 0.25);
+}
