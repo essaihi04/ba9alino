@@ -1427,8 +1427,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       })
 
       recalcInvoiceTotals(currentInvoice)
-      currentInvoice.paid_amount = currentInvoice.total_amount
-      currentInvoice.remaining_amount = 0
+      if (currentInvoice.status === 'paid') currentInvoice.paid_amount = currentInvoice.total_amount
+      currentInvoice.paid_amount = Math.min(Number(currentInvoice.paid_amount) || 0, currentInvoice.total_amount)
+      currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
       setCurrentInvoice({ ...currentInvoice })
       setPaidAmount(currentInvoice.paid_amount)
     }
@@ -1976,11 +1977,13 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     // Recalculer les totaux
     recalcInvoiceTotals(invoice)
     
-    // Auto-sync paid amount with total (not for credit invoices being edited)
-    if (!isEditingCreditInvoice) {
+    // « المبلغ المدفوع » commence à 0 : il ne suit le total que si la vente est
+    // déjà marquée payée (نقدي / شيك). Sinon on garde l'avance saisie.
+    if (!isEditingCreditInvoice && invoice.status === 'paid') {
       invoice.paid_amount = invoice.total_amount
-      invoice.remaining_amount = invoice.total_amount - invoice.paid_amount
     }
+    invoice.paid_amount = Math.min(Number(invoice.paid_amount) || 0, invoice.total_amount)
+    invoice.remaining_amount = invoice.total_amount - invoice.paid_amount
 
     setCurrentInvoice({ ...invoice })
     // Sync paidAmount state with the new total
@@ -1999,11 +2002,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Recalculer les totaux
       recalcInvoiceTotals(currentInvoice)
       
-      // Auto-sync paid amount with total (not for credit invoices being edited)
-      if (!isEditingCreditInvoice) {
+      // « المبلغ المدفوع » ne suit le total que si la vente est déjà payée
+      if (!isEditingCreditInvoice && currentInvoice.status === 'paid') {
         currentInvoice.paid_amount = currentInvoice.total_amount
-        currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
       }
+      currentInvoice.paid_amount = Math.min(Number(currentInvoice.paid_amount) || 0, currentInvoice.total_amount)
+      currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
 
       setCurrentInvoice({ ...currentInvoice })
       // Sync paidAmount state with the new total
@@ -2026,11 +2030,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     // Recalculer les totaux
     recalcInvoiceTotals(currentInvoice)
     
-    // Auto-sync paid amount with total (not for credit invoices being edited)
-    if (!isEditingCreditInvoice) {
+    // « المبلغ المدفوع » ne suit le total que si la vente est déjà payée
+    if (!isEditingCreditInvoice && currentInvoice.status === 'paid') {
       currentInvoice.paid_amount = currentInvoice.total_amount
-      currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
     }
+    currentInvoice.paid_amount = Math.min(Number(currentInvoice.paid_amount) || 0, currentInvoice.total_amount)
+    currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
 
     setCurrentInvoice({ ...currentInvoice })
     // Sync paidAmount state with the new total
@@ -2048,11 +2053,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     line.total = calculateLineTotal(line)
     recalcInvoiceTotals(currentInvoice)
     
-    // Auto-sync paid amount with total (not for credit invoices being edited)
-    if (!isEditingCreditInvoice) {
+    // « المبلغ المدفوع » ne suit le total que si la vente est déjà payée
+    if (!isEditingCreditInvoice && currentInvoice.status === 'paid') {
       currentInvoice.paid_amount = currentInvoice.total_amount
-      currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
     }
+    currentInvoice.paid_amount = Math.min(Number(currentInvoice.paid_amount) || 0, currentInvoice.total_amount)
+    currentInvoice.remaining_amount = currentInvoice.total_amount - currentInvoice.paid_amount
 
     setCurrentInvoice({ ...currentInvoice })
     // Sync paidAmount state with the new total
@@ -2866,8 +2872,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       const isDebtSale = paymentMethod === 'debt'
       const totalDue = Number(currentInvoice.total_amount || 0)
       if (isDebtSale) {
-        // Vente à crédit : on conserve ce qui a déjà été payé (acompte / reprise)
-        currentInvoice.paid_amount = Math.min(alreadyPaid, totalDue)
+        // Vente à crédit : déjà payé (acompte / reprise) ou avance saisie maintenant
+        const advanceNow = Math.max(0, Number(paidAmount) || 0)
+        currentInvoice.paid_amount = Math.min(Math.max(alreadyPaid, advanceNow), totalDue)
       } else {
         currentInvoice.paid_amount = totalDue
       }
@@ -3099,7 +3106,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             client_id: clientId,
             payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             amount: newPaymentAmount,
-            payment_method: normalizedPaymentMethod,
+            // Avance versée sur une vente à crédit = espèces encaissées
+            payment_method: paymentMethod === 'debt' ? 'cash' : normalizedPaymentMethod,
             payment_date: new Date().toISOString(),
             status: 'completed',
             order_id: currentInvoice.order_id || null,
@@ -5571,14 +5579,17 @@ ${stockErr?.message || stockErr}`)
                   setPaymentMethod('debt')
                   setPaymentChosen(true)
                   setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: '' })
-                  // Mettre à jour le statut de la facture pour dette (crédit)
+                  // Dette : on garde l'avance déjà saisie (paiement partiel), sinon 0
                   if (currentInvoice) {
+                    const advance = Math.max(0, Math.min(Number(paidAmount) || 0, currentInvoice.total_amount))
+                    const keep = advance < currentInvoice.total_amount - 0.0001 ? advance : 0
                     setCurrentInvoice({
                       ...currentInvoice,
-                      status: 'credit',
-                      paid_amount: 0
+                      status: keep > 0 ? 'partial' : 'credit',
+                      paid_amount: keep,
+                      remaining_amount: currentInvoice.total_amount - keep,
                     })
-                    setPaidAmount(0)
+                    setPaidAmount(keep)
                   }
                 }}
                 className={`w-full py-4 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-3 ${
@@ -5652,6 +5663,28 @@ ${stockErr?.message || stockErr}`)
 
             {paymentChosen && paymentMethod === 'debt' && (
               <div className="space-y-4 mb-6 p-4 bg-orange-50 rounded-lg">
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-2">تسبيق مدفوع الآن (اختياري)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    inputMode="decimal"
+                    value={paidAmount ? String(paidAmount) : ''}
+                    placeholder="0.00"
+                    onChange={(e) => {
+                      if (!currentInvoice) return
+                      const v = Math.max(0, Math.min(parseFloat(e.target.value) || 0, currentInvoice.total_amount))
+                      setPaidAmount(v)
+                      setCurrentInvoice({ ...currentInvoice, paid_amount: v, remaining_amount: currentInvoice.total_amount - v, status: v > 0 ? 'partial' : 'credit' })
+                    }}
+                    className="w-full p-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none text-left"
+                    dir="ltr"
+                  />
+                  <div className="text-xs text-gray-600 mt-1">
+                    الباقي دين: {(Math.max(0, (currentInvoice?.total_amount || 0) - (Number(paidAmount) || 0))).toFixed(2)} MAD
+                  </div>
+                </div>
                 <div>
                   <label className="block text-sm font-bold text-gray-700 mb-2">تاريخ الدين</label>
                   <input

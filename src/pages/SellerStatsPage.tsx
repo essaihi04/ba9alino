@@ -148,7 +148,7 @@ export default function SellerStatsPage() {
       const toIso = `${range.to}T23:59:59.999`
       const ords = await fetchAll((a, b) => supabase
         .from('orders')
-        .select('id, order_number, order_date, created_at, status, total_amount, final_amount, payment_status, client_id, client:clients(company_name_ar, company_name_en, contact_person_phone)')
+        .select('id, order_number, order_date, created_at, status, total_amount, payment_status, client_id, client:clients(company_name_ar, company_name_en, contact_person_phone)')
         .eq('employee_id', employeeId)
         .gte('order_date', fromIso)
         .lte('order_date', toIso)
