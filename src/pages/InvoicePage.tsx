@@ -373,6 +373,13 @@ export default function InvoicePage() {
       setInvoiceData(prev => ({
         ...prev,
         invoiceNumber: `FAC-${orderData.order_number}`,
+        // La facture d'une commande porte la date de la commande (jour local),
+        // pas la date du jour où on l'établit.
+        invoiceDate: (() => {
+          const d = orderData.order_date ? new Date(orderData.order_date) : null
+          if (!d || isNaN(d.getTime())) return prev.invoiceDate
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        })(),
         clientInfo: {
           name: orderData.client?.company_name_ar || orderData.client?.company_name_en || '',
           phone: orderData.client?.contact_person_phone || orderData.phone || '',

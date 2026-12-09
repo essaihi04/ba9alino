@@ -1299,7 +1299,11 @@ export default function OrdersPage() {
 
       const invoicePayloadBase: any = {
         invoice_number: `FAC-${order.order_number}`,
-        invoice_date: new Date().toISOString(),
+        invoice_date: (() => {
+          const d = new Date(order.order_date || Date.now())
+          const ok = !isNaN(d.getTime()) ? d : new Date()
+          return `${ok.getFullYear()}-${String(ok.getMonth() + 1).padStart(2, '0')}-${String(ok.getDate()).padStart(2, '0')}`
+        })(),
         client_id: order.client_id,
         client_name: clientName,
         client_phone: clientPhone,

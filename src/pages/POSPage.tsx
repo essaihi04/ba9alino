@@ -2633,13 +2633,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Statut de la commande AVANT cette vente : sert à savoir si le stock a
       // déjà été déduit pour elle (une commande jamais livrée n'a rien déduit).
       let orderWasDeliveredBefore = false
+      // Date de la commande : la vente d'une commande garde SA date (avant, la
+      // facture prenait la date du jour où l'on passait en caisse / changeait un
+      // prix, et la vente « glissait » au lendemain dans Ventes et Dettes).
+      let orderDateForInvoice: string | null = null
       if (currentInvoice.order_id) {
         const { data: orderBefore } = await supabase
           .from('orders')
-          .select('status')
+          .select('status, order_date')
           .eq('id', currentInvoice.order_id)
           .maybeSingle()
         orderWasDeliveredBefore = orderBefore?.status === 'delivered'
+        const od = (orderBefore as any)?.order_date ? new Date((orderBefore as any).order_date) : null
+        // Jour LOCAL (invoice_date est une colonne date : un horodatage UTC
+        // décalerait d'un jour une commande passée entre minuit et 1 h).
+        orderDateForInvoice = od && !isNaN(od.getTime())
+          ? `${od.getFullYear()}-${String(od.getMonth() + 1).padStart(2, '0')}-${String(od.getDate()).padStart(2, '0')}`
+          : null
       }
       if (isEditingExistingEarly) {
         const { data: existingRow } = await supabase
@@ -2693,7 +2703,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         order_number: currentInvoice.order_number || null,
         client_id: clientId,
         client_name: resolvedClientName,
-        invoice_date: new Date().toISOString(),
+        invoice_date: orderDateForInvoice || new Date().toISOString(),
         due_date: new Date().toISOString(),
         subtotal: currentInvoice.subtotal,
         total_amount: currentInvoice.total_amount,
