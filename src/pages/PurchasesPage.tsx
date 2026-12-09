@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useAuthStore } from '../store/auth'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import PurchaseLineForm from '../components/PurchaseLineForm'
@@ -158,8 +159,14 @@ export default function PurchasesPage() {
     amount: '',
     payment_method: 'cash' as 'cash' | 'transfer' | 'check',
     payment_date: new Date().toISOString().split('T')[0],
+    received_by: '',
     notes: ''
   })
+  // Historique des paiements de l'achat ouvert (suivi des paiements partiels)
+  const [paymentHistory, setPaymentHistory] = useState<any[]>([])
+  const [paymentHistoryLoading, setPaymentHistoryLoading] = useState(false)
+  const authUser = useAuthStore(s => s.user)
+  const currentUserName = String(authUser?.user_metadata?.name || authUser?.user_metadata?.full_name || authUser?.email || '')
   const [showEditPurchaseModal, setShowEditPurchaseModal] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null)
   const [editPurchaseItems, setEditPurchaseItems] = useState<PurchaseLineItem[]>([])
@@ -179,6 +186,7 @@ export default function PurchasesPage() {
     tax_rate: '0',
     payment_type: 'cash' as 'cash' | 'credit' | 'transfer' | 'check',
     paid_amount: '',
+    received_by: '',
     bank_name: '',
     check_number: '',
     check_date: '',
@@ -1070,11 +1078,14 @@ export default function PurchasesPage() {
         paidAmount = totalAmount
         paymentStatus = 'paid'
       } else {
-        paidAmount = purchaseForm.paid_amount ? parseFloat(purchaseForm.paid_amount) : 0
-        paymentStatus = paidAmount >= totalAmount ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending')
+        // Crédit / chèque / virement : seul l'acompte versé maintenant est payé,
+        // le reste est une dette suivie (paiements ajoutés ensuite)
+        const advance = parseFloat(purchaseForm.paid_amount) || 0
+        paidAmount = Math.round(Math.min(Math.max(advance, 0), totalAmount) * 100) / 100
+        paymentStatus = paidAmount >= totalAmount - 0.009 ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending')
       }
-      
-      const remainingAmount = Math.max(0, totalAmount - paidAmount)
+
+      const remainingAmount = Math.round(Math.max(0, totalAmount - paidAmount) * 100) / 100
 
       const purchasePayload: any = {
         purchase_number: purchaseNumber,
@@ -1155,6 +1166,23 @@ export default function PurchasesPage() {
       }
 
       if (error) throw error
+
+      // Premier paiement dans l'historique (comptant ou acompte), avec le nom
+      // de la personne qui l'a reçu
+      if (paidAmount > 0) {
+        const { data: createdPurchase } = await supabase
+          .from('purchases').select('id').eq('purchase_number', purchaseNumber).maybeSingle()
+        if (createdPurchase?.id) {
+          await recordPurchasePayment({
+            purchase_id: createdPurchase.id,
+            amount: paidAmount,
+            payment_method: purchaseForm.payment_type === 'credit' ? 'cash' : purchaseForm.payment_type,
+            payment_date: purchaseForm.purchase_date,
+            received_by: purchaseForm.received_by.trim() || null,
+            notes: purchaseForm.payment_type === 'cash' ? 'دفع نقدي عند الشراء' : 'تسبيق عند الشراء',
+          })
+        }
+      }
 
       // Ajouter les produits au stock (stock unifié : warehouse_stock + journal)
       if (purchaseForm.status === 'received' && purchaseForm.warehouse_id) {
@@ -1480,6 +1508,7 @@ ${stockErr?.message || stockErr}`)
         tax_rate: '0',
         payment_type: 'cash',
         paid_amount: '',
+        received_by: '',
         bank_name: '',
         check_number: '',
         check_date: '',
@@ -1506,23 +1535,91 @@ ${stockErr?.message || stockErr}`)
   }
 
   // Fonctions pour gérer les paiements
+  // Enregistre une ligne d'historique (colonnes récentes retirées si la
+  // migration n'est pas encore passée)
+  const recordPurchasePayment = async (row: Record<string, any>) => {
+    let payload: Record<string, any> = { ...row, created_by: currentUserName || null }
+    for (let i = 0; i < 3; i++) {
+      const { error } = await supabase.from('purchase_payments').insert(payload)
+      if (!error) return true
+      const msg = String(error.message || '')
+      const missing = ['received_by', 'created_by'].find(c => msg.includes(`'${c}'`) || msg.includes(`"${c}"`))
+      if (!missing) {
+        console.warn('purchase_payments insert failed', error)
+        return false
+      }
+      const { [missing]: _drop, ...rest } = payload
+      payload = rest
+    }
+    return false
+  }
+
+  const loadPaymentHistory = async (purchaseId: string) => {
+    setPaymentHistoryLoading(true)
+    try {
+      const { data, error } = await supabase
+        .from('purchase_payments')
+        .select('*')
+        .eq('purchase_id', purchaseId)
+        .order('payment_date', { ascending: true })
+        .order('created_at', { ascending: true })
+      setPaymentHistory(error ? [] : (data || []))
+    } finally {
+      setPaymentHistoryLoading(false)
+    }
+  }
+
   const openPaymentModal = (purchase: Purchase) => {
     setSelectedPurchase(purchase)
+    const remaining = Math.max(0, (Number(purchase.total_amount) || 0) - (Number(purchase.paid_amount) || 0))
     setPaymentForm({
-      amount: purchase.remaining_amount.toString(),
+      amount: remaining > 0.009 ? remaining.toFixed(2) : '',
       payment_method: 'cash',
       payment_date: new Date().toISOString().split('T')[0],
+      received_by: '',
       notes: ''
     })
+    setPaymentHistory([])
     setShowPaymentModal(true)
+    loadPaymentHistory(purchase.id)
+  }
+
+  // Supprimer un paiement saisi par erreur : le payé de l'achat est réduit d'autant
+  const handleDeletePurchasePayment = async (payment: any) => {
+    if (!selectedPurchase) return
+    if (!confirm(`حذف هذه الدفعة (${Number(payment.amount || 0).toFixed(2)} MAD)؟`)) return
+    setSaving(true)
+    try {
+      const { error: delErr } = await supabase.from('purchase_payments').delete().eq('id', payment.id)
+      if (delErr) throw delErr
+      const total = Number(selectedPurchase.total_amount) || 0
+      const newPaid = Math.round(Math.max(0, (Number(selectedPurchase.paid_amount) || 0) - (Number(payment.amount) || 0)) * 100) / 100
+      const newRemaining = Math.round(Math.max(0, total - newPaid) * 100) / 100
+      const newStatus = newRemaining <= 0.009 ? 'paid' : (newPaid > 0 ? 'partial' : 'pending')
+      await supabase.from('purchases')
+        .update({ paid_amount: newPaid, remaining_amount: newRemaining, payment_status: newStatus })
+        .eq('id', selectedPurchase.id)
+      setSelectedPurchase({ ...selectedPurchase, paid_amount: newPaid, remaining_amount: newRemaining, payment_status: newStatus as any })
+      await loadPaymentHistory(selectedPurchase.id)
+      await loadPurchases()
+    } catch (e) {
+      console.error('Error deleting purchase payment:', e)
+      alert('❌ تعذر حذف الدفعة')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleAddPayment = async () => {
     if (!selectedPurchase || !paymentForm.amount) return
     if (saving) return
+    const amount = Math.round((parseFloat(paymentForm.amount) || 0) * 100) / 100
+    const remainingBefore = Math.max(0, (Number(selectedPurchase.total_amount) || 0) - (Number(selectedPurchase.paid_amount) || 0))
+    if (amount <= 0) { alert('❌ أدخل مبلغا صحيحا'); return }
+    if (amount > remainingBefore + 0.009) { alert(`❌ المبلغ أكبر من المتبقي (${remainingBefore.toFixed(2)} MAD)`); return }
+    if (!paymentForm.received_by.trim()) { alert('❌ أدخل اسم مستلم الدفعة'); return }
     setSaving(true)
     try {
-      const amount = parseFloat(paymentForm.amount)
       const newPaidAmount = Math.round(((Number(selectedPurchase.paid_amount) || 0) + amount) * 100) / 100
       const newRemainingAmount = Math.round(Math.max(0, selectedPurchase.total_amount - newPaidAmount) * 100) / 100
       // Tolérance d'arrondi (0,1 + 0,2 ≠ 0,3) : sinon l'achat restait « partiel »
@@ -1538,21 +1635,15 @@ ${stockErr?.message || stockErr}`)
         })
         .eq('id', selectedPurchase.id)
 
-      // Ajouter l'enregistrement de paiement
-      const { error: paymentInsertError } = await supabase
-        .from('purchase_payments')
-        .insert({
-          purchase_id: selectedPurchase.id,
-          amount: amount,
-          payment_method: paymentForm.payment_method,
-          payment_date: paymentForm.payment_date,
-          notes: paymentForm.notes,
-          created_at: new Date().toISOString()
-        })
-
-      if (paymentInsertError && !['PGRST302', 'PGRST204', 'PGRST205'].includes(paymentInsertError.code)) {
-        console.warn('purchase_payments insert failed', paymentInsertError)
-      }
+      // Historique : montant, date, mode et nom de la personne qui a reçu
+      await recordPurchasePayment({
+        purchase_id: selectedPurchase.id,
+        amount,
+        payment_method: paymentForm.payment_method,
+        payment_date: paymentForm.payment_date,
+        received_by: paymentForm.received_by.trim(),
+        notes: paymentForm.notes || null,
+      })
 
       alert('✅ تم إضافة الدفعة بنجاح')
       setShowPaymentModal(false)
@@ -1563,6 +1654,188 @@ ${stockErr?.message || stockErr}`)
     } finally {
       setSaving(false)
     }
+  }
+
+  // Fenêtre des paiements d'un achat : résumé, historique (date, montant,
+  // mode, receveur) et ajout d'un paiement partiel ou total
+  const renderPaymentModal = () => {
+    if (!selectedPurchase) return null
+    const total = Number(selectedPurchase.total_amount) || 0
+    const paid = Number(selectedPurchase.paid_amount) || 0
+    const remaining = Math.max(0, total - paid)
+    const historyTotal = paymentHistory.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    const untracked = Math.round((paid - historyTotal) * 100) / 100
+    const methodLabel = (m: string) => m === 'transfer' ? 'تحويل' : m === 'check' ? 'شيك' : 'نقدي'
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2" onClick={() => setShowPaymentModal(false)}>
+        <div className="bg-white rounded-xl p-5 w-full max-w-2xl max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xl font-bold text-gray-800">دفعات الشراء {selectedPurchase.purchase_number}</h3>
+            <button onClick={() => setShowPaymentModal(false)} className="text-gray-500 hover:text-gray-700">
+              <X size={24} />
+            </button>
+          </div>
+          <p className="text-sm text-gray-600 mb-2">المورد: <span className="font-bold">{selectedPurchase.supplier?.name_ar || '-'}</span></p>
+
+          <div className="grid grid-cols-3 gap-2 mb-4 text-center">
+            <div className="bg-gray-50 rounded-lg p-2">
+              <p className="text-xs text-gray-500">الإجمالي</p>
+              <p className="font-bold">{total.toFixed(2)}</p>
+            </div>
+            <div className="bg-green-50 rounded-lg p-2">
+              <p className="text-xs text-gray-500">المدفوع</p>
+              <p className="font-bold text-green-700">{paid.toFixed(2)}</p>
+            </div>
+            <div className={`${remaining > 0.009 ? 'bg-red-50' : 'bg-green-50'} rounded-lg p-2`}>
+              <p className="text-xs text-gray-500">المتبقي</p>
+              <p className={`font-bold ${remaining > 0.009 ? 'text-red-600' : 'text-green-700'}`}>{remaining.toFixed(2)}</p>
+            </div>
+          </div>
+
+          <h4 className="font-bold text-gray-700 mb-2">سجل الدفعات</h4>
+          <div className="border rounded-lg overflow-x-auto mb-4">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-2 py-1 text-right">التاريخ</th>
+                  <th className="px-2 py-1 text-right">المبلغ</th>
+                  <th className="px-2 py-1 text-right">الطريقة</th>
+                  <th className="px-2 py-1 text-right">المستلم</th>
+                  <th className="px-2 py-1 text-right">ملاحظات</th>
+                  <th className="px-2 py-1"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {paymentHistoryLoading ? (
+                  <tr><td colSpan={6} className="px-2 py-3 text-center text-gray-500">جاري التحميل...</td></tr>
+                ) : (
+                  <>
+                    {untracked > 0.009 && (
+                      <tr className="border-t bg-gray-50 text-gray-500">
+                        <td className="px-2 py-1">-</td>
+                        <td className="px-2 py-1 font-bold">{untracked.toFixed(2)}</td>
+                        <td className="px-2 py-1" colSpan={4}>دفعات سابقة بدون تفاصيل</td>
+                      </tr>
+                    )}
+                    {paymentHistory.map((p) => (
+                      <tr key={p.id} className="border-t">
+                        <td className="px-2 py-1 whitespace-nowrap">{p.payment_date ? new Date(p.payment_date).toLocaleDateString('ar-MA') : '-'}</td>
+                        <td className="px-2 py-1 font-bold text-green-700">{(Number(p.amount) || 0).toFixed(2)}</td>
+                        <td className="px-2 py-1">{methodLabel(String(p.payment_method || ''))}</td>
+                        <td className="px-2 py-1">{p.received_by || '-'}</td>
+                        <td className="px-2 py-1 text-gray-500">{p.notes || ''}</td>
+                        <td className="px-2 py-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePurchasePayment(p)}
+                            disabled={saving}
+                            className="text-red-500 hover:text-red-700"
+                            title="حذف الدفعة"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {paymentHistory.length === 0 && untracked <= 0.009 && (
+                      <tr><td colSpan={6} className="px-2 py-3 text-center text-gray-500">لا توجد دفعات</td></tr>
+                    )}
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {remaining > 0.009 ? (
+            <>
+              <h4 className="font-bold text-gray-700 mb-2">إضافة دفعة</h4>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">المبلغ *</label>
+                  <div className="flex gap-1">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      max={remaining}
+                      value={paymentForm.amount}
+                      onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
+                      className="w-full p-2 border rounded-lg"
+                      dir="ltr"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPaymentForm({ ...paymentForm, amount: remaining.toFixed(2) })}
+                      className="px-2 rounded-lg bg-gray-100 text-xs font-bold hover:bg-gray-200 whitespace-nowrap"
+                    >
+                      الكل
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">طريقة الدفع</label>
+                  <select
+                    value={paymentForm.payment_method}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, payment_method: e.target.value as any })}
+                    className="w-full p-2 border rounded-lg"
+                  >
+                    <option value="cash">نقدًا</option>
+                    <option value="transfer">تحويل</option>
+                    <option value="check">شيك</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">تاريخ الدفع</label>
+                  <input
+                    type="date"
+                    value={paymentForm.payment_date}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })}
+                    className="w-full p-2 border rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">اسم مستلم الدفعة *</label>
+                  <input
+                    type="text"
+                    value={paymentForm.received_by}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, received_by: e.target.value })}
+                    placeholder="مثال: السائق، ممثل المورد..."
+                    className="w-full p-2 border rounded-lg"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-sm font-bold text-gray-700 mb-1">ملاحظات</label>
+                  <textarea
+                    value={paymentForm.notes}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
+                    className="w-full p-2 border rounded-lg"
+                    rows={2}
+                    placeholder="رقم الشيك، مرجع التحويل..."
+                  />
+                </div>
+              </div>
+              <div className="flex gap-3 mt-4">
+                <button
+                  onClick={() => setShowPaymentModal(false)}
+                  className="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg hover:bg-gray-300 font-bold"
+                >
+                  إلغاء
+                </button>
+                <SubmitButton
+                  onClick={handleAddPayment}
+                  loading={saving}
+                  className="flex-1 bg-green-600 text-white py-2 rounded-lg hover:bg-green-700 font-bold"
+                >
+                  إضافة الدفعة
+                </SubmitButton>
+              </div>
+            </>
+          ) : (
+            <div className="text-center text-green-700 font-bold bg-green-50 rounded-lg p-3">✅ هذا الشراء مدفوع بالكامل</div>
+          )}
+        </div>
+      </div>
+    )
   }
 
   const parsePurchaseItems = (raw: unknown): PurchaseLineItem[] => {
@@ -2295,16 +2568,14 @@ ${stockErr?.message || stockErr}`)
                     <td className="px-6 py-4">{getStatusBadge(purchase.payment_status)}</td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-2">
-                        {purchase.payment_status !== 'paid' && (
-                          <button
-                            type="button"
-                            onClick={() => openPaymentModal(purchase)}
-                            className="bg-blue-100 text-blue-600 p-2 rounded-lg hover:bg-blue-200 transition-colors"
-                            title="إضافة دفعة"
-                          >
-                            <CreditCard size={16} />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => openPaymentModal(purchase)}
+                          className={`${purchase.payment_status !== 'paid' ? 'bg-blue-100 text-blue-600 hover:bg-blue-200' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'} p-2 rounded-lg transition-colors`}
+                          title={purchase.payment_status !== 'paid' ? 'إضافة دفعة / سجل الدفعات' : 'سجل الدفعات'}
+                        >
+                          <CreditCard size={16} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openEditPurchaseModal(purchase)}
@@ -2750,107 +3021,8 @@ ${stockErr?.message || stockErr}`)
               </div>
             </div>
 
-            {/* Popup d'ajout de paiement */}
-            {showPaymentModal && selectedPurchase && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-                <div className="bg-white rounded-xl p-6 w-full max-w-md">
-                  <h3 className="text-xl font-bold text-gray-800 mb-4">إضافة دفعة</h3>
-                  
-                  <div className="mb-4">
-                    <p className="text-sm text-gray-600 mb-2">فاتورة:</p>
-                    <p className="font-bold text-gray-800">{selectedPurchase.purchase_number}</p>
-                    <p className="text-sm text-gray-600">المورد: {selectedPurchase.supplier?.name_ar}</p>
-                    <div className="mt-2 p-3 bg-gray-50 rounded-lg">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-gray-600">الإجمالي:</span>
-                        <span className="font-bold">{selectedPurchase.total_amount.toFixed(2)} MAD</span>
-                      </div>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-gray-600">المدفوع:</span>
-                        <span className="font-bold text-green-600">{selectedPurchase.paid_amount.toFixed(2)} MAD</span>
-                      </div>
-                      <div className="flex justify-between text-sm font-bold">
-                        <span className="text-red-600">المتبقي:</span>
-                        <span className="text-red-600">{selectedPurchase.remaining_amount.toFixed(2)} MAD</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-1">المبلغ *</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inputPad.open({
-                            title: 'المبلغ *',
-                            mode: 'decimal',
-                            dir: 'ltr',
-                            initialValue: paymentForm.amount || '0',
-                            min: 0.01,
-                            max: selectedPurchase.remaining_amount,
-                            onConfirm: (v) => setPaymentForm({ ...paymentForm, amount: v }),
-                          })
-                        }
-                        className="w-full p-2 border rounded-lg text-left"
-                      >
-                        {paymentForm.amount || '0'}
-                      </button>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-1">طريقة الدفع *</label>
-                      <select
-                        value={paymentForm.payment_method}
-                        onChange={(e) => setPaymentForm({ ...paymentForm, payment_method: e.target.value as any })}
-                        className="w-full p-2 border rounded-lg"
-                      >
-                        <option value="cash">نقدي</option>
-                        <option value="transfer">تحويل بنكي</option>
-                        <option value="check">شيك</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-1">تاريخ الدفع</label>
-                      <input
-                        type="date"
-                        value={paymentForm.payment_date}
-                        onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })}
-                        className="w-full p-2 border rounded-lg"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-1">ملاحظات</label>
-                      <textarea
-                        value={paymentForm.notes}
-                        onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
-                        className="w-full p-2 border rounded-lg"
-                        rows={3}
-                        placeholder="ملاحظات إضافية..."
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3 mt-6">
-                    <button
-                      onClick={() => setShowPaymentModal(false)}
-                      className="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg hover:bg-gray-300 font-bold"
-                    >
-                      إلغاء
-                    </button>
-                    <SubmitButton
-                      onClick={handleAddPayment}
-                      loading={saving}
-                      className="flex-1 bg-green-600 text-white py-2 rounded-lg hover:bg-green-700 font-bold"
-                    >
-                      إضافة الدفعة
-                    </SubmitButton>
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Popup d'ajout de paiement / historique */}
+            {showPaymentModal && selectedPurchase && renderPaymentModal()}
 
             {/* Popup détails de la facture */}
             {showEditPurchaseModal && editingPurchase && (
@@ -2997,79 +3169,7 @@ ${stockErr?.message || stockErr}`)
         </div>
       )}
       {/* Modals accessibles حتى عند إغلاق نافذة إنشاء الفاتورة */}
-      {!showCreatePurchaseModal && showPaymentModal && selectedPurchase && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl p-6 w-full max-w-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold text-gray-800">إضافة دفعة</h3>
-              <button onClick={() => setShowPaymentModal(false)} className="text-gray-500 hover:text-gray-700">
-                <X size={24} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-1">المبلغ</label>
-                <input
-                  type="number"
-                  value={paymentForm.amount}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
-                  className="w-full p-2 border rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-1">طريقة الدفع</label>
-                <select
-                  value={paymentForm.payment_method}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, payment_method: e.target.value as any })}
-                  className="w-full p-2 border rounded-lg"
-                >
-                  <option value="cash">نقدًا</option>
-                  <option value="transfer">تحويل</option>
-                  <option value="check">شيك</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-1">تاريخ الدفع</label>
-                <input
-                  type="date"
-                  value={paymentForm.payment_date}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })}
-                  className="w-full p-2 border rounded-lg"
-                />
-              </div>
-
-              <div className="col-span-2">
-                <label className="block text-sm font-bold text-gray-700 mb-1">ملاحظات</label>
-                <textarea
-                  value={paymentForm.notes}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
-                  className="w-full p-2 border rounded-lg"
-                  rows={3}
-                  placeholder="ملاحظات إضافية..."
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                className="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg hover:bg-gray-300 font-bold"
-              >
-                إلغاء
-              </button>
-              <SubmitButton
-                onClick={handleAddPayment}
-                loading={saving}
-                className="flex-1 bg-green-600 text-white py-2 rounded-lg hover:bg-green-700 font-bold"
-              >
-                إضافة الدفعة
-              </SubmitButton>
-            </div>
-          </div>
-        </div>
-      )}
+      {!showCreatePurchaseModal && showPaymentModal && selectedPurchase && renderPaymentModal()}
 
       {!showCreatePurchaseModal && showEditPurchaseModal && editingPurchase && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -3356,6 +3456,53 @@ ${stockErr?.message || stockErr}`)
                   <option value="credit">دين</option>
                 </select>
               </div>
+              {purchaseForm.payment_type !== 'cash' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-1">
+                      {purchaseForm.payment_type === 'credit' ? 'تسبيق مدفوع الآن (اختياري)' : 'المبلغ المدفوع الآن'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={purchaseForm.paid_amount}
+                      onChange={(e) => setPurchaseForm({ ...purchaseForm, paid_amount: e.target.value })}
+                      placeholder="0"
+                      className="w-full p-2 border rounded-lg text-sm"
+                      dir="ltr"
+                    />
+                  </div>
+                  {purchaseForm.payment_type === 'credit' && (
+                    <div>
+                      <label className="block text-sm font-bold text-gray-700 mb-1">تاريخ الاستحقاق</label>
+                      <input
+                        type="date"
+                        value={purchaseForm.credit_due_date}
+                        onChange={(e) => setPurchaseForm({ ...purchaseForm, credit_due_date: e.target.value })}
+                        className="w-full p-2 border rounded-lg text-sm"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+              {(purchaseForm.payment_type === 'cash' || (parseFloat(purchaseForm.paid_amount) || 0) > 0) && (
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">اسم مستلم الدفعة</label>
+                  <input
+                    type="text"
+                    value={purchaseForm.received_by}
+                    onChange={(e) => setPurchaseForm({ ...purchaseForm, received_by: e.target.value })}
+                    placeholder="مثال: السائق، ممثل المورد..."
+                    className="w-full p-2 border rounded-lg text-sm"
+                  />
+                </div>
+              )}
+              {purchaseForm.payment_type !== 'cash' && (
+                <div className="text-xs rounded-lg bg-amber-50 border border-amber-200 text-amber-800 p-2">
+                  سيُسجل الباقي ({Math.max(0, totalAmount - Math.min(parseFloat(purchaseForm.paid_amount) || 0, totalAmount)).toFixed(2)} MAD) كدين للمورد، ويمكن إضافة الدفعات لاحقا من زر 💳 في قائمة المشتريات.
+                </div>
+              )}
 
               {/* Récapitulatif (remise + transport inclus) */}
               <div className="bg-gray-50 rounded-lg p-3 space-y-1 text-sm border">
