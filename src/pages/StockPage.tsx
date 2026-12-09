@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Search, Package, TrendingUp, TrendingDown, AlertTriangle, Building, CheckCircle, Plus, Minus, X, Pencil, ShoppingCart } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
+import { WeightField } from '../components/PurchaseLineForm'
 import { matchesSearch } from '../utils/searchNormalize'
 
 // Mêmes unités d'achat que la page Achats (PurchasesPage)
@@ -1216,45 +1217,31 @@ export default function StockPage() {
                       >
                         {buyForm.units_per_carton || 1}
                       </button>
-                      <label className="block text-xs font-bold text-gray-700 mb-1 mt-3">وزن/كمية كل وحدة داخل الكرتون</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inputPad.open({
-                            title: 'وزن/كمية كل وحدة داخل الكرتون',
-                            mode: 'decimal',
-                            dir: 'ltr',
-                            initialValue: (buyForm.weight_per_unit || 0).toString(),
-                            min: 0.001,
-                            onConfirm: (v) => setBuyForm({ ...buyForm, weight_per_unit: parseFloat(v) || 1 }),
-                          })
-                        }
-                        className="w-full p-2 border rounded-lg text-left"
-                      >
-                        {buyForm.weight_per_unit || 1}
-                      </button>
+                      <div className="mt-3">
+                        <WeightField
+                          label="وزن/كمية كل وحدة داخل الكرتون"
+                          title="وزن/كمية كل وحدة داخل الكرتون"
+                          value={buyForm.weight_per_unit && buyForm.weight_per_unit > 0 ? buyForm.weight_per_unit : 1}
+                          allowed={buyForm.unit_type === 'litre' ? ['l', 'cl', 'ml'] : buyForm.unit_type === 'kilo' ? ['kg', 'g'] : ['kg', 'g', 'l', 'cl', 'ml']}
+                          onChange={(w: number) => setBuyForm({ ...buyForm, weight_per_unit: w })}
+                          openPad={inputPad.open}
+                        />
+                      </div>
                     </div>
                   )}
 
                   {buyForm.packaging_mode === 'sachet' && (
                     <div className="mt-3">
-                      <label className="block text-xs font-bold text-gray-700 mb-1">عدد/وزن كل كيس</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inputPad.open({
-                            title: 'عدد/وزن كل كيس',
-                            mode: 'decimal',
-                            dir: 'ltr',
-                            initialValue: (buyForm.weight_per_unit || 0).toString(),
-                            min: 0.001,
-                            onConfirm: (v) => setBuyForm({ ...buyForm, weight_per_unit: parseFloat(v) || 1 }),
-                          })
-                        }
-                        className="w-full p-2 border rounded-lg text-left"
-                      >
-                        {buyForm.weight_per_unit || 1}
-                      </button>
+                      <div>
+                        <WeightField
+                          label="عدد/وزن كل كيس"
+                          title="عدد/وزن كل كيس"
+                          value={buyForm.weight_per_unit && buyForm.weight_per_unit > 0 ? buyForm.weight_per_unit : 1}
+                          allowed={buyForm.unit_type === 'litre' ? ['l', 'cl', 'ml'] : buyForm.unit_type === 'kilo' ? ['kg', 'g'] : ['kg', 'g', 'l', 'cl', 'ml']}
+                          onChange={(w: number) => setBuyForm({ ...buyForm, weight_per_unit: w })}
+                          openPad={inputPad.open}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1279,44 +1266,30 @@ export default function StockPage() {
                   >
                     {buyForm.units_per_carton || 1}
                   </button>
-                  <label className="block text-xs font-bold text-gray-700 mb-1 mt-3">الوزن/الكمية لكل وحدة</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'الوزن/الكمية لكل وحدة داخل الكرتون',
-                        mode: 'decimal',
-                        dir: 'ltr',
-                        initialValue: (buyForm.weight_per_unit || 0).toString(),
-                        min: 0.001,
-                        onConfirm: (v) => setBuyForm({ ...buyForm, weight_per_unit: parseFloat(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {buyForm.weight_per_unit || 1}
-                  </button>
+                  <div className="mt-3">
+                    <WeightField
+                      label="الوزن/الكمية لكل وحدة"
+                      title="الوزن/الكمية لكل وحدة داخل الكرتون"
+                      value={buyForm.weight_per_unit && buyForm.weight_per_unit > 0 ? buyForm.weight_per_unit : 1}
+                      allowed={['kg', 'g', 'l', 'cl', 'ml']}
+                      onChange={(w: number) => setBuyForm({ ...buyForm, weight_per_unit: w })}
+                      openPad={inputPad.open}
+                    />
+                  </div>
                 </div>
               )}
               {(buyForm.unit_type === 'paquet' || buyForm.unit_type === 'sac') && (
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">الوزن/الكمية لكل باكيت/كيس</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      inputPad.open({
-                        title: 'الوزن/الكمية لكل باكيت/كيس',
-                        mode: 'decimal',
-                        dir: 'ltr',
-                        initialValue: (buyForm.weight_per_unit || 0).toString(),
-                        min: 0.001,
-                        onConfirm: (v) => setBuyForm({ ...buyForm, weight_per_unit: parseFloat(v) || 1 }),
-                      })
-                    }
-                    className="w-full p-2 border rounded-lg text-left"
-                  >
-                    {buyForm.weight_per_unit || 1}
-                  </button>
+                  <div>
+                    <WeightField
+                      label="الوزن/الكمية لكل باكيت/كيس"
+                      title="الوزن/الكمية لكل باكيت/كيس"
+                      value={buyForm.weight_per_unit && buyForm.weight_per_unit > 0 ? buyForm.weight_per_unit : 1}
+                      allowed={['kg', 'g', 'l', 'cl', 'ml']}
+                      onChange={(w: number) => setBuyForm({ ...buyForm, weight_per_unit: w })}
+                      openPad={inputPad.open}
+                    />
+                  </div>
                 </div>
               )}
 

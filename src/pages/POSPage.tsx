@@ -16,13 +16,13 @@ import {
   isPackUnit,
   normalizeUnitType,
   packPieces,
-  piecesPerSaleUnit,
   pricesForSaleUnit,
   saleBaseFactor,
   unitLabel,
 } from '../utils/units'
 import { isProductCacheFresh, markProductsChanged, onProductsChanged } from '../lib/productSync'
-import { computePurchaseLots, type PurchaseLot } from '../utils/purchaseLots'
+import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
+import { parseSizeFromName } from '../utils/purchaseSuggest'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
 import { 
   Search, 
@@ -130,6 +130,8 @@ interface PackagingVariant {
   primary_variant_id: string
   unit_type: string
   quantity_contained: number
+  /** Unités de stock retirées pour 1 unité vendue (enregistré à l'achat / corrigé). */
+  base_factor?: number | null
   barcode?: string
   price_a: number
   price_b: number
@@ -270,6 +272,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // Stock restant par prix d'achat, pour la ligne en cours de modification
   const [lineLots, setLineLots] = useState<{ loading: boolean; lots: PurchaseLot[] }>({ loading: false, lots: [] })
   const purchasesCacheRef = useRef<{ at: number; rows: any[] } | null>(null)
+  // Coût d'une unité de stock au dernier achat reçu (clé produit / produit:variante)
+  const [lastBaseCost, setLastBaseCost] = useState<Map<string, number>>(() => new Map())
   // Modal produit (ajout/modification) reutilise depuis la page Produits,
   // pour creer/editer un produit sans quitter la caisse.
   const [showProductFormModal, setShowProductFormModal] = useState(false)
@@ -285,6 +289,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [savingOrderChanges, setSavingOrderChanges] = useState(false)
   const [addingClient, setAddingClient] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'check' | 'debt'>('cash')
+  // Le mode de paiement doit être choisi à chaque vente (rien n'est pré-sélectionné)
+  const [paymentChosen, setPaymentChosen] = useState(false)
   const [paymentDetails, setPaymentDetails] = useState({
     bank_name_ar: '',
     check_number: '',
@@ -1100,7 +1106,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         // Emballages (carton/paquet/sac...) avec leur prix d'achat
         fetchAllPagesParallel(
           'product_variants',
-          'id, product_id, primary_variant_id, unit_type, quantity_contained, barcode, purchase_price, price_a, price_b, price_c, price_d, price_e, is_active',
+          'id, product_id, primary_variant_id, unit_type, quantity_contained, base_factor, barcode, purchase_price, price_a, price_b, price_c, price_d, price_e, is_active',
           q => q.eq('is_active', true),
           ['id'],
           1000,
@@ -1126,6 +1132,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         primary_variant_id: v.primary_variant_id,
         unit_type: normalizeUnitType(v.unit_type),
         quantity_contained: Number(v.quantity_contained || 0),
+        base_factor: Number(v.base_factor || 0) > 0 ? Number(v.base_factor) : null,
         barcode: v.barcode || undefined,
         price_a: Number(v.price_a || 0),
         price_b: Number(v.price_b || 0),
@@ -1160,9 +1167,18 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // défaut en priorité) pour éviter les cartes en double dans la caisse.
       // Quand le code-barres est vide, on retombe sur l'ancien critère (nom de variante)
       // pour ne pas fusionner des variantes réellement distinctes mais sans code-barres.
+      // Une ligne rattachée à une autre ligne active du produit (carton, وحدة,
+      // kilo…) est une UNITÉ DE VENTE de cette ligne, pas un article : elle ne
+      // doit pas apparaître comme une carte de plus dans la caisse.
+      const activePrimaryIds = new Set((primaryVariants || []).map((pv: any) => String(pv.id)))
+      const parentOf = new Map<string, string>()
+      ;(productVariantRows || []).forEach((v: any) => {
+        if (v.primary_variant_id && String(v.primary_variant_id) !== String(v.id)) parentOf.set(String(v.id), String(v.primary_variant_id))
+      })
       const dedupMap = new Map<string, any>()
       ;(primaryVariants || [])
         .filter((pv: any) => productsById.has(pv.product_id))
+        .filter((pv: any) => !activePrimaryIds.has(parentOf.get(String(pv.id)) || ''))
         .forEach((pv: any) => {
           const normalizedVariant = String(pv.variant_name || '').trim().toLowerCase()
           const normalizedBarcode = String(pv.barcode || '').trim()
@@ -1724,23 +1740,57 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     return prices
   }
 
-  const getAvailableUnitTypes = (primaryVariantId: string, productId?: string) =>
-    availableSaleUnits(saleVariantsFor(primaryVariantId, productId))
+  // Le produit (taille dans le nom : 200g, 1L, 25kg…) est-il vendu À LA PIÈCE ?
+  // Un sac de 10kg vendu au détail au kilo garde un prix E proche des prix de
+  // gros au kilo ; vendu entier, son prix E vaut plusieurs fois le prix au kilo.
+  const isSizedPiece = (primaryVariantId: string, productId?: string) => {
+    const base = baseProductFor(primaryVariantId, productId)
+    const size = parseSizeFromName(base?.name_ar)
+    if (!size || !base) return false
+    if (size.amount <= 1) return true
+    const e = Number(base.price_e || 0)
+    const wholesale = [base.price_a, base.price_b, base.price_c, base.price_d].map(p => Number(p || 0)).filter(p => p > 0)
+    return e > 0 && wholesale.length > 0 && e > 2 * Math.min(...wholesale)
+  }
+
+  // Unités de vente proposées. Un produit vendu à la pièce ne passe pas en vente
+  // au kilo parce qu'il a été ACHETÉ au kilo : une unité kilo / litre sans prix
+  // à elle n'est proposée que pour un produit réellement vendu en vrac.
+  const getAvailableUnitTypes = (primaryVariantId: string, productId?: string) => {
+    const vs = saleVariantsFor(primaryVariantId, productId)
+    const units = availableSaleUnits(vs)
+    const piece = units.includes('unit') || (isBulkUnit(units[0]) && isSizedPiece(primaryVariantId, productId))
+    if (!piece) return units
+    const pricedBulk = (u: string) =>
+      vs.some(v => normalizeUnitType(v.unit_type) === u && [v.price_a, v.price_b, v.price_c, v.price_d, v.price_e].some(p => Number(p || 0) > 0))
+    const kept = units.filter(u => u !== 'unit' && (!isBulkUnit(u) || pricedBulk(u)))
+    return ['unit', ...kept]
+  }
 
   const defaultSaleUnitFor = (primaryVariantId: string, productId?: string) => {
     const units = getAvailableUnitTypes(primaryVariantId, productId)
     return units.includes('unit') ? 'unit' : units[0] || 'unit'
   }
 
-  // Coût d'achat d'une unité de vente : celui enregistré par les achats, sinon le
-  // coût moyen du produit × nombre de pièces de l'unité.
+  // Coût d'achat d'une unité de vente, toujours dans l'unité vendue :
+  // 1. le prix d'achat enregistré pour cette unité (variante active) ;
+  // 2. sinon le coût d'une unité de stock au dernier achat × facteur de l'unité ;
+  // 3. sinon le coût moyen du produit × facteur.
+  // (products.cost_price seul n'est PAS affiché tel quel : il est par unité de
+  // stock et peut être faussé par d'anciens coûts saisis au carton / au kilo.)
   const getCostForPrimaryAndUnitType = (primaryVariantId: string, unitType: string, productId?: string) => {
     const vs = saleVariantsFor(primaryVariantId, productId)
     const unit = normalizeUnitType(unitType)
     const match = vs.find(v => normalizeUnitType(v.unit_type) === unit)
-    if (match && Number(match.purchase_price || 0) > 0) return Number(match.purchase_price)
     const base = baseProductFor(primaryVariantId, productId)
-    return Number(base?.cost_price || 0) * piecesPerSaleUnit(unit, vs)
+    const pid = productId || base?.id
+    const factor = saleBaseFactor(unit, vs)
+    const last = (pid && primaryVariantId && lastBaseCost.get(`${pid}:${primaryVariantId}`)) || (pid && lastBaseCost.get(pid)) || 0
+    // Facteur confirmé sur l'unité : le dernier achat, converti, est le plus à jour.
+    if (match?.base_factor && last > 0) return last * factor
+    if (match && Number(match.purchase_price || 0) > 0) return Number(match.purchase_price)
+    if (last > 0) return last * factor
+    return Number(base?.cost_price || 0) * factor
   }
 
   // Niveau de prix appliqué : forcé sur la ligne, sinon celui du client, sinon E.
@@ -1858,7 +1908,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       invoice_number: newInvoiceNumber,
       client_id: selectedClient?.id || null,
       client_name: selectedClient?.company_name_ar || 'زبون نقدي',
-      status: 'paid', // Par défaut : payé
+      // Ni payée ni dette tant que le caissier n'a pas choisi le mode de paiement
+      status: 'draft',
       lines: [],
       subtotal: 0,
       total_amount: 0,
@@ -2398,6 +2449,24 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   useEffect(() => onProductsChanged(() => { loadProducts(true) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [])
+
+  // Dernier coût d'achat de chaque produit (pour afficher le prix d'achat par unité vendue).
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const { data, error } = await supabase
+        .from('purchases')
+        .select('purchase_date, created_at, status, items')
+        .order('created_at', { ascending: false })
+        .limit(600)
+      if (cancelled || error) return
+      purchasesCacheRef.current = { at: Date.now(), rows: data || [] }
+      setLastBaseCost(lastBaseCosts(data || []))
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Stock restant par prix d'achat pour le produit de la ligne ouverte.
   useEffect(() => {
@@ -3951,11 +4020,15 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                     {priceFor(defaultUnit).toFixed(2)}
                     {defaultUnit !== 'unit' && <span className="text-[10px] text-gray-500 font-normal"> / {unitLabel(defaultUnit)}</span>}
                   </div>
-                  {!!product.cost_price && (
-                    <div className="text-[10px] text-gray-400">
-                      شراء: {product.cost_price.toFixed(2)}
-                    </div>
-                  )}
+                  {(() => {
+                    // Prix d'achat dans la même unité que le prix affiché au-dessus
+                    const cost = getCostForPrimaryAndUnitType(product.primary_variant_id, defaultUnit, product.id)
+                    return cost > 0 ? (
+                      <div className="text-[10px] text-gray-400">
+                        شراء: {cost.toFixed(2)}
+                      </div>
+                    ) : null
+                  })()}
                   {otherUnits.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {otherUnits.map(unit => {
@@ -5227,6 +5300,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                     setCurrentInvoice({ ...currentInvoice, status: 'credit', paid_amount: 0 })
                     setPaidAmount(0)
                   }
+                  setPaymentChosen(!!editDebtDefault)
                   setShowPaymentTypeModal(true)
                 }}
                 className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 px-4 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
@@ -5553,6 +5627,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 هل العميل دفع فعلا؟`
                   )) return
                   setPaymentMethod('cash')
+                  setPaymentChosen(true)
                   setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: '' })
                   // Mettre à jour le statut de la facture pour cash
                   if (currentInvoice) {
@@ -5565,7 +5640,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                   }
                 }}
                 className={`w-full py-4 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-3 ${
-                  paymentMethod === 'cash' 
+                  paymentChosen && paymentMethod === 'cash' 
                     ? 'bg-green-600 text-white' 
                     : 'bg-gray-100 hover:bg-gray-200 text-gray-800'
                 }`}
@@ -5576,6 +5651,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               <button
                 onClick={() => {
                   setPaymentMethod('check')
+                  setPaymentChosen(true)
                   setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: '' })
                   // Mettre à jour le statut de la facture pour chèque (payé)
                   if (currentInvoice) {
@@ -5588,7 +5664,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                   }
                 }}
                 className={`w-full py-4 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-3 ${
-                  paymentMethod === 'check' 
+                  paymentChosen && paymentMethod === 'check' 
                     ? 'bg-blue-600 text-white' 
                     : 'bg-gray-100 hover:bg-gray-200 text-gray-800'
                 }`}
@@ -5599,6 +5675,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               <button
                 onClick={() => {
                   setPaymentMethod('debt')
+                  setPaymentChosen(true)
                   setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: '' })
                   // Mettre à jour le statut de la facture pour dette (crédit)
                   if (currentInvoice) {
@@ -5611,7 +5688,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                   }
                 }}
                 className={`w-full py-4 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-3 ${
-                  paymentMethod === 'debt' 
+                  paymentChosen && paymentMethod === 'debt' 
                     ? 'bg-orange-600 text-white' 
                     : 'bg-gray-100 hover:bg-gray-200 text-gray-800'
                 }`}
@@ -5622,7 +5699,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             </div>
 
             {/* Formulaire conditionnel */}
-            {paymentMethod === 'check' && (
+            {paymentChosen && paymentMethod === 'check' && (
               <div className="space-y-4 mb-6 p-4 bg-blue-50 rounded-lg">
                 <div>
                   <label className="block text-sm font-bold text-gray-700 mb-2">البنك</label>
@@ -5679,7 +5756,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
               </div>
             )}
 
-            {paymentMethod === 'debt' && (
+            {paymentChosen && paymentMethod === 'debt' && (
               <div className="space-y-4 mb-6 p-4 bg-orange-50 rounded-lg">
                 <div>
                   <label className="block text-sm font-bold text-gray-700 mb-2">تاريخ الدين</label>
@@ -5698,6 +5775,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
                 loading={processingSale}
                 onClick={async () => {
                   // Validation
+                  if (!paymentChosen) {
+                    alert('اختر طريقة الأداء: نقدي، شيك أو دين')
+                    return
+                  }
                   if (paymentMethod === 'check' && (!paymentDetails.bank_name_ar || !paymentDetails.check_number || !paymentDetails.check_date)) {
                     alert('يرجى ملء جميع حقول الشيك')
                     return

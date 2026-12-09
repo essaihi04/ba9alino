@@ -4,9 +4,10 @@ import { supabase } from '../lib/supabase'
 import { BarcodeScanner } from './BarcodeScanner'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from './SaleUnitsEditor'
+import TierMarginPricer from './TierMarginPricer'
 import { markProductsChanged } from '../lib/productSync'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
-import { normalizeUnitType, tierPricesOf } from '../utils/units'
+import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
 
 // =====================================================================
 //  ProductFormModal — formulaire d'ajout / modification de produit
@@ -718,7 +719,11 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         productId,
         rows: variants,
         primaryVariants: normalizedPrimary,
-        baseCost: parsePrice(formData.cost_price),
+        // Coût d'une pièce (les nouveaux cartons valent pièce × nombre)
+        baseCost: (() => {
+          const piece = variants.find((v) => v.is_active !== false && normalizeUnitType(v.unit_type) === 'unit')
+          return Number(piece?.purchase_price) > 0 ? Number(piece!.purchase_price) : parsePrice(formData.cost_price)
+        })(),
       })
 
       invalidateProductCaches()
@@ -753,6 +758,21 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
   if (!isOpen) return null
 
   const isEdit = mode === 'edit'
+
+  // Prix d'achat d'UNE unité de base (pièce, sinon kilo / litre) : celui de
+  // l'unité enregistré par les achats, sinon le coût moyen × facteur de stock.
+  const baseUnitCostFor = (rows: ProductVariant[]) => {
+    const active = rows.filter((v) => v.is_active !== false)
+    const unit = baseSaleUnit(active)
+    const row = active.find((v) => normalizeUnitType(v.unit_type) === unit)
+    if (row && Number(row.purchase_price) > 0) return Number(row.purchase_price)
+    const factor = Number((row as any)?.base_factor) > 0 ? Number((row as any).base_factor) : 1
+    return parsePrice(formData.cost_price) * factor
+  }
+  const defaultPv = primaryVariants.find((v) => v.is_default) || primaryVariants[0]
+  const defaultPackaging = variants.filter((v) => !defaultPv?.id || !v.primary_variant_id || v.primary_variant_id === defaultPv.id)
+  const displayUnitCost = baseUnitCostFor(defaultPackaging)
+  const displayBaseLabel = unitLabel(baseSaleUnit(defaultPackaging.filter((v) => v.is_active !== false)))
 
   return (
     <div
@@ -893,10 +913,10 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">سعر الشراء (محسوب من المشتريات)</label>
+              <label className="block text-sm font-bold text-gray-700 mb-2">ثمن شراء {displayBaseLabel} (محسوب من المشتريات)</label>
               <input
                 type="text"
-                value={formData.cost_price || '0'}
+                value={displayUnitCost > 0 ? displayUnitCost.toFixed(2) : '0'}
                 readOnly
                 className="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-gray-600 cursor-not-allowed"
               />
@@ -990,6 +1010,30 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
                       </div>
                     </div>
 
+                    <TierMarginPricer
+                      cost={baseUnitCostFor(packaging)}
+                      baseLabel={unitLabel(baseSaleUnit(packaging.filter((v) => v.is_active !== false)))}
+                      currentPrices={tierPricesOf(pv)}
+                      packs={packaging
+                        .filter((v) => v.is_active !== false && isPackUnit(normalizeUnitType(v.unit_type)) && Number(v.quantity_contained) > 1)
+                        .map((v, i) => ({ key: v.id || `new-${i}-${v.unit_type}`, label: unitLabel(v.unit_type), pieces: Number(v.quantity_contained) }))}
+                      onApply={(base, packPrices) => {
+                        setPrimaryVariants((prev) => prev.map((x) => (x === pv ? { ...x, ...base } : x)))
+                        if (pv.is_default || primaryVariants.length === 1) {
+                          const asText = {} as Record<PriceTier, string>
+                          for (const t of Object.keys(base) as PriceTier[]) asText[t] = String(base[t])
+                          setFormData((prev) => ({ ...prev, ...asText }))
+                        }
+                        const packKeys = packaging
+                          .filter((v) => v.is_active !== false && isPackUnit(normalizeUnitType(v.unit_type)) && Number(v.quantity_contained) > 1)
+                          .map((v, i) => [v, v.id || `new-${i}-${v.unit_type}`] as const)
+                        setVariants((prev) => prev.map((v) => {
+                          const hit = packKeys.find(([row]) => row === v)
+                          return hit && packPrices[hit[1]] ? { ...v, ...packPrices[hit[1]] } : v
+                        }))
+                      }}
+                    />
+
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-3" data-price-grid="true">
                       {(['price_a', 'price_b', 'price_c', 'price_d', 'price_e'] as const).map((field, idx) => (
                         <div key={field}>
@@ -1026,7 +1070,7 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
                       <SaleUnitsEditor
                         rows={packaging}
                         basePrices={tierPricesOf(pv)}
-                        baseCost={parsePrice(formData.cost_price)}
+                        baseCost={baseUnitCostFor(packaging)}
                         onChange={(row, patch) => {
                           const idx = variants.findIndex((x) => (x.id && row.id ? x.id === row.id : x === row))
                           if (idx < 0) return

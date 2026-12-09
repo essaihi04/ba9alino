@@ -1,0 +1,257 @@
+﻿produit,prix_E,achat,cout_piece,type,corrections
+هيداند شولدرز نعناع  90غ ,11.0,"carton x7 a 232.8 (nb 24, poids 1)",9.7,"piece, stock en pieces","cout moyen 10.8 -> 9.7 | unit: achat 9.75 -> 9.7, facteur stock 1 | carton: achat 234.0 -> 232.8, facteur stock 24"
+اولا بيضة(30),5.0,"paquet x10 a 116.0 (nb 30, poids 1)",3.867,"piece, stock en pieces","cout moyen 116.0 -> 3.867 | unit: achat 0.0 -> 3.87, facteur stock 1"
+تيد فومي 10Kg,13.0,"kilo x100 a 9.3 (nb 1, poids 1)",9.3,stock = unite vendue,"cout moyen 9.3 -> 9.3 | unit: achat 9.3 -> 9.3, facteur stock 1"
+كلير 360مل,25.0,"unit x120 a 21.5 (nb 1, poids 1)",21.5,stock = unite vendue,"cout moyen 21.1 -> 21.5 | unit: achat 21.5 -> 21.5, facteur stock 1"
+مفتاحة لوكس25كغ,92.0,"kilo x9000 a 3.3 (nb 1, poids 1)",82.5,"piece, stock en kg/L","cout moyen 3.3 -> 3.3 | kilo: achat 3.4 -> 3.3, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 82.5"
+هيداند شولدرز لوز 90غ,12.0,"carton x5 a 232.0 (nb 24, poids 1)",9.667,"piece, stock en pieces","cout moyen 80.76 -> 9.667 | paquet: achat 117.0 -> 116.0, facteur stock 12 | unit: achat 9.67 -> 9.67, facteur stock 1 | carton: achat 232.0 -> 232.0, facteur stock 24"
+هيداند شولدرز الورد  90غ,13.0,"unit x72 a 9.75 (nb 12, poids 1)",9.75,stock = unite vendue,"cout moyen 9.78 -> 9.75 | unit: achat 9.75 -> 9.75, facteur stock 1"
+والماس 1L,7.0,"kilo x12 a 6.2 (nb 12, poids 1)",6.2,"piece, stock en kg/L","cout moyen 6.2 -> 6.2 | litre: achat 6.2 -> 6.2, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 6.2"
+فيس رقيق10كغ امان,12.0,"kilo x450 a 7.9 (nb 1, poids 10)",7.9,stock = unite vendue,"cout moyen 7.9 -> 7.9 | kilo: achat 7.9 -> 7.9, facteur stock 1"
+كسكس داري متوسط 1كغ(12),16.0,"kilo x96 a 12.7 (nb 12, poids 1)",12.7,"piece, stock en kg/L","cout moyen 13.1 -> 12.7 | kilo: achat 12.7 -> 12.7, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 12.7"
+والماس1/2,5.0,"kilo x1 a 4.2 (nb 1, poids 1)",4.2,stock = unite vendue,"cout moyen 4.2 -> 4.2 | paquet: achat 4.2 -> 50.4, facteur stock 12"
+بلار 200g,13.0,"kilo x50 a 53.0 (nb 1, poids 1)",10.6,"piece, stock en kg/L","cout moyen 53.0 -> 53.0 | kilo: achat 53.0 -> 53.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.2 kg/L de stock), achat 10.6"
+سكر سنيدة 2kg النمر,11.0,"kilo x1296 a 5.05 (nb 1, poids 1)",10.1,"piece, stock en kg/L","cout moyen 5.0 -> 5.05 | kilo: achat 5.05 -> 5.05, facteur stock 1 | ajout unite 'وحدة' (1 = 2 kg/L de stock), achat 10.1"
+اطفال 96,63.0,"carton x10 a 448.0 (nb 8, poids 1)",56.0,"piece, stock en pieces","cout moyen 108.19 -> 56.0 | carton: achat 448.0 -> 448.0, facteur stock 8 | unit: achat 56.0 -> 56.0, facteur stock 1"
+نجيمات داليا10 كغ,12.0,"kilo x1 a 8.4 (nb 1, poids 1)",8.4,stock = unite vendue,"cout moyen 8.4 -> 8.4 | kilo: achat 8.4 -> 8.4, facteur stock 1"
+شكلاط اكبيل اوريو,7.0,"kilo x24 a 5.0 (nb 1, poids 24)",5.0,stock = unite vendue,"cout moyen 7.11 -> 5.0 | kilo: achat 110.16 -> 5.0, facteur stock 1"
+أتاي بابور200g,10.8,"kilo x10 a 10.8 (nb 1, poids 1)",10.8,stock = unite vendue,"cout moyen 52.58 -> 10.8 | kilo: achat 53.0 -> 10.8, facteur stock 1"
+كود غليض داليا 10kg,12.0,"kilo x200 a 8.6 (nb 10, poids 10)",8.6,stock = unite vendue,"cout moyen 8.3 -> 8.6 | kilo: achat 8.3 -> 8.6, facteur stock 1"
+كمنجة 200g,13.0,"kilo x50 a 53.0 (nb 1, poids 1)",10.6,"piece, stock en kg/L","cout moyen 53.0 -> 53.0 | kilo: achat 53.0 -> 53.0, facteur stock 1 | unit: achat 53.0 -> 10.6, facteur stock 0.2 | carton: achat 2650.0 -> 530.0, facteur stock 10"
+مايونيز سطار21,10.0,"unit x120 a 8.79 (nb 1, poids 1)",8.79,stock = unite vendue,"cout moyen 8.79 -> 8.79 | paquet: achat 105.0 -> 105.48, facteur stock 12 | unit: achat 8.79 -> 8.79, facteur stock 1"
+شعرية متوسط كنز10kg,12.0,"kilo x1000 a 9.0 (nb 1, poids 10)",9.0,stock = unite vendue,"cout moyen 9.0 -> 9.0 | kilo: achat 9.0 -> 9.0, facteur stock 1"
+سبع500غ,48.0,"kilo x12 a 91.5 (nb 1, poids 24)",45.75,"piece, stock en kg/L","cout moyen 90.0 -> 91.5 | unit: achat 90.0 -> 45.75, facteur stock 0.5"
+ليليا 400غ,13.0,"kilo x1 a 10.0 (nb 5, poids 0.2)",10.0,stock = unite vendue,"cout moyen 10.0 -> 10.0 | unit: achat 10.0 -> 10.0, facteur stock 1"
+سكر قالب8,102.0,"kilo x78 a 95.5 (nb 1, poids 1)",95.5,stock = unite vendue,"cout moyen 95.53 -> 95.5 | unit: achat 96.0 -> 95.5, facteur stock 1 | carton: achat 768.0 -> 764.0, facteur stock 8"
+كود متوسط10كغ امان,12.0,"kilo x300 a 7.9 (nb 1, poids 10)",7.9,stock = unite vendue,"cout moyen 7.9 -> 7.9 | kilo: achat 7.9 -> 7.9, facteur stock 1"
+شعرية غليضة10كغ داليا,12.0,"kilo x190 a 8.4 (nb 1, poids 10)",8.4,stock = unite vendue,"cout moyen 8.4 -> 8.4 | kilo: achat 8.4 -> 8.4, facteur stock 1"
+مايونيز سطار 37,16.0,"paquet x10 a 160.0 (nb 12, poids 1)",13.333,"piece, stock en pieces","cout moyen 13.0 -> 13.333 | paquet: achat 156.0 -> 160.0, facteur stock 12 | unit: achat 13.0 -> 13.33, facteur stock 1"
+بيض,1.5,"litre x5 a 1.0 (nb 1, poids 30)",1.0,stock = unite vendue,"cout moyen 1.0 -> 1.0 | litre: achat 1.0 -> 1.0, facteur stock 1"
+موطارد صغير سطار,6.0,"unit x60 a 5.0 (nb 1, poids 1)",5.0,stock = unite vendue,"cout moyen 4.66 -> 5.0 | unit: achat 5.0 -> 5.0, facteur stock 1"
+قمح عادي كنز 25kg ,90.0,"kilo x14000 a 2.9232711355358174 (nb 1, poids 1)",73.082,"piece, stock en kg/L","cout moyen 2.92 -> 2.923 | kilo: achat 2.92 -> 2.92, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 73.08"
+بيني10كغ داليا,12.0,"kilo x1 a 8.4 (nb 1, poids 1)",8.4,stock = unite vendue,"cout moyen 8.4 -> 8.4 | kilo: achat 8.4 -> 8.4, facteur stock 1"
+سفة كنز رقيقة 10kg,20.0,"kilo x740 a 12.7 (nb 1, poids 10)",12.7,stock = unite vendue,"cout moyen 12.85 -> 12.7 | kilo: achat 12.85 -> 12.7, facteur stock 1"
+سبع200غ,19.0,"kilo x70 a 91.5 (nb 1, poids 50)",18.3,"piece, stock en kg/L","cout moyen 91.5 -> 91.5 | kilo: achat 91.5 -> 91.5, facteur stock 1 | ajout unite 'وحدة' (1 = 0.2 kg/L de stock), achat 18.3"
+شعرية غليضة كنز10kg,12.0,"kilo x690 a 8.8 (nb 1, poids 10)",8.8,stock = unite vendue,"cout moyen 8.8 -> 8.8 | kilo: achat 8.8 -> 8.8, facteur stock 1"
+سكر براد 5kg,6.5,"kilo x5280 a 5.92 (nb 1, poids 1)",5.92,stock = unite vendue,"cout moyen 5.95 -> 5.92 | kilo: achat 5.92 -> 5.92, facteur stock 1 | carton: achat 29.75 -> 29.6, facteur stock 5 | unit: achat 5.95 -> 5.92, facteur stock 1 | kilo: achat 5.95 -> 5.92, facteur stock 1"
+شوفان رقيق(25,14.0,"kilo x100 a 9.5 (nb 1, poids 1)",9.5,stock = unite vendue,"cout moyen 9.5 -> 9.5 | kilo: achat 9.5 -> 9.5, facteur stock 1"
+بيني رقيق كنز10kg,12.0,"kilo x1020 a 8.8 (nb 1, poids 10)",8.8,stock = unite vendue,"cout moyen 8.8 -> 8.8 | kilo: achat 8.8 -> 8.8, facteur stock 1"
+شعريةغليضة10كغ امان,12.0,"kilo x400 a 7.9 (nb 1, poids 10)",7.9,stock = unite vendue,"cout moyen 0.0 -> 7.9 | kilo: achat 0.0 -> 7.9, facteur stock 1"
+سميدة غليضة كنز 25Kg,10.0,"kilo x1 a 6.95 (nb 1, poids 1)",6.95,stock = unite vendue,"cout moyen 6.95 -> 6.95 | kilo: achat 6.95 -> 6.95, facteur stock 1"
+كود رقيق10كغ داليا,12.0,"kilo x1 a 8.4 (nb 1, poids 1)",8.4,stock = unite vendue,"cout moyen 8.4 -> 8.4 | kilo: achat 8.4 -> 8.4, facteur stock 1"
+كود رقيق10كغ امان,12.0,"kilo x200 a 7.9 (nb 1, poids 10)",7.9,stock = unite vendue,"cout moyen 7.9 -> 7.9 | kilo: achat 7.9 -> 7.9, facteur stock 1"
+لسان الطير10كغ داليا,12.0,"kilo x1 a 8.4 (nb 1, poids 1)",8.4,stock = unite vendue,"cout moyen 8.4 -> 8.4 | kilo: achat 8.4 -> 8.4, facteur stock 1"
+اكوافينا 1.5لتر,5.0,"unit x330 a 3.5 (nb 1, poids 6)",3.5,stock = unite vendue,"cout moyen 3.5 -> 3.5 | unit: achat 3.5 -> 3.5, facteur stock 1"
+كود متوسط داليا10kg,12.0,"kilo x250 a 8.6 (nb 1, poids 10)",8.6,stock = unite vendue,"cout moyen 8.5 -> 8.6 | kilo: achat 8.5 -> 8.6, facteur stock 1"
+كسكس كنز متوسط 500g,9.0,"kilo x60 a 6.2 (nb 1, poids 20)",6.2,stock = unite vendue,"cout moyen 6.2 -> 6.2 | kilo: achat 6.2 -> 6.2, facteur stock 1"
+سفة كنز متوسطة10kg,18.0,"kilo x10 a 12.7 (nb 1, poids 10)",12.7,stock = unite vendue,"cout moyen 12.7 -> 12.7 | kilo: achat 12.7 -> 12.7, facteur stock 1"
+فورص عادي انفا25kg,90.0,"kilo x3000 a 3.25 (nb 1, poids 25)",81.25,"piece, stock en kg/L","cout moyen 3.25 -> 3.25 | kilo: achat 3.25 -> 3.25, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 81.25"
+سميدة رقيقة انفا25,9.0,"kilo x975 a 6.15 (nb 1, poids 25)",6.15,stock = unite vendue,"cout moyen 6.15 -> 6.15 | kilo: achat 6.15 -> 6.15, facteur stock 1"
+امكاليطة فلور 25kg,110.0,"kilo x1000 a 4.0 (nb 1, poids 1)",100.0,"piece, stock en kg/L","cout moyen 4.0 -> 4.0 | kilo: achat 4.0 -> 4.0, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 100.0"
+سميدة غليضة انفا 25,9.0,"kilo x925 a 6.25 (nb 1, poids 25)",6.25,stock = unite vendue,"cout moyen 6.25 -> 6.25 | kilo: achat 6.25 -> 6.25, facteur stock 1"
+محمصة رقيقة داليا 10kg,12.0,"kilo x1300 a 8.3 (nb 1, poids 10)",8.3,stock = unite vendue,"cout moyen 6.23 -> 8.3 | kilo: achat 8.3 -> 8.3, facteur stock 1"
+شوفان رقيق(20),13.0,"kilo x100 a 9.5 (nb 1, poids 1)",9.5,stock = unite vendue,"cout moyen 9.5 -> 9.5 | kilo: achat 9.5 -> 9.5, facteur stock 1"
+قافلة زرقاء 125غ,8.0,"kilo x10 a 49.7 (nb 1, poids 1)",6.213,"piece, stock en kg/L","cout moyen 49.7 -> 49.7 | kilo: achat 49.7 -> 49.7, facteur stock 1 | ajout unite 'وحدة' (1 = 0.125 kg/L de stock), achat 6.21"
+فرينة افوس 25kg,80.0,"kilo x4000 a 2.85 (nb 1, poids 25)",71.25,"piece, stock en kg/L","cout moyen 2.85 -> 2.85 | kilo: achat 2.85 -> 2.85, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 71.25"
+البركة  فريز زاج 830 غ,30.0,"unit x120 a 25.98 (nb 1, poids 1)",25.98,stock = unite vendue,"cout moyen 26.26 -> 25.98 | unit: achat 25.98 -> 25.98, facteur stock 1"
+نجيمات كنز5 كغ,12.0,"kilo x200 a 8.6 (nb 5, poids 5)",8.6,stock = unite vendue,"cout moyen 8.6 -> 8.6 | unit: achat 8.6 -> 8.6, facteur stock 1"
+محمصة داليا غليضة10kg,12.0,"kilo x1300 a 8.3 (nb 1, poids 10)",8.3,stock = unite vendue,"cout moyen 8.34 -> 8.3 | kilo: achat 8.3 -> 8.3, facteur stock 1"
+ليو 1/2,10.0,"carton x20 a 247.0 (nb 30, poids 1)",8.233,"piece, stock en pieces","cout moyen 122.95 -> 8.233 | carton: achat 247.0 -> 247.0, facteur stock 30 | unit: achat 8.23 -> 8.23, facteur stock 1"
+شاي الشعرة 100غ رفيعة,10.0,"kilo x10 a 82.0 (nb 1, poids 1)",8.2,"piece, stock en kg/L","cout moyen 82.0 -> 82.0 | kilo: achat 82.0 -> 82.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.1 kg/L de stock), achat 8.2"
+فينو انفا 25kg,9.0,"kilo x1625 a 6.3 (nb 1, poids 25)",6.3,stock = unite vendue,"cout moyen 6.3 -> 6.3 | kilo: achat 6.3 -> 6.3, facteur stock 1"
+انفا فلور25كغ,105.0,"kilo x1100 a 3.75 (nb 1, poids 25)",93.75,"piece, stock en kg/L","cout moyen 3.75 -> 3.75 | kilo: achat 3.75 -> 3.75, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 93.75"
+دليسيا طماطم 1 كغ,28.0,"kilo x60 a 25.0 (nb 1, poids 6)",25.0,"piece, stock en kg/L","cout moyen 25.0 -> 25.0 | kilo: achat 25.0 -> 25.0, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 25.0"
+كسكس رقيق كنز 25kg,12.0,"kilo x1000 a 8.8 (nb 1, poids 1)",8.8,stock = unite vendue,"cout moyen 8.8 -> 8.8 | kilo: achat 8.8 -> 8.8, facteur stock 1"
+مريجة اورجينال ,12.0,"carton x3 a 915.0 (nb 100, poids 1)",9.15,"piece, stock en pieces","cout moyen 53.55 -> 9.15 | unit: achat 9.15 -> 9.15, facteur stock 1 | carton: achat 915.0 -> 915.0, facteur stock 100"
+كود رقيق كنز10kg,12.0,"kilo x200 a 8.6 (nb 1, poids 10)",8.6,stock = unite vendue,"cout moyen 8.6 -> 8.6 | kilo: achat 8.6 -> 8.6, facteur stock 1"
+نسكافي صاشي كولد (p60),2.0,"unit x35 a 1.5 (nb 1, poids 1)",1.5,stock = unite vendue,"cout moyen 1.5 -> 1.5 | unit: achat 1.5 -> 1.5, facteur stock 1"
+ اوليور 1لتر,16.0,"kilo x1 a 8.0 (nb 1, poids 1)",8.0,"piece, stock en kg/L","cout moyen 8.0 -> 8.0 | kilo: achat 8.0 -> 8.0, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 8.0"
+سڤيانة جولي 115غ,8.0,"unit x200 a 5.5 (nb 1, poids 1)",5.5,stock = unite vendue,"cout moyen 15.7 -> 5.5 | unit: achat 5.5 -> 5.5, facteur stock 1"
+ريما فلور25كغ,110.0,"kilo x1500 a 3.95 (nb 1, poids 1)",98.75,"piece, stock en kg/L","cout moyen 3.95 -> 3.95 | kilo: achat 3.95 -> 3.95, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 98.75"
+سفة اتقان 1kg,20.0,"kilo x24 a 16.0 (nb 1, poids 1)",16.0,"piece, stock en kg/L","cout moyen 16.19 -> 16.0 | kilo: achat 16.0 -> 16.0, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 16.0"
+عائشة مطيشة 1 كغ,34.0,"kilo x25 a 29.0 (nb 1, poids 6)",29.0,"piece, stock en kg/L","cout moyen 28.67 -> 29.0 | kilo: achat 28.67 -> 29.0, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 29.0"
+اتاي مقراج 143g,6.0,"kilo x50 a 31.0 (nb 1, poids 1)",4.433,"piece, stock en kg/L","cout moyen 31.95 -> 31.0 | kilo: achat 31.0 -> 31.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.143 kg/L de stock), achat 4.43"
+ميمونة فلور 25كغ,105.0,"kilo x2000 a 3.7 (nb 1, poids 1)",92.5,"piece, stock en kg/L","cout moyen 3.7 -> 3.7 | kilo: achat 3.7 -> 3.7, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 92.5"
+اتاي الكمنجة100g,8.0,"kilo x50 a 55.0 (nb 1, poids 1)",5.5,"piece, stock en kg/L","cout moyen 54.02 -> 55.0 | kilo: achat 54.0 -> 55.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.1 kg/L de stock), achat 5.5"
+لفاش (88p),78.0,"carton x5 a 580.0 (nb 8, poids 1)",72.5,"piece, stock en pieces","cout moyen 72.5 -> 72.5 | carton: achat 580.0 -> 580.0, facteur stock 8 | unit: achat 72.5 -> 72.5, facteur stock 1"
+سبع 100غ,10.0,"kilo x500 a 92.5 (nb 100, poids 1)",9.25,"piece, stock en kg/L","cout moyen 92.0 -> 92.5 | kilo: achat 92.0 -> 92.5, facteur stock 1 | unit: achat 92.0 -> 9.25, facteur stock 0.1 | carton: achat 9200.0 -> 925.0, facteur stock 10"
+نيدو 260غ ,30.0,"unit x14 a 26.5 (nb 1, poids 1)",26.5,stock = unite vendue,"cout moyen 26.5 -> 26.5 | unit: achat 26.5 -> 26.5, facteur stock 1"
+كيري 8,16.0,"unit x20 a 14.1 (nb 1, poids 1)",14.1,stock = unite vendue,"cout moyen 14.1 -> 14.1 | unit: achat 14.1 -> 14.1, facteur stock 1"
+هيداند شولدرز الورد400م,32.0,"sac x10 a 162.0 (nb 6, poids 1)",27.0,"piece, stock en pieces","cout moyen 30.59 -> 27.0 | unit: achat 27.0 -> 27.0, facteur stock 1"
+جافيل دوسي  حامض5لتر,20.0,"carton x10 a 49.0 (nb 3, poids 1)",16.333,"piece, stock en pieces","cout moyen 16.5 -> 16.333 | carton: achat 49.5 -> 49.0, facteur stock 3 | unit: achat 16.5 -> 16.33, facteur stock 1"
+جافيل دوسي  خزامة 5لتر,20.0,"carton x10 a 49.0 (nb 3, poids 1)",16.333,"piece, stock en pieces","cout moyen 16.5 -> 16.333 | unit: achat 16.5 -> 16.33, facteur stock 1 | carton: achat 49.5 -> 49.0, facteur stock 3"
+كلينكس سيارة كازا(p24),10.0,"unit x144 a 7.0 (nb 1, poids 1)",7.0,stock = unite vendue,"cout moyen 7.0 -> 7.0 | unit: achat 7.0 -> 7.0, facteur stock 1"
+سيرفيت كينزار30x30,5.0,"unit x60 a 3.5 (nb 1, poids 1)",3.5,stock = unite vendue,"cout moyen 3.5 -> 3.5 | unit: achat 3.5 -> 3.5, facteur stock 1"
+كلينكس سيارة أوريا600p,10.0,"unit x96 a 8.0 (nb 1, poids 1)",8.0,stock = unite vendue,"cout moyen 8.0 -> 8.0 | unit: achat 8.0 -> 8.0, facteur stock 1"
+فينو انفا10كغ,80.0,"kilo x1000 a 6.15 (nb 1, poids 10)",61.5,"piece, stock en kg/L","cout moyen 6.15 -> 6.15 | kilo: achat 6.15 -> 6.15, facteur stock 1 | ajout unite 'وحدة' (1 = 10 kg/L de stock), achat 61.5"
+نيدو ساشي 97g,10.0,"unit x90 a 8.8 (nb 1, poids 1)",8.8,stock = unite vendue,"cout moyen 8.8 -> 8.8 | unit: achat 8.8 -> 8.8, facteur stock 1"
+سيوف 1 لتر,18.0,"carton x10 a 234.0 (nb 15, poids 1)",15.6,"piece, stock en pieces","cout moyen 109.37 -> 15.6 | carton: achat 234.0 -> 234.0, facteur stock 15"
+زيت سيوف 2 لتر,34.0,"carton x10 a 374.4 (nb 12, poids 1)",31.2,"piece, stock en pieces","cout moyen 182.2 -> 31.2 | unit: achat 31.2 -> 31.2, facteur stock 1"
+زيت سيوف 5 لتر,83.0,"carton x10 a 466.0 (nb 6, poids 1)",77.667,"piece, stock en pieces","cout moyen 231.01 -> 77.667 | unit: achat 77.67 -> 77.67, facteur stock 1"
+اتاي الصويري 200g,13.0,"kilo x30 a 54.0 (nb 1, poids 1)",10.8,"piece, stock en kg/L","cout moyen 54.0 -> 54.0 | kilo: achat 54.0 -> 54.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.2 kg/L de stock), achat 10.8"
+زيت سيوف 1/2 لتر,9.0,"carton x10 a 236.0 (nb 30, poids 1)",7.867,"piece, stock en pieces","cout moyen 177.34 -> 7.867 | carton: achat 236.0 -> 236.0, facteur stock 30 | unit: achat 7.87 -> 7.87, facteur stock 1"
+شعرية صينية بالارز(غ100)(60p),5.0,"carton x2 a 186.0 (nb 60, poids 1)",3.1,"piece, stock en pieces","cout moyen 2.7 -> 3.1 | unit: achat 2.7 -> 3.1, facteur stock 1"
+شعرية متوسط داليا10kg,12.0,"kilo x170 a 8.4 (nb 1, poids 10)",8.4,stock = unite vendue,"cout moyen 0.0 -> 8.4 | kilo: achat 0.0 -> 8.4, facteur stock 1"
+أكوافينا 5لتر,13.0,"unit x30 a 10.2 (nb 1, poids 2)",10.2,stock = unite vendue,"cout moyen 9.81 -> 10.2 | unit: achat 9.8 -> 10.2, facteur stock 1 | paquet: achat 19.6 -> 20.4, facteur stock 2"
+سفة كنز 1كغ,20.0,"kilo x600 a 17.0 (nb 1, poids 10)",17.0,"piece, stock en kg/L","cout moyen 17.0 -> 17.0 | kilo: achat 17.0 -> 17.0, facteur stock 1 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 17.0"
+انفا10كغ فلور ,44.0,"kilo x430 a 3.9 (nb 1, poids 10)",39.0,"piece, stock en kg/L","cout moyen 3.9 -> 3.9 | kilo: achat 3.9 -> 3.9, facteur stock 1 | ajout unite 'وحدة' (1 = 10 kg/L de stock), achat 39.0"
+كومبلي انفا 25kg,8.0,"kilo x100 a 4.9 (nb 1, poids 25)",4.9,stock = unite vendue,"cout moyen 4.9 -> 4.9 | kilo: achat 4.9 -> 4.9, facteur stock 1"
+الزبدة اللذة,8.0,"carton x20 a 153.0 (nb 24, poids 1)",6.375,"piece, stock en pieces","cout moyen 6.2 -> 6.375 | carton: achat 148.8 -> 153.0, facteur stock 24 | unit: achat 6.2 -> 6.38, facteur stock 1"
+مهاجير طون2kg,105.0,"kilo x1 a 90.0 (nb 1, poids 1)",90.0,stock = unite vendue,"cout moyen 90.0 -> 90.0 | kilo: achat 90.0 -> 90.0, facteur stock 1"
+دليسيا فريز 1kg,31.0,"paquet x10 a 156.0 (nb 6, poids 1)",26.0,"piece, stock en pieces","cout moyen 25.96 -> 26.0 | unit: achat 26.5 -> 26.0, facteur stock 1"
+سكر براد ازرق,6.5,"kilo x100 a 5.95 (nb 1, poids 1)",5.95,stock = unite vendue,"cout moyen 5.95 -> 5.95 | kilo: achat 5.95 -> 5.95, facteur stock 1"
+دحميس 100g,10.0,"kilo x10 a 92.0 (nb 10, poids 1)",9.2,"piece, stock en kg/L","cout moyen 92.29 -> 92.0 | carton: achat 920.0 -> 92.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.1 kg/L de stock), achat 9.2 | kilo: achat 92.0 -> 92.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.1 kg/L de stock), achat 9.2 | unit: achat 92.0 -> 9.2, facteur stock 0.1"
+الشقور 500غ,48.0,"kilo x200 a 89.0 (nb 1, poids 1)",44.5,"piece, stock en kg/L","cout moyen 89.0 -> 89.0 | kilo: achat 89.0 -> 89.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.5 kg/L de stock), achat 44.5"
+دياموندا فلور 25كغ,105.0,"kilo x7000 a 3.7 (nb 1, poids 1)",92.5,"piece, stock en kg/L","cout moyen 3.75 -> 3.7 | unit: achat 3.75 -> 92.5, facteur stock 25"
+دياموندا فلور 5كغ,24.0,"kilo x1000 a 3.95 (nb 1, poids 1)",19.75,"piece, stock en kg/L","cout moyen 4.0 -> 3.95 | unit: achat 4.0 -> 19.75, facteur stock 5"
+دياموندا فلور 10كغ,45.0,"kilo x2000 a 3.85 (nb 1, poids 1)",38.5,"piece, stock en kg/L","cout moyen 3.94 -> 3.85 | unit: achat 3.95 -> 38.5, facteur stock 10"
+سمر قرعةكوستو45g,24.0,"paquet x5 a 228.0 (nb 12, poids 1)",19.0,"piece, stock en pieces","cout moyen 180.01 -> 19.0 | unit: achat 19.0 -> 19.0, facteur stock 1 | paquet: achat 228.0 -> 228.0, facteur stock 12"
+اولا مطيشة 110غ (30 p),2.5,"paquet x10 a 57.0 (nb 30, poids 1)",1.9,"piece, stock en pieces","cout moyen 57.0 -> 1.9 | unit: achat 0.0 -> 1.9, facteur stock 1"
+بونطين 400مل(p6),27.0,"unit x96 a 24.0 (nb 1, poids 1)",24.0,stock = unite vendue,"cout moyen 24.0 -> 24.0 | unit: achat 24.0 -> 24.0, facteur stock 1"
+دياموندا لوكس25كغ,4.0,"kilo x2000 a 3.2 (nb 1, poids 1)",3.2,stock = unite vendue,"cout moyen 3.3 -> 3.2 | kilo: achat 3.3 -> 3.2, facteur stock 1"
+ ميلو 125g,12.0,"unit x200 a 9.8 (nb 1, poids 1)",9.8,stock = unite vendue,"cout moyen 9.8 -> 9.8 | unit: achat 9.8 -> 9.8, facteur stock 1"
+مايونيز سطار صغير,6.5,"unit x240 a 5.41 (nb 1, poids 1)",5.41,stock = unite vendue,"cout moyen 5.41 -> 5.41 | unit: achat 5.41 -> 5.41, facteur stock 1 | paquet: achat 65.0 -> 64.92, facteur stock 12"
+مطيشة متوسطة عادية,5.0,"carton x10 a 92.5 (nb 25, poids 1)",3.7,"piece, stock en pieces","cout moyen 3.75 -> 3.7 | unit: achat 3.75 -> 3.7, facteur stock 1"
+كلير أزرق90م,12.0,"unit x120 a 9.67 (nb 1, poids 1)",9.67,stock = unite vendue,"cout moyen 9.75 -> 9.67 | unit: achat 9.75 -> 9.67, facteur stock 1"
+كاكاو ساشي إݣبيل (5),10.0,"paquet x50 a 53.0 (nb 10, poids 1)",5.3,"piece, stock en pieces","cout moyen 53.0 -> 5.3 | paquet: achat 53.0 -> 53.0, facteur stock 10 | unit: achat 5.3 -> 5.3, facteur stock 1"
+خل حامض سطار صغير,6.0,"unit x60 a 3.99 (nb 1, poids 1)",3.99,stock = unite vendue,"cout moyen 4.33 -> 3.99 | unit: achat 3.99 -> 3.99, facteur stock 1"
+خل بيض سطار  صغير,6.0,"unit x72 a 3.4 (nb 1, poids 1)",3.4,stock = unite vendue,"cout moyen 3.58 -> 3.4 | unit: achat 3.4 -> 3.4, facteur stock 1"
+كيري 72,115.0,"unit x20 a 102.5 (nb 1, poids 1)",102.5,stock = unite vendue,"cout moyen 104.92 -> 102.5 | kilo: achat 102.5 -> 102.5, facteur stock 1 | unit: achat 102.5 -> 102.5, facteur stock 1"
+قمح كامل الغلة 5كغ,35.0,"kilo x20 a 5.9 (nb 1, poids 1)",29.5,"piece, stock en kg/L","cout moyen 5.9 -> 5.9 | kilo: achat 5.9 -> 5.9, facteur stock 1 | ajout unite 'وحدة' (1 = 5 kg/L de stock), achat 29.5"
+ماريشال 2كغ,107.0,"kilo x2 a 90.0 (nb 1, poids 1)",90.0,stock = unite vendue,"cout moyen 90.0 -> 90.0 | unit: achat 90.0 -> 90.0, facteur stock 1"
+ليو2لتر,35.0,"carton x20 a 391.0 (nb 12, poids 1)",32.583,"piece, stock en pieces","cout moyen 371.97 -> 32.583 | carton: achat 391.0 -> 391.0, facteur stock 12 | unit: achat 32.58 -> 32.58, facteur stock 1"
+ليو5لتر,85.0,"carton x20 a 488.0 (nb 6, poids 1)",81.333,"piece, stock en pieces","cout moyen 476.8 -> 81.333 | carton: achat 488.0 -> 488.0, facteur stock 6 | unit: achat 81.33 -> 81.33, facteur stock 1"
+بارود200غ,15.0,"kilo x12 a 13.1 (nb 1, poids 1)",13.1,stock = unite vendue,"cout moyen 65.11 -> 13.1 | unit: achat 65.5 -> 13.1, facteur stock 1"
+اوني معجون خزامة1kg,16.0,"kilo x48 a 13.0 (nb 1, poids 1)",13.0,"piece, stock en kg/L","cout moyen 13.0 -> 13.0 | unit: achat 13.0 -> 13.0, facteur stock 1"
+اوني معجون حامض1kg,16.0,"kilo x48 a 13.0 (nb 1, poids 1)",13.0,"piece, stock en kg/L","cout moyen 1.32 -> 13.0 | unit: achat 0.09 -> 13.0, facteur stock 1"
+اوني سائل حامض1.25,17.5,"carton x10 a 174.0 (nb 12, poids 1)",14.5,"piece, stock en pieces","cout moyen 24.3 -> 14.5 | carton: achat 174.0 -> 174.0, facteur stock 12"
+بيكون96,50.0,"carton x5 a 328.0 (nb 8, poids 1)",41.0,"piece, stock en pieces","cout moyen 40.5 -> 41.0 | unit: achat 40.5 -> 41.0, facteur stock 1 | carton: achat 324.0 -> 328.0, facteur stock 8"
+اتاي الدحميس 200g,19.0,"kilo x50 a 89.5 (nb 1, poids 1)",17.9,"piece, stock en kg/L","cout moyen 90.14 -> 89.5 | kilo: achat 89.5 -> 89.5, facteur stock 1 | ajout unite 'وحدة' (1 = 0.2 kg/L de stock), achat 17.9"
+اديال خمارات حمراء100,40.0,"unit x40 a 35.5 (nb 8, poids 100)",35.5,stock = unite vendue,"cout moyen 35.37 -> 35.5 | paquet: achat 35.6 -> 3550.0, facteur stock 100 | unit: achat 35.5 -> 35.5, facteur stock 1"
+سميدة بيضاء انفا 25Kg,6.0,"kilo x950 a 3.65 (nb 1, poids 25)",3.65,stock = unite vendue,"cout moyen 3.65 -> 3.65 | kilo: achat 3.65 -> 3.65, facteur stock 1"
+اتاي الدحميس500غ,47.5,"kilo x20 a 89.0 (nb 1, poids 1)",44.5,"piece, stock en kg/L","cout moyen 90.43 -> 89.0 | kilo: achat 89.0 -> 89.0, facteur stock 1 | unit: achat 90.5 -> 44.5, facteur stock 0.5 | carton: achat 1810.0 -> 890.0, facteur stock 10"
+البركة فريز 240غ,10.0,"unit x120 a 7.99 (nb 1, poids 1)",7.99,stock = unite vendue,"cout moyen 7.91 -> 7.99 | unit: achat 7.99 -> 7.99, facteur stock 1"
+ستينݣ صفراء 250مل(12),6.0,"paquet x50 a 74.0 (nb 18, poids 1)",4.111,"piece, stock en pieces","cout moyen 74.0 -> 4.111 | paquet: achat 74.0 -> 74.0, facteur stock 18 | unit: achat 4.11 -> 4.11, facteur stock 1"
+كسكس كنز رقيق500غ,8.5,"kilo x20 a 6.2 (nb 1, poids 20)",6.2,stock = unite vendue,"cout moyen 6.2 -> 6.2 | unit: achat 6.2 -> 6.2, facteur stock 1"
+انفا25كغ فورص حرش,103.0,"kilo x1000 a 3.8 (nb 1, poids 1)",95.0,"piece, stock en kg/L","cout moyen 3.8 -> 3.8 | kilo: achat 3.8 -> 3.8, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 95.0"
+اوني سائل حامض (300غ)صغير,7.0,"carton x15 a 120.0 (nb 24, poids 1)",5.0,"piece, stock en pieces","cout moyen 5.17 -> 5.0 | unit: achat 5.17 -> 5.0, facteur stock 1"
+ستينݣ حمراء 250مل(12),6.0,"paquet x50 a 74.0 (nb 18, poids 1)",4.111,"piece, stock en pieces","cout moyen 73.35 -> 4.111 | paquet: achat 74.0 -> 74.0, facteur stock 18 | unit: achat 4.11 -> 4.11, facteur stock 1"
+كاتشب سطار310g,15.0,"unit x72 a 11.39 (nb 1, poids 1)",11.39,stock = unite vendue,"cout moyen 11.5 -> 11.39 | unit: achat 11.5 -> 11.39, facteur stock 1"
+فيس غليض كنز10كغ,12.0,"kilo x250 a 8.6 (nb 1, poids 10)",8.6,stock = unite vendue,"cout moyen 8.6 -> 8.6 | kilo: achat 8.6 -> 8.6, facteur stock 1"
+جولي فيلي(50),12.0,"unit x1000 a 9.7 (nb 1, poids 1)",9.7,stock = unite vendue,"cout moyen 9.7 -> 9.7 | unit: achat 9.7 -> 9.7, facteur stock 1"
+كسكس متوسط كنز25 كغ,12.0,"kilo x1000 a 8.6 (nb 1, poids 1)",8.6,stock = unite vendue,"cout moyen 8.6 -> 8.6 | kilo: achat 8.6 -> 8.6, facteur stock 1"
+خل بيض كبير سطار,9.0,"unit x48 a 5.49 (nb 1, poids 1)",5.49,stock = unite vendue,"cout moyen 5.75 -> 5.49 | unit: achat 5.49 -> 5.49, facteur stock 1"
+البركة مربى المشمش 430 غ ,16.0,"unit x120 a 12.74 (nb 1, poids 1)",12.74,stock = unite vendue,"cout moyen 12.9 -> 12.74 | unit: achat 12.74 -> 12.74, facteur stock 1"
+صلصة سطار  جزائرية 290 غ,22.0,"unit x12 a 17.58 (nb 1, poids 1)",17.58,stock = unite vendue,"cout moyen 17.58 -> 17.58 | unit: achat 17.58 -> 17.58, facteur stock 1"
+البركة  فريز 430 غ,17.0,"kilo x120 a 14.19 (nb 1, poids 1)",14.19,stock = unite vendue,"cout moyen 14.0 -> 14.19 | kilo: achat 14.19 -> 14.19, facteur stock 1"
+مايونيز سطار بلاستيك280ml,17.0,"kilo x48 a 12.99 (nb 1, poids 1)",12.99,stock = unite vendue,"cout moyen 13.0 -> 12.99 | kilo: achat 12.99 -> 12.99, facteur stock 1"
+ إديال فاني(10p)*15,5.0,"paquet x18 a 55.0 (nb 15, poids 1)",3.667,"piece, stock en pieces","cout moyen 55.43 -> 3.667 | unit: achat 3.67 -> 3.67, facteur stock 1"
+زيت واد سوس 500 مل,24.0,"unit x300 a 18.6 (nb 1, poids 1)",18.6,stock = unite vendue,"cout moyen 18.2 -> 18.6 | unit: achat 18.2 -> 18.6, facteur stock 1"
+شاي النسمة 200 غ,19.0,"kilo x30 a 83.0 (nb 1, poids 1)",16.6,"piece, stock en kg/L","cout moyen 79.63 -> 83.0 | kilo: achat 83.0 -> 83.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.2 kg/L de stock), achat 16.6"
+اوني سائل خزامة (300غ )صغير,7.0,"carton x15 a 120.0 (nb 24, poids 1)",5.0,"piece, stock en pieces","cout moyen 5.3 -> 5.0 | unit: achat 5.3 -> 5.0, facteur stock 1"
+طام زيت 400 غ,35.0,"carton x10 a 708.0 (nb 24, poids 1)",29.5,"piece, stock en pieces","cout moyen 30.5 -> 29.5 | carton: achat 732.0 -> 708.0, facteur stock 24"
+البركة مشمش 240g,9.0,"kilo x1 a 7.12 (nb 1, poids 12)",7.12,stock = unite vendue,"cout moyen 7.12 -> 7.12 | kilo: achat 7.12 -> 7.12, facteur stock 1"
+مشماش برعني حلوى300g,6.0,"unit x36 a 4.5 (nb 1, poids 1)",4.5,stock = unite vendue,"cout moyen 4.85 -> 4.5 | unit: achat 4.8 -> 4.5, facteur stock 1"
+ليو1لتر,19.0,"carton x20 a 245.0 (nb 15, poids 1)",16.333,"piece, stock en pieces","cout moyen 160.94 -> 16.333 | carton: achat 245.0 -> 245.0, facteur stock 15 | unit: achat 16.33 -> 16.33, facteur stock 1"
+البركة مشماش زاج 830غ,27.0,"unit x36 a 23.39 (nb 1, poids 1)",23.39,stock = unite vendue,"cout moyen 23.99 -> 23.39 | unit: achat 23.39 -> 23.39, facteur stock 1"
+سلطان حبة عنبر - 200 غ,16.5,"kilo x24 a 73.0 (nb 50, poids 1)",14.6,"piece, stock en kg/L","cout moyen 73.0 -> 73.0 | kilo: achat 73.0 -> 73.0, facteur stock 1 | ajout unite 'وحدة' (1 = 0.2 kg/L de stock), achat 14.6"
+مهاجير فيلي2 كغ,95.0,"unit x30 a 84.0 (nb 1, poids 1)",84.0,stock = unite vendue,"cout moyen 87.89 -> 84.0 | unit: achat 84.0 -> 84.0, facteur stock 1"
+خل عادي كبير,4.0,"carton x20 a 51.0 (nb 24, poids 1)",2.125,"piece, stock en pieces","cout moyen 7.34 -> 2.125 | unit: achat 2.12 -> 2.12, facteur stock 1 | carton: achat 51.0 -> 51.0, facteur stock 24"
+هيداند شولدرز لوز400م,32.0,"sac x10 a 162.0 (nb 6, poids 1)",27.0,"piece, stock en pieces","cout moyen 30.61 -> 27.0 | unit: achat 27.0 -> 27.0, facteur stock 1"
+اوني سائل خزامة 1.25,18.0,"kilo x1 a 16.459058341862846 (nb 1, poids 1)",16.459,stock = unite vendue,"cout moyen 14.73 -> 16.459 | unit: achat 14.55 -> 16.46, facteur stock 1"
+نسكافي ساشي120,1.0,"paquet x18 a 91.0 (nb 120, poids 1.8)",0.758,"piece, stock en pieces","cout moyen 87.0 -> 0.421 | paquet: achat 10440.0 -> 91.0, facteur stock 216 | unit: achat 87.0 -> 0.76, facteur stock 1.8"
+لوكوس125غ,11.5,"unit x100 a 10.3 (nb 1, poids 1)",10.3,stock = unite vendue,"cout moyen 51.73 -> 10.3 | paquet: achat 515.0 -> 515.0, facteur stock 50 | unit: achat 10.3 -> 10.3, facteur stock 1"
+ السبع صاشي P50 ,1.5,"paquet x25 a 61.8 (nb 50, poids 0.1)",1.236,"piece, stock en pieces","cout moyen 53.26 -> 12.36 | paquet: achat 61.8 -> 61.8, facteur stock 5 | unit: achat 1.24 -> 1.24, facteur stock 0.1"
+كسكس رقيق داليا 10كغ,12.0,"kilo x500 a 8.8 (nb 10, poids 10)",8.8,stock = unite vendue,"cout moyen 8.8 -> 8.8 | kilo: achat 8.8 -> 8.8, facteur stock 1"
+هيداند شولدرز نعناع 400مل,32.0,"sac x11 a 162.0 (nb 6, poids 1)",27.0,"piece, stock en pieces","cout moyen 28.29 -> 27.0 | sac: achat 162.0 -> 162.0, facteur stock 6 | unit: achat 27.0 -> 27.0, facteur stock 1"
+كسكس داليا25 رقيق,12.0,"kilo x500 a 8.7 (nb 1, poids 25)",8.7,stock = unite vendue,"cout moyen 8.7 -> 8.7 | kilo: achat 8.7 -> 8.7, facteur stock 1"
+نيدو ساشي 32.5g,3.5,"unit x450 a 3.05 (nb 1, poids 1)",3.05,stock = unite vendue,"cout moyen 3.05 -> 3.05 | unit: achat 3.05 -> 3.05, facteur stock 1"
+ساروت فلور25كغ,105.0,"kilo x2000 a 3.9 (nb 1, poids 1)",97.5,"piece, stock en kg/L","cout moyen 3.9 -> 3.9 | kilo: achat 3.9 -> 3.9, facteur stock 1 | ajout unite 'وحدة' (1 = 25 kg/L de stock), achat 97.5"
+فينو انفا5kg,38.0,"kilo x1000 a 6.52 (nb 1, poids 5)",32.6,"piece, stock en kg/L","cout moyen 6.52 -> 6.52 | kilo: achat 6.52 -> 6.52, facteur stock 1 | ajout unite 'وحدة' (1 = 5 kg/L de stock), achat 32.6"
+سيريلاك  القمح 300غ,27.0,"unit x180 a 23.5 (nb 1, poids 1)",23.5,stock = unite vendue,"cout moyen 23.5 -> 23.5 | unit: achat 23.5 -> 23.5, facteur stock 1"
+كسكس داري رقيق1كغ(12),16.0,"kilo x96 a 13.7 (nb 12, poids 1)",13.7,"piece, stock en kg/L","cout moyen 13.7 -> 13.7 | carton: achat 164.4 -> 164.4, facteur stock 12 | ajout unite 'وحدة' (1 = 1 kg/L de stock), achat 13.7"
+اديال فاني100,38.0,"unit x16 a 35.5 (nb 1, poids 1)",35.5,stock = unite vendue,"cout moyen 15.54 -> 35.5 | paquet: achat 35.6 -> 3550.0, facteur stock 100 | unit: achat 35.5 -> 35.5, facteur stock 1"
+كريم باتيسيير 200g,9.0,"unit x300 a 6.7 (nb 1, poids 1)",6.7,stock = unite vendue,"cout moyen 6.6 -> 6.7 | unit: achat 6.6 -> 6.7, facteur stock 1"
+الشقور100غ,11.0,"kilo x200 a 92.5 (nb 1, poids 1)",9.25,"piece, stock en kg/L","cout moyen 92.5 -> 92.5 | kilo: achat 92.5 -> 92.5, facteur stock 1 | ajout unite 'وحدة' (1 = 0.1 kg/L de stock), achat 9.25"
+
+A VERIFIER A LA MAIN,raison
+mega قطع الاسقمري زيت,prix achat 0
+ سفة كنز 1/2 ,ambigu: achat carton prix 7.120000000000001 nb 12.0 poids 500.0
+الكبش 200غ,prix achat 0
+ديوان500غ,prix achat 0
+موطارد سطار(21),pas de prix E
+اندومي بقري48,a verifier (aucun cout coherent avec E)
+كسكس داليا متوسط1kg,prix achat 0
+طونيك بميو 1dh(100),pas de prix E
+اونو شكلاط 1كغ,prix achat 0
+طون سطيلا 1200غ,prix achat 0
+كسكس  كنز متوسط 1كغ,pas de prix E
+كلير صاشي240*5مل,ambigu: achat carton prix 66.0 nb 240.0 poids 1.0
+سانكو ورد 1ل,prix achat 0
+شوفان غليض(20),pas de prix E
+سانكو حامض 1ل,prix achat 0
+موطارد سطار(37),pas de prix E
+قافلة ذهبية ,a verifier (aucun cout coherent avec E)
+مبيد الحشرات لانس750مل,ambigu: achat carton prix 18.0 nb 12.0 poids 1.0
+اريال اوتوماتيك750غ,prix achat 0
+مبيد الحشرات اورو 200مل,prix achat 0
+اريال اوتوماتيك 150غ(40P),prix achat 0
+جولي طون مريع(24),pas de prix E
+خل زكية صغير,a verifier (aucun cout coherent avec E)
+ رفيعة بليس 125g,prix achat 0
+اوني معجون حامض250g,a verifier (aucun cout coherent avec E)
+اوني معجون خزامة 500g,prix achat 0
+اوني معجون حامض500g,pas de prix E
+اوني معجون خزامة250g,ambigu: achat carton prix 4.3 nb 12.0 poids 250.0
+لالتي لوكس25كغ,pas de prix E
+سميدة بيضاء ريما25كغ,pas de prix E
+خميرة سبولة 125g,a verifier (aucun cout coherent avec E)
+نخالة نور الدار 40kg,pas de prix E
+لفاش96(8p),pas de prix E
+لفاش96 قطعة ,prix achat 0
+فورص حرش لمليح 25Kg,prix achat 0
+اكوافينا والماس1لتر,ambigu: achat unit prix 5.41 nb 1.0 poids 8.0
+بلار ساشي 50p,prix achat 0
+أطفال 96 قطعة,prix achat 0
+اكوافينا 2لتر,ambigu: achat paquet prix 4.175 nb 1.0 poids 4.0
+دليسيا مشمش صغيرة 240g,ambigu: achat paquet prix 8.1 nb 12.0 poids 240.0
+دليسيا فريز صغيرة 240g,ambigu: achat paquet prix 8.3 nb 12.0 poids 240.0
+دليسيا مشمش متوسط 430g,ambigu: achat sac prix 13.5 nb 1.0 poids 12.0
+ اتشي عادي 1لتر ,prix achat 0
+ضامتي ثومة,ambigu: achat paquet prix 2.9 nb 24.0 poids 1.0
+ميل فلور650غ قرعة,ambigu: achat paquet prix 7.0 nb 20.0 poids 1.0
+ميل فلور 350غ قرعة(20p),ambigu: achat paquet prix 4.1 nb 20.0 poids 1.0
+مطيشة صغيرة,ambigu: achat paquet prix 2.0 nb 50.0 poids 1.0
+البركة التين 430g,ambigu: achat sac prix 12.5 nb 1.0 poids 12.0
+اتاي ديوان 200g,ambigu: achat carton prix 80.5 nb 50.0 poids 1.0
+قطع إسقمري أنزي,ambigu: achat paquet prix 5.7 nb 50.0 poids 1.0
+ازابيل مطيشة,a verifier (aucun cout coherent avec E)
+الشقور 200ع,a verifier (aucun cout coherent avec E)
+دليسيا مشمش 1 كغ,ambigu: achat paquet prix 25.0 nb 6.0 poids 1.0
+البركة تفاح 440g,pas de prix E
+مطيشة صغيرة اسيل50غ,pas de prix E
+دليسيا فريز متوسط 430g,ambigu: achat paquet prix 14.5 nb 12.0 poids 430.0
+اكوافينا 50 سل,ambigu: achat paquet prix 2.083 nb 1.0 poids 12.0
+خمارات إديال (*10p)(80g15*),ambigu: achat paquet prix 55.0 nb 15.0 poids 1.0
+كلينيكس طومبو,a verifier (aucun cout coherent avec E)
+زيت واد سوس1لتر,ambigu: achat unit prix 37.1 nb 1.0 poids 1.0
+اريال 36 ,a verifier (aucun cout coherent avec E)
+ضامتي شعرية,ambigu: achat paquet prix 5.2 nb 24.0 poids 8.0
+بونطين100مل,pas de prix E
+مبيد الحشرات اورو 750مل,prix achat 0
+كوفتير,pas de prix E
+بونطين ساشي(480) 5ml,ambigu: achat carton prix 133.0 nb 480.0 poids 1.0
+Star - مايونيز لايت - مايونيز,pas de prix E
+طون جولي - 125g,pas de prix E
+كليناب 6 رولو,ambigu: achat paquet prix 19.0 nb 12.0 poids 1.0
+ضامتي حريرة8,ambigu: achat paquet prix 5.2 nb 24.0 poids 8.0
+كلينكس نيكي(16),a verifier (aucun cout coherent avec E)
+pikarome - خل table - 50cl,pas de prix E
+سكر كلاصي 25kg,pas de prix E
+زينة مشماش 340g,a verifier (aucun cout coherent avec E)
+ضامتي سمن 76غ (8),ambigu: achat paquet prix 5.1 nb 24.0 poids 8.0
+اكوافينا ميني 33سل,a verifier (aucun cout coherent avec E)
+مايفين 180غ,ambigu: achat carton prix 6.25 nb 24.0 poids 180.0
+ضامتي دجاج8,ambigu: achat paquet prix 5.2 nb 24.0 poids 8.0
+أوني سائل حامض(750g)متوسط,prix achat 0
+أوني سائل خزامة(750g)متوسط,prix achat 0

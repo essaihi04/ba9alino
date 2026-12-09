@@ -1,0 +1,319 @@
+﻿anomalie,name_ar,e,a,c,ancien_affichage,nouvel_affichage,purchase_date,ut,q,up,upc,wpu,id
+cout < 30% du prix E (suspect), سفة كنز 1/2 ,10,7.2,8,7.12,0.59,2026-07-18,carton,1000,7.120000000000001,12,1,72947015-f28b-4eb9-8f0f-766d6cb976e7
+cout < 30% du prix E (suspect),اتاي ديوان 200g,19,81.5,82,80.50,1.61,2026-08-06,carton,2,80.5,50,1,1c5ce5d7-c592-4e8a-b1ed-cf9f9d17a233
+cout < 30% du prix E (suspect),اريال 48,144,0,126,2.50,2.50,,,,,,,e1afacc3-ac49-4b11-b720-7c2ffb45e548
+cout < 30% du prix E (suspect),اكوافينا 2لتر,6,17.5,17.5,4.18,1.04,2026-05-01,paquet,112,4.175,1,4,dd3c641f-4af3-4500-a753-59b824d7a759
+cout < 30% du prix E (suspect),امكاليطة فلور 25kg,110,4.1,4.2,4.00,4.00,2026-09-14,kilo,1000,4,1,1,e035b31a-89a1-4aa7-a9ed-6a9d721f0e73
+cout < 30% du prix E (suspect),اندومي دجاج بالليمون 48p,2.5,0,90.5,0.47,0.47,,,,,,,5cfab219-36b0-4ddb-9d52-196a2e5775b6
+cout < 30% du prix E (suspect),انفا فلور5كغ,24,0,4.15,4.00,4.00,,,,,,,4f083fad-756e-46f8-abb5-d45e2daa0c08
+cout < 30% du prix E (suspect),انفا25كغ فورص حرش,103,3.85,3.9,3.80,3.80,2026-07-18,kilo,1000,3.8,1,1,2e25f760-c32c-40c0-8433-45e2e2a2a94b
+cout < 30% du prix E (suspect),اوني سائل حامض1.25,17.5,0,16.1,24.30,1.25,2026-09-15,carton,5,15,12,1,939839a8-e58a-46a6-b570-ac9475e16739
+cout < 30% du prix E (suspect),اوني معجون حامض1kg,16,0,14.4,1.32,0.09,2026-10-19,kilo,48,13,1,1,bd4103c7-a0f8-4ee2-aef7-1e3d9ee9c1f7
+cout < 30% du prix E (suspect),بونطين ساشي(480) 5ml,145,138,140,0.31,0.28,2026-09-15,carton,10,133,480,1,41ec7a99-76c1-41cc-9264-e817f5c5f8e6
+cout < 30% du prix E (suspect),تيد 48,144,0,126,2.48,2.48,,,,,,,86dade94-e9a9-4576-873a-a12901fb086f
+cout < 30% du prix E (suspect),دقيق كومبلي أنفا 5كغ,35,0,5.8,5.90,5.90,,,,,,,3272d655-d2df-4afe-b617-81ab59e6138b
+cout < 30% du prix E (suspect),دليسيا مشمش 1 كغ,28,25.7,26,25.50,4.17,2026-08-01,paquet,24,25,6,1,82e00863-698a-4a2d-984a-a5beb98b9e97
+cout < 30% du prix E (suspect),دياموندا فلور 10كغ,45,0,4.15,3.94,3.85,2026-09-18,kilo,2000,3.85,1,1,5a595cce-5b17-4f0c-8c33-60a26714d2e2
+cout < 30% du prix E (suspect),دياموندا فلور 25كغ,105,0,3.95,3.75,3.70,2026-09-18,kilo,7000,3.7,1,1,befbfee1-a40f-4a3e-ae98-18e00a36c0e8
+cout < 30% du prix E (suspect),دياموندا فلور 5كغ,24,0,4.25,4.00,3.95,2026-09-18,kilo,1000,3.95,1,1,764c31c2-e692-4136-b214-0ffd5151d0eb
+cout < 30% du prix E (suspect),ريما فلور25كغ,110,0,4.15,3.95,3.95,2026-11-18,kilo,1500,3.95,1,1,d8402752-bff6-4cfc-b1d7-55c6620dff9e
+cout < 30% du prix E (suspect),ساروت فلور25كغ,105,3.95,0,3.90,3.90,2026-09-19,kilo,2000,3.9,1,1,e784b196-812a-4979-a76a-68099f2567ed
+cout < 30% du prix E (suspect),ساروت25كغ فورص حرش,105,4,4.1,4.00,4.00,,,,,,,d1ac4cd2-3252-459e-aa61-64f5cc8cdfc9
+cout < 30% du prix E (suspect),ضامتي ثومة,5,0,3.3,2.90,0.12,2026-07-17,paquet,10,2.9,24,1,22e4a9d6-4f77-4e33-b22a-7a75d458de5c
+cout < 30% du prix E (suspect),ضامتي حريرة8,8,0,5.45,5.20,0.22,2026-07-17,paquet,10,5.2,24,8,a1e91d86-4c60-445c-ae8b-b9ea9061711e
+cout < 30% du prix E (suspect),ضامتي دجاج8,7,0,5.45,5.20,0.03,2026-07-17,paquet,10,5.2,24,8,c65b2ec1-23ef-4b67-ad7f-dc60e31dffba
+cout < 30% du prix E (suspect),ضامتي شعرية,8,0,5.45,5.20,0.03,2026-07-17,paquet,10,5.2,24,8,6e03796e-dde0-4068-9375-56dd4ceb9bec
+cout < 30% du prix E (suspect),طام زيت 2كغ,125,118,119,29.50,29.50,,,,,,,84755d38-e7a5-4a52-8d49-94200ec5c5d4
+cout < 30% du prix E (suspect),فلور ميمونة 5كغ,25,0,4.25,4.10,4.10,,,,,,,8e3287bf-7f3c-4b43-82c8-531c6f863a05
+cout < 30% du prix E (suspect),فينو انفا5kg,38,0,6.8,6.52,6.52,2026-04-29,kilo,1000,6.52,1,5,3fff084c-3b53-437d-8fac-d240b6250624
+cout < 30% du prix E (suspect),قطع إسقمري أنزي,8,0,6.1,5.70,0.11,2026-08-06,paquet,15,5.7,50,1,aa3ecfa4-5aef-4199-beb4-44155b088d7f
+cout < 30% du prix E (suspect),قمح عادي كنز 25kg ,90,2.95,3.2,2.92,2.92,2026-10-07,kilo,14000,2.9232711355358174,1,1,a53e7cd2-307c-455b-95a2-cfaa2886410e
+cout < 30% du prix E (suspect),قمح كامل الغلة 5كغ,35,6,6.1,5.90,5.90,2026-08-01,kilo,20,5.9,1,1,18ff0230-6200-4587-bae6-c6d905f3ae9a
+cout < 30% du prix E (suspect),كلير صاشي240*5مل,75,71,72,68.31,0.28,2026-09-24,carton,10,66,240,1,9e0fe94c-b974-4733-b864-46e0af56ecdc
+cout < 30% du prix E (suspect),ليليا 200 غ,7,5.25,5.3,0.24,0.24,,,,,,,05f36fd0-a597-47d8-86c9-5d65064856ce
+cout < 30% du prix E (suspect),ماجيكس  مسحوق عادي  500g,9,0,152,0.36,0.36,,,,,,,c6e238bd-c7f4-4776-b634-681d672388e5
+cout < 30% du prix E (suspect),مبيد الحشرات لانس750مل,25,19.5,20,18.00,1.50,2026-08-11,carton,10,18,12,1,618fcd85-cdc6-4d8e-b101-1dea4506c45b
+cout < 30% du prix E (suspect),مطيشة صغيرة,3,0,1.75,1.50,0.04,2026-09-15,paquet,10,2,50,1,96d67305-3459-4016-9635-4d8e68f09b56
+cout < 30% du prix E (suspect),مفتاحة لوكس25كغ,92,0,3.55,3.30,3.30,2026-09-19,kilo,9000,3.3,1,1,fa760f02-4b85-498b-81be-fad71333576c
+cout < 30% du prix E (suspect),ميل فلور650غ قرعة,9,7,7.2,7.00,0.35,2026-07-20,paquet,50,7,20,1,13916f3a-4e59-42f7-aaca-bcf1243c5199
+cout < 30% du prix E (suspect),ميمونة فلور 25كغ,105,3.8,3.95,3.70,3.70,2026-09-18,kilo,2000,3.7,1,1,390361f7-2237-44fd-a45e-6ad08c2de1c7
+cout < 30% du prix E (suspect),هيداند شولدرز ساشي,142,140,141,0.25,0.25,,,,,,,60fa6e88-85c3-4ece-9994-4e32aa199b11
+cout >= prix detail E (perte ou cout au carton/kilo),  ماجيكس مسحوق ماتيك 400غ,10,0,158,153.00,153.00,,,,,,,7f3ee4e5-32b6-4917-932d-5112fc03237f
+cout >= prix detail E (perte ou cout au carton/kilo), رفيعة بليس 125g,9,0,92,88.00,88.00,,,,,,,428405a9-0031-47c2-9a5a-f596510f485c
+cout >= prix detail E (perte ou cout au carton/kilo), شاي الرميلة200غ,18,0,80,77.00,77.00,,,,,,,bc703fb8-9098-4200-af77-032f96720ce3
+cout >= prix detail E (perte ou cout au carton/kilo),أتاي الكمنجة  شعرة (500غ),33,0,57.5,54.50,54.50,,,,,,,137b17b6-1737-4c0d-bbee-e70da74b5d39
+cout >= prix detail E (perte ou cout au carton/kilo),أتاي بابور200g,10.8,54.2,54,52.58,10.80,2026-04-14,kilo,10,10.8,1,1,6e13f43e-43d6-487f-97b4-584b623646c5
+cout >= prix detail E (perte ou cout au carton/kilo),أتشي حامض 2لتر,16,105,106,105.00,105.00,,,,,,,e0e17196-d47c-46ad-b6e8-821a8e8e045f
+cout >= prix detail E (perte ou cout au carton/kilo),إديال فلون شوكولاط,1.5,32,32,31.89,32.00,,,,,,,1bce46b9-fa99-4d37-8c23-d1b5347bc466
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي التياي شعرة200g,19,79,79,79.00,79.00,,,,,,,bb45d0e4-7f34-4c58-b534-c1f1d9f44c62
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي الدحميس 200g,19,90.5,91,90.14,89.50,2026-09-14,kilo,50,89.5,1,1,073892bd-692a-43cd-9be3-ff16caa61a37
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي الدحميس500غ,47.5,90.5,91,90.43,90.50,2026-09-09,kilo,20,89,1,1,6086e42e-971d-4009-ae72-188fa68559d1
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي الصويري 200g,13,55,56,54.00,54.00,2026-09-09,kilo,30,54,1,1,402d8275-a8ed-42bc-96ce-d8eda1315194
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي الكمنجة100g,8,0,56,54.02,55.00,2026-07-15,kilo,50,55,1,1,423e7c06-c117-4598-9634-609ab2d667f5
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي بلار 100g,6.5,56,56,55.00,55.00,,,,,,,c9a138bd-c2e8-4525-bcac-c29f131b7b29
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي جليس 200 غرام 9371,13,54,55,53.84,53.84,,,,,,,e2ac37a6-9bb4-4d03-b03f-2a9234ba9b6f
+cout >= prix detail E (perte ou cout au carton/kilo),اتاي مقراج 143g,6,32.5,33,31.95,31.00,2026-09-14,kilo,50,31,1,1,e09bb948-f7fc-4366-a3a8-3384b910b14c
+cout >= prix detail E (perte ou cout au carton/kilo),اديال زهر10,1,6.95,7,6.95,6.95,,,,,,,d9a1a0ef-7763-43fa-a80a-14c0f2965df3
+cout >= prix detail E (perte ou cout au carton/kilo),اديال فلون فاني,1.5,32,32,32.00,32.00,,,,,,,12eb6d9c-a26b-4b23-a53f-bae82a55c43d
+cout >= prix detail E (perte ou cout au carton/kilo),اديال فلون فريز 24p,1.5,0,32.6,32.00,32.00,,,,,,,531d1673-3e03-4cf3-b90d-d1f8a82cd372
+cout >= prix detail E (perte ou cout au carton/kilo),اريال 36 ,10,156,156.5,152.00,152.00,2026-09-15,kilo,6,152,1,1,db0be367-3361-47e0-8c97-6abe93c6c948
+cout >= prix detail E (perte ou cout au carton/kilo),اريال اوتوماتيك 150غ(40P),5,167,168,156.07,156.07,,,,,,,588f0ded-8628-480b-870c-5805e297fbcd
+cout >= prix detail E (perte ou cout au carton/kilo),اريال اوتوماتيك750غ,18,259,260,238.11,238.11,,,,,,,83ccca24-46b0-4c49-a726-937302a662a2
+cout >= prix detail E (perte ou cout au carton/kilo),ازابيل زيت,10,0,25.6,22.39,22.39,,,,,,,883fbd0a-d2fe-4d11-9aee-523d6e2050b4
+cout >= prix detail E (perte ou cout au carton/kilo),ازابيل مطيشة,10,0,25.6,22.85,23.67,2026-09-15,carton,10,710,30,1,1aa77da9-0875-4706-b808-f01afea22485
+cout >= prix detail E (perte ou cout au carton/kilo),الشقور 200ع,19,90,91,90.00,90.00,2026-07-16,kilo,500,90,1,1,7167c9e3-82b1-445a-b792-f6795fef2cf5
+cout >= prix detail E (perte ou cout au carton/kilo),الشقور 500غ,48,90,91,89.00,89.00,2026-07-16,kilo,200,89,1,1,76ae7004-6ee0-44c0-b0e5-da6985defe22
+cout >= prix detail E (perte ou cout au carton/kilo),الشقور100غ,11,93,93.5,92.50,92.50,2026-07-16,kilo,200,92.5,1,1,70aefd7a-5697-4b70-b840-8a0efc383cb6
+cout >= prix detail E (perte ou cout au carton/kilo),الطاووس اصيل,6,0,19.7,19.20,19.20,,,,,,,821fc199-f5d2-47dd-ae40-4fe373fe7ea9
+cout >= prix detail E (perte ou cout au carton/kilo),الطاووس البرتقال ,6,0,19.7,18.75,18.75,,,,,,,cfd33d92-07f3-43b0-b5ff-f6f0b01600cf
+cout >= prix detail E (perte ou cout au carton/kilo),الطاووس خزامة 120غ,6,0,19.7,18.75,18.75,,,,,,,5d0bf302-4188-4a5a-b7ba-d73de3c5be88
+cout >= prix detail E (perte ou cout au carton/kilo),الطاووس مضاد للجراثيم ,6,0,19.7,18.75,18.75,,,,,,,2a396598-a914-4e35-8b79-de6896d3d93c
+cout >= prix detail E (perte ou cout au carton/kilo),الكبش 200غ,14,0,58,54.00,54.00,,,,,,,13de4e0a-513b-4893-ab8a-159a67f038b8
+cout >= prix detail E (perte ou cout au carton/kilo),اندومي بقري48,2.5,0,90.5,0.87,88.50,2026-04-14,kilo,6,88.5,1,1,5bf910b7-805f-4e25-9a30-ccb6670c9bf0
+cout >= prix detail E (perte ou cout au carton/kilo),اندومي شعرية مقلية (48p),2.5,0,90.5,89.00,89.00,,,,,,,ab6b1cdb-a11d-4feb-bc12-3dea7d90d36a
+cout >= prix detail E (perte ou cout au carton/kilo),اولا غوزية,5,0,0,38.00,38.00,,,,,,,6a80248f-512f-49af-b5d9-48f0481e668e
+cout >= prix detail E (perte ou cout au carton/kilo),بابي جينيك دالينا 6 (16p),7.5,0,78,69.00,69.00,,,,,,,75c426c9-9c04-43e0-b4ef-12cc151010eb
+cout >= prix detail E (perte ou cout au carton/kilo),بارود200غ,15,67.2,67.5,65.11,65.50,2026-04-14,kilo,12,13.1,1,1,2eeb110d-4c27-43e7-95c4-0f8b199b9bd0
+cout >= prix detail E (perte ou cout au carton/kilo),بانو سائل خزامة 5لتر,55,0,145,133.00,133.00,,,,,,,d08f58b7-23f9-4585-b184-7b7fec095d3d
+cout >= prix detail E (perte ou cout au carton/kilo),بانو سائل عطر البحر 5لتر,55,0,145,133.00,133.00,,,,,,,93cacd1b-f725-4a91-9676-7b81362cfa36
+cout >= prix detail E (perte ou cout au carton/kilo),بلار 200g,13,55.5,56,53.00,53.00,2026-09-14,kilo,50,53,1,1,60783bc5-97e7-4d61-a4d9-90605e51b8c3
+cout >= prix detail E (perte ou cout au carton/kilo),جافيل إكسيت حامض 1L,6,87.9,88,80.66,80.66,,,,,,,3b854341-ea83-46d3-9060-ec3cc5b56e06
+cout >= prix detail E (perte ou cout au carton/kilo),جافيل إكسيت خزامة 1L,6,87.9,88,85.50,85.50,,,,,,,3b583d30-0a0d-4604-867e-17756488ad27
+cout >= prix detail E (perte ou cout au carton/kilo),جافيل اكسيت عادي 2.5L(8p),13,0,0,84.00,84.00,,,,,,,a6719e24-6088-453c-ab58-131426524811
+cout >= prix detail E (perte ou cout au carton/kilo),جاڤيل دوسي حامض 1 لتر,6.5,0,89,84.00,84.00,,,,,,,d2a0cd98-488c-4f2a-8abf-032b82b5c95e
+cout >= prix detail E (perte ou cout au carton/kilo),جاڤيل دوسي خزامة 1 لتر,6.5,0,89,84.00,84.00,,,,,,,23b0c54a-ae20-467d-90d0-cb09e5058536
+cout >= prix detail E (perte ou cout au carton/kilo),جليس اخضر 500g (9371),30,54,55,52.00,52.00,,,,,,,7eb3e59e-362a-4026-a79e-c651ead15ca7
+cout >= prix detail E (perte ou cout au carton/kilo),جليط بلو 2 (24p),5,90,91,182.00,182.00,,,,,,,45c2c132-b94e-4077-a81f-01cea097e2af
+cout >= prix detail E (perte ou cout au carton/kilo),جليط بلو 3 (10p),10,0,79,70.00,70.00,,,,,,,57913e1c-eb96-42ee-987f-69d694301be2
+cout >= prix detail E (perte ou cout au carton/kilo),حجر عود كبير,5,93,94,93.00,93.00,,,,,,,a992e77c-c9ab-40db-905a-84e5fb6c7b86
+cout >= prix detail E (perte ou cout au carton/kilo),خميرة سبولة 125g,8,82.5,83,147.15,80.50,2026-09-15,carton,10,322,4,1,cd8fd639-ca96-4666-9ca8-f519b445a9f8
+cout >= prix detail E (perte ou cout au carton/kilo),دحميس 100g,10,93,93,92.29,92.00,2026-09-18,kilo,10,92,10,1,6f6e064a-86f9-4dc2-b334-e99959f29873
+cout >= prix detail E (perte ou cout au carton/kilo),رزوار ارديوم 25p,5,0,97,93.00,93.00,,,,,,,74b5cc2a-39fb-46eb-8e77-b04f1994648e
+cout >= prix detail E (perte ou cout au carton/kilo),رفيعة ساشي,1,0,74,67.00,67.00,,,,,,,b46ab81f-16a9-4372-b07d-9af0c6c82a04
+cout >= prix detail E (perte ou cout au carton/kilo),زبدة نسمة5kg,1.5,94,95,94.00,94.00,,,,,,,d8dcdd76-2902-488b-8566-d89e5942e46e
+cout >= prix detail E (perte ou cout au carton/kilo),زين عطر الأناقة 5لتر,70,128,129,128.00,128.00,,,,,,,ccd8d53c-35b3-440b-992e-0b9c933ab00c
+cout >= prix detail E (perte ou cout au carton/kilo),زين مسحوق 1كغ(12p),16,0,170,162.00,162.00,,,,,,,99a2a13e-a185-49ae-8fb5-7245a3d8ea16
+cout >= prix detail E (perte ou cout au carton/kilo),سباغيتي مونتيريكال( 500غ)(24),10,197,200,197.00,197.00,,,,,,,4949a829-7071-4341-aaff-aa99c4185d6b
+cout >= prix detail E (perte ou cout au carton/kilo),سباغيتي مونتيريكال(250غ)(48),7,230.5,234,230.50,230.50,,,,,,,37aee86a-6e24-4816-a499-18ef2b363183
+cout >= prix detail E (perte ou cout au carton/kilo),سباكيتي شامة(20) 500غ,6,90,93,87.00,87.00,,,,,,,c4a2d166-7bc3-4292-89a6-c8beb80c353d
+cout >= prix detail E (perte ou cout au carton/kilo),سبع 100غ,10,0,93,92.00,92.00,2026-07-16,kilo,500,92.5,100,1,a67d3b91-5807-459d-aa5d-da3c2a9c0db9
+cout >= prix detail E (perte ou cout au carton/kilo),سبولة ساشي,1,0,64,60.00,60.00,,,,,,,6e38b345-5b27-476b-9453-584670b6455e
+cout >= prix detail E (perte ou cout au carton/kilo),ستينݣ زرقاء(12p),6,0,54,50.00,50.00,,,,,,,8cf90400-1f67-4860-9e03-19bdc20eb0e7
+cout >= prix detail E (perte ou cout au carton/kilo),سلطان حبة عنبر - 200 غ,16.5,74.5,75,73.00,73.00,2026-08-01,kilo,24,73,50,1,de98beac-3607-4292-90a2-33ab743f8174
+cout >= prix detail E (perte ou cout au carton/kilo),سمر ساشي,1,22,23,22.00,22.00,,,,,,,b355174f-52eb-4d1b-9d73-33902e8f38fc
+cout >= prix detail E (perte ou cout au carton/kilo),شامة سباكيتي250g,4,100,103,100.00,100.00,,,,,,,ff872627-8d45-412f-8fe4-7b0be3162b4a
+cout >= prix detail E (perte ou cout au carton/kilo),شاي الرميلة 500غ,47,0,80.5,77.00,77.00,,,,,,,3a78e3d2-4a37-488a-8fa2-04324b6b3655
+cout >= prix detail E (perte ou cout au carton/kilo),شاي الشعرة 100غ رفيعة,10,0,0,82.00,82.00,2026-09-09,kilo,10,82,1,1,e2dd19f5-d1b6-41ff-bf37-a51d5ffaa11b
+cout >= prix detail E (perte ou cout au carton/kilo),شاي المزايا مكركب200غ,14,0,56.5,55.00,55.00,,,,,,,f6b7885c-e579-4db0-9202-7b2052da40a3
+cout >= prix detail E (perte ou cout au carton/kilo),شاي النسمة 200 غ,19,84,85,79.63,83.00,2026-09-14,kilo,30,83,1,1,b7cb75f5-b4dc-4043-84b3-4a93e3751c63
+cout >= prix detail E (perte ou cout au carton/kilo),شوكاو ساشي1درهم,1,0,49.5,46.13,46.13,,,,,,,3576efbe-a272-4020-afb2-ba3848f95d97
+cout >= prix detail E (perte ou cout au carton/kilo),صابون اسلان 125g×24P,3,53,54,52.00,52.00,,,,,,,d55d3db7-7b10-4c49-8770-9bc319719def
+cout >= prix detail E (perte ou cout au carton/kilo),صابون المنجل صغير 24,3,0,56,52.50,52.50,,,,,,,ba499c04-4c68-4593-af8d-f46fdbfe6278
+cout >= prix detail E (perte ou cout au carton/kilo),صابون بلدي(100س*25غ),1,46,48,3.83,3.83,,,,,,,a9165f65-5b0e-4025-a799-3afd38d9773c
+cout >= prix detail E (perte ou cout au carton/kilo),صابون حجرة الكف (188g(15p,5,0,60.5,57.00,57.00,,,,,,,df02cee9-a92f-4d0f-8e71-5c540e298576
+cout >= prix detail E (perte ou cout au carton/kilo),صابون دوف 90غ(4p),9,0,28.3,26.00,26.00,,,,,,,e3e858ec-8315-4933-9100-b2d23c9ce93b
+cout >= prix detail E (perte ou cout au carton/kilo),طام 80غ(3p),10,0,23,21.50,21.50,,,,,,,c9ae8a13-95ab-4f36-9db6-1dd2e320dc2c
+cout >= prix detail E (perte ou cout au carton/kilo),عين الرݣ 500غ,48,90.5,91,90.50,90.50,,,,,,,1ecf83f0-4477-4618-b18b-56195d65f336
+cout >= prix detail E (perte ou cout au carton/kilo),عين الرݣ200غ,19,91.5,91.7,90.00,90.00,,,,,,,28c880f7-93b0-4134-809d-6a677ee67b44
+cout >= prix detail E (perte ou cout au carton/kilo),عين الطلح200غ,19,88,88,88.00,88.00,,,,,,,2bd9d30f-d783-495c-b4d7-5c1412432b1f
+cout >= prix detail E (perte ou cout au carton/kilo),قافلة ذهبية ,7,0,0,42.00,42.00,2026-09-09,kilo,10,42,1,1,ff9334db-b174-45e2-9d97-070f673cdfe0
+cout >= prix detail E (perte ou cout au carton/kilo),قافلة زرقاء 125غ,8,0,0,49.70,49.70,2026-09-09,kilo,10,49.7,1,1,fa92fb45-7629-4296-9e26-ee5841d5a424
+cout >= prix detail E (perte ou cout au carton/kilo),كأس اكسبريس (12p),2.5,23.5,24,23.50,23.50,,,,,,,15f75f1a-5ac1-4492-84dc-3066925a1df4
+cout >= prix detail E (perte ou cout au carton/kilo),كادوم  مخلط 95مل ,6.5,67,68.5,67.00,67.00,,,,,,,91da4ccf-687e-43aa-bd91-744231de135b
+cout >= prix detail E (perte ou cout au carton/kilo),كادوم ألوفيرة95م,6.5,67,68,6.83,6.83,,,,,,,b4690902-5b70-4045-86d4-3e991432641a
+cout >= prix detail E (perte ou cout au carton/kilo),كاكاو اديال 35 غ,10,0,117,113.00,113.00,,,,,,,a358fa98-7814-473d-92dc-82714b35941e
+cout >= prix detail E (perte ou cout au carton/kilo),كريم باتيسري شكلاط,9,6.75,6.8,11.75,11.75,,,,,,,a808bfe1-8c91-4b60-9645-35d5780a48cf
+cout >= prix detail E (perte ou cout au carton/kilo),كلينكس باند 15 (20),2,0,18,13.00,13.00,,,,,,,e67c25f1-268e-48f8-a1a3-8b6b0b3ffeec
+cout >= prix detail E (perte ou cout au carton/kilo),كلينكس نيكي(16),1.5,0,14.9,14.10,14.10,2026-09-14,carton,15,226,16,1,f76fc505-5d17-4381-a4ed-d009572b1cd1
+cout >= prix detail E (perte ou cout au carton/kilo),كلينيكس طومبو,2.5,28,28.5,28.00,28.00,2026-07-20,kilo,1000,28,1,1,9de845f4-b599-401d-94f6-11d147db8683
+cout >= prix detail E (perte ou cout au carton/kilo),كمنجة 200g,13,55.5,56,53.00,53.00,2026-09-14,kilo,50,53,1,1,570a26dc-cd4f-43b2-8f0a-d719b84281da
+cout >= prix detail E (perte ou cout au carton/kilo),كمنجة 3505 (500غ),28,0,57,54.00,54.00,,,,,,,29968586-ecf5-4757-9e3d-e812abccb14d
+cout >= prix detail E (perte ou cout au carton/kilo),كنور بقري 45,2,0,71,66.00,66.00,,,,,,,54788dae-573b-4502-bd6b-351b59d88958
+cout >= prix detail E (perte ou cout au carton/kilo),كنور خروف 45p,2,0,71,66.00,66.00,,,,,,,ab66d2df-7f06-417b-92fb-ae4fd96fe85d
+cout >= prix detail E (perte ou cout au carton/kilo),كنور دجاج,8,5.3,5.5,67.00,67.00,,,,,,,58c32587-a5d7-48fe-9c4d-c707ed42ffd5
+cout >= prix detail E (perte ou cout au carton/kilo),كوبيل اݣبيل,5,38.5,39,38.50,38.50,,,,,,,a45173c5-31b0-4d0b-8e77-f3a5000f3e0e
+cout >= prix detail E (perte ou cout au carton/kilo),كوبيل صاشي,5,38,39,37.00,37.00,,,,,,,b7eecaf7-f29b-48b5-8413-b6d4cd595eda
+cout >= prix detail E (perte ou cout au carton/kilo),كيري 80,2,109,110,103.00,103.00,,,,,,,82020faa-df74-4760-b1bf-8c3f1cfc3597
+cout >= prix detail E (perte ou cout au carton/kilo),لمشحر200غ,19,88,89,87.00,87.00,,,,,,,a7277eb2-b5b4-4e37-a6f6-6c0732a6608a
+cout >= prix detail E (perte ou cout au carton/kilo),لمشحر500غ,47,88,89,87.00,87.00,,,,,,,19119c8b-533c-434d-a160-bf738e5f97a3
+cout >= prix detail E (perte ou cout au carton/kilo),لوسيور1ل,18,0,257,254.00,254.00,,,,,,,9a5bdc57-61e9-41da-bf18-83f7567d5bf9
+cout >= prix detail E (perte ou cout au carton/kilo),ملحة,1,20,21,20.00,20.00,,,,,,,18242dcd-155e-4b5b-b6b8-b1da18bcfb39
+cout >= prix detail E (perte ou cout au carton/kilo),ميا زرقاء ماكسي 8,9,0,161,153.00,153.00,,,,,,,e4d16fb2-60b3-4b10-ad76-4462b967d3b5
+cout >= prix detail E (perte ou cout au carton/kilo),ميا غوز ماكسي 9p,10,0,161,152.00,152.00,,,,,,,f74828f5-940a-4931-b983-cb92e019ad77
+cout >= prix detail E (perte ou cout au carton/kilo),نسكافي ساشي120,1,90,91,87.00,87.00,2026-07-14,paquet,18,91,120,1.8,2ec2b3d3-ca01-4af5-ae50-5a1a4b7e73de
+cout >= prix detail E (perte ou cout au carton/kilo),نودي رامين بنفسجية (40p),5,0,159,142.00,142.00,,,,,,,de00b76e-acb2-4974-a4af-1dd1ae270a50
+cout >= prix detail E (perte ou cout au carton/kilo),نودي رامين حمراء(40p),5,0,159,142.00,142.00,,,,,,,906e626b-5713-48cf-8659-bfd199c333e4
+cout >= prix detail E (perte ou cout au carton/kilo),نودي رامين خضراء (40),5,0,159,143.00,143.00,,,,,,,fbb69f2f-18d4-4591-ad5f-47be5cf986d0
+cout >= prix detail E (perte ou cout au carton/kilo),واد اسا,19,87,88,87.00,87.00,,,,,,,4f521f8d-04a5-4393-8400-949bc6509632
+pas de prix detail E, -شاي النسمة  500g,0,0,85,82.79,82.79,,,,,,,bbd5f1a0-0213-442e-8155-7c77475cf277
+pas de prix detail E, اكبيل فاني سكر ,0,0,0,0.00,0.00,,,,,,,312254c1-0e88-49fc-9cf0-92a8a98ea7bf
+pas de prix detail E, سباغيتي - 500 غ,0,0,0,0.00,0.00,,,,,,,d4169414-c83e-450c-8e4b-b09b917ed334
+pas de prix detail E, كسكسو اتقان متوسط - 1k,0,0,0,5.00,5.00,,,,,,,7146839f-5b3e-490d-b379-4565140b7509
+pas de prix detail E, كيك شيس - 160غ,0,0,0,0.00,0.00,,,,,,,5cfa014d-c9b7-412a-bac6-33049dc9bfc7
+pas de prix detail E,330مل سيفن اب,0,0,0,0.00,0.00,,,,,,,32ff5255-d5f0-4db1-bac4-b21906968ed2
+pas de prix detail E,Ancor خل D'alcool Blanc,0,0,0,,,,,,,,,ae487e93-8a7f-4253-9b1a-08659af78a8c
+pas de prix detail E,COLAINORD - حليب UHT - 1/2لتر,0,0,0,,,,,,,,,e83e8686-624a-41e6-8d9a-887b2ab4c593
+pas de prix detail E,Chocapic شوكابيك نستلي - 375g,0,0,0,0.00,0.00,,,,,,,d90ec394-9b6a-41a9-86ed-bcc72aac997a
+pas de prix detail E,Dessert فواكه,0,0,0,,,,,,,,,5efb4ba9-def1-4216-9a1f-68dbe06e49e5
+pas de prix detail E,Ducros - بابريكا مدخن - 40 غ,0,0,0,,,,,,,,,7c857f87-bf9b-4b49-b8e0-9a49077ba348
+pas de prix detail E,Exet سائل خزامة1.25L,0,0,0,0.00,0.00,,,,,,,af80307a-ed64-4041-b375-6f7453c21fe4
+pas de prix detail E,"Hawai,كوكاكولا - Hawai - 33 سل",0,6,0,,,,,,,,,caf0e145-e26c-4360-a8d8-adbe58bc00d6
+pas de prix detail E,Jibal - حليب طازج كامل pasteurisé - 47cl,0,0,0,,,,,,,,,d48bed97-4ba1-43b0-a720-b1757542d3d6
+pas de prix detail E,Kiri - حليب UHT - 1 لتر,0,0,0,,,,,,,,,4853eaa1-b5a7-44fa-9a96-357ac38f8772
+pas de prix detail E,Kiri - حليب نصف دسم طبيعي UHT 1 لتر,0,0,0,,,,,,,,,ce2825c9-c403-449b-9d26-a48fe6284562
+pas de prix detail E,Rosetta طماطم 1/6,0,0,0,,,,,,,,,be7b6520-386b-4423-b013-28786ca9f505
+pas de prix detail E,Star - مايونيز لايت - مايونيز,0,0,0,65.00,5.42,2026-09-15,paquet,20,65,12,1,4ec31618-811f-45c1-87db-b575e5048b6e
+pas de prix detail E,Sultan - نقي زنجبيل,0,0,0,,,,,,,,,15cc1ac5-443c-4ff8-be9c-056db9a23559
+pas de prix detail E,Vahiné - فانيلا arôme طبيعي - 20 مل,0,0,0,,,,,,,,,493cfee8-83a6-4c64-8d21-a38cb9005b32
+pas de prix detail E,"ice - أيس - 1,5لتر",0,0,0,,,,,,,,,87c4a03c-e02d-4c49-a895-9e5b23de6f1e
+pas de prix detail E,jouada - جبن muscly - 1296g,0,0,0,,,,,,,,,6fffaf24-8a42-4e54-b473-05d74a5c73fd
+pas de prix detail E,magix,0,0,0,0.00,0.00,,,,,,,ca23a4f4-a811-4bb0-a370-ae01b1a2c378
+pas de prix detail E,mega قطع الاسقمري زيت,0,0,0,0.00,0.00,,,,,,,46b814d6-614e-45fb-8123-aa3cb7b45d75
+pas de prix detail E,pepsico - ميرندا تفاح - 1 لتر,0,0,0,,,,,,,,,1b26e534-9b8b-4d66-b2ef-66b316c0f552
+pas de prix detail E,pikarome - خل table - 50cl,0,0,0,23.00,23.00,2026-08-01,kilo,10,23,1,1,11274b4f-e12f-44b9-b9ed-e28572ec1d1e
+pas de prix detail E,أطفال 96 قطعة,0,0,0,0.00,0.00,,,,,,,3c443ebb-da74-4bf4-9402-4f88db46835d
+pas de prix detail E,اتاي صينة200g,0,0,0,0.00,0.00,,,,,,,476ede53-a93a-4c81-8282-f88cc3cc5b77
+pas de prix detail E,اديال فلون  كراميل,0,31,32.5,31.00,31.00,,,,,,,f2bb36a4-980f-4ff0-a0ea-dbe707ae9e94
+pas de prix detail E,الباقي,0,0,0,0.00,0.00,,,,,,,744ac387-5163-4afc-b32c-54ee4528496d
+pas de prix detail E,الزا فاني10,0,0,0,0.00,0.00,,,,,,,ad67b20f-4ca6-49b1-a469-c63d1ddaaab5
+pas de prix detail E,الزا فاني10,0,0,0,0.00,0.00,,,,,,,ad0fd8e6-2da6-4992-9142-0cdb1eace335
+pas de prix detail E,الزا فلو سكر,0,0,0,0.00,0.00,,,,,,,a3adc931-e437-49ef-925c-3837dac24778
+pas de prix detail E,اونو شكلاط 1كغ,0,0,17,16.00,16.00,,,,,,,d4012064-97a6-4ccd-b270-91b4e24c10ea
+pas de prix detail E,ايس بليبا 1.5 لتر,0,0,0,0.00,0.00,,,,,,,47819c08-6b43-4c66-a479-1f31fbe720dc
+pas de prix detail E,ايفولكي 5kg,0,0,0,0.00,0.00,,,,,,,52ac15a1-65cb-482e-9f80-432573b24979
+pas de prix detail E,بابي كوزين ساني (6p),0,0,8.9,8.00,8.00,,,,,,,6e96443e-0788-478d-9818-0a32651899eb
+pas de prix detail E,بلار ساشي 50p,0,0,0,2.96,40.00,,,,,,,7ef6791c-2bb5-4d86-abbd-0062b737a994
+pas de prix detail E,بلان حديد,0,0,0,0.00,0.00,,,,,,,ae6d0075-52b5-44c1-958a-0b420131bd05
+pas de prix detail E,بلان عمران ارشيتيك,0,0,0,0.00,0.00,,,,,,,2aa483b8-e8a1-4da0-a771-81f20f1a24bc
+pas de prix detail E,بوشون سيترنا,0,0,0,0.00,0.00,,,,,,,d5e2b893-90aa-4e11-84e9-0cc967fc19bd
+pas de prix detail E,بونطين100مل,0,0,8.25,7.86,7.85,2026-09-14,carton,5,187.2,24,1,e62510fd-f013-4d95-a264-6799f0f16b88
+pas de prix detail E,بيض طازج 30 اقتصادي - 30 pcs,0,0,0,,,,,,,,,43a4550f-5a52-4d3b-a5f6-9ab99057e3a3
+pas de prix detail E,تربة,0,0,0,0.00,0.00,,,,,,,1b529e76-fab7-447a-86b5-93c90a213305
+pas de prix detail E,توفنة اكادير,0,0,0,0.00,0.00,,,,,,,3e5aec40-0aee-4a06-ba5c-9eed88e8fc36
+pas de prix detail E,توفنة بيضاء,0,0,0,0.00,0.00,,,,,,,a56ef957-7a0b-4920-9e0a-af1bd8fcd2a9
+pas de prix detail E,جولي سردين زيت,0,0,0,0.00,0.00,,,,,,,ede554fb-f7c1-4ace-b0c1-f42692784e41
+pas de prix detail E,جولي طون مريع(24),0,0,9.9,9.58,9.65,2026-10-19,unit,48,9.65,1,1,c518663a-ce27-4e76-9fa8-f121bb57bd2d
+pas de prix detail E,حساب قديم,0,0,0,0.00,0.00,,,,,,,57da3112-f8c8-46ea-abab-d2c4beae66bd
+pas de prix detail E,خميرة حبوب,0,0,0,,,,,,,,,d2229c61-3866-46c8-be85-36990bd69b3e
+pas de prix detail E,ديوان500غ,0,81.5,82,0.00,0.00,,,,,,,5120b367-7cbb-4e41-9605-2e86f441c74c
+pas de prix detail E,راكور ستيرنا,0,0,0,0.00,0.00,,,,,,,dcc71097-6642-4316-af4c-e751fb2bad09
+pas de prix detail E,روبيني جردا,0,0,0,0.00,0.00,,,,,,,3d167299-5df7-43eb-bb2a-ed422b4034ed
+pas de prix detail E,سانسيك صاشي480* 5ml,0,139.5,140,0.30,0.30,,,,,,,7fdf9132-5c7e-4ee9-8667-0aea5d7efaa0
+pas de prix detail E,سانكو حامض 1ل,0,0,0,0.00,0.00,,,,,,,e881b2e1-c5a8-45f3-b585-357322fc8a25
+pas de prix detail E,سانكو ورد 1ل,0,0,0,0.00,0.00,,,,,,,4fdc182a-493e-44ac-b4f5-fdcde39619e9
+pas de prix detail E,سباكيتي كولدن420غ(24p),0,4.5,0,0.00,0.00,,,,,,,5433c0f8-a2ab-42d6-bbcb-40b69c5b1c96
+pas de prix detail E,سردين a طماطم TAMIMA,0,0,0,,,,,,,,,c31534ef-ca93-4d1d-94bb-aa34fd228489
+pas de prix detail E,سردين زيت تميمة,0,0,0,0.00,0.00,,,,,,,a8c8eb20-2a31-4dba-8193-d4736672e6ca
+pas de prix detail E,سكر كلاصي 25kg,0,5.8,5.9,5.60,5.60,2026-09-18,kilo,100,5.6,1,1,25188753-aeec-4155-b96a-2c58e8fa2d7d
+pas de prix detail E,سكر لـ شاي 1 كغ,0,0,0,0.00,0.00,,,,,,,16211773-3e5f-45fd-a66c-771b6fd6b65a
+pas de prix detail E,سللك,0,0,0,0.00,0.00,,,,,,,ac4d51a8-d6e7-44f4-ba99-a8ab14e3ef5d
+pas de prix detail E,سميدة الدرة25كغ,0,0,0,0.00,0.00,,,,,,,e29beae6-59c0-4607-88a4-5f30b41a808d
+pas de prix detail E,سميدة بيضاء تريا25كيلو,0,3.95,0,0.00,0.00,,,,,,,9c2e9467-6dca-4e1d-9e34-b93bdcd8684a
+pas de prix detail E,سميدة بيضاء ريما25كغ,0,4.3,0,4.20,4.20,2026-11-18,kilo,500,4.2,1,1,767f35e9-f307-4405-a231-cecfbd7613dd
+pas de prix detail E,سنيال25م,0,0,0,0.00,0.00,,,,,,,39ab8cc5-6107-403f-96cb-706659ec16c8
+pas de prix detail E,سنيال50م ,0,0,0,0.00,0.00,,,,,,,decc088f-be67-4d86-9d6e-f0c913f4033e
+pas de prix detail E,شكلاط,0,0,0,,,,,,,,,34082635-e1ca-4950-82da-e54cd9df1b08
+pas de prix detail E,شكلاط سطلة,0,0,0,0.00,0.00,,,,,,,771b6a2b-c286-40d3-9f00-ee0a61a801b2
+pas de prix detail E,شمع,0,0,0,0.00,0.00,,,,,,,126765ae-9176-44de-b41f-8d20861e3e45
+pas de prix detail E,شوفان غليض(20),0,0,0,9.50,9.50,2026-10-16,kilo,100,9.5,1,1,2743fab5-d1ea-4bce-8ab3-c31045c43339
+pas de prix detail E,صابون سائل لليدين 500 مل,0,0,0,0.00,0.00,,,,,,,262ac6ef-9787-435a-9cb7-4d4e255f3f5e
+pas de prix detail E,صوص أندلس 290g,0,0,0,0.00,0.00,,,,,,,d4c74915-88c2-440f-9391-c72e51249b0d
+pas de prix detail E,ضمات زعفران,0,0,0,0.00,0.00,,,,,,,8fe291a7-51b8-4924-af3b-57eadaf8fe6d
+pas de prix detail E,طوبوكراف,0,0,0,0.00,0.00,,,,,,,6a74fc38-d272-48db-8c23-054c8a6bc088
+pas de prix detail E,طورسيط10كغ امان,0,0,0,0.00,0.00,,,,,,,12d6653b-66f4-48ae-9564-23cb62729c31
+pas de prix detail E,طون بيسكدا بصلصة ألجيريان1×3,0,0,0,7.60,7.60,,,,,,,0e3b26a6-8100-4abd-98c8-9da866a1bd32
+pas de prix detail E,طون جولي - 125g,0,0,0,260.00,13.00,2026-09-18,paquet,10,260,20,1,eff935b3-5867-4487-9a1f-786f7df8267e
+pas de prix detail E,طون جولي الزيت,0,0,13.4,0.00,0.00,,,,,,,df6ac338-f3ec-441b-9875-39f5ed8aa392
+pas de prix detail E,طون سطيلا 1200غ,0,0,0,0.00,0.00,,,,,,,3634b297-566f-4875-b6ad-7fcba6a80556
+pas de prix detail E,عدس بلدي,0,0,0,0.00,0.00,,,,,,,f6bed122-a5be-45da-8413-085706670eee
+pas de prix detail E,عسل ميل فلور 2.7kg,0,0,0,19.49,19.49,,,,,,,48135e22-5c71-435d-9bd2-a6944a99ed03
+pas de prix detail E,عسل ميل فلور 4200g,0,0,0,35.00,35.00,,,,,,,7f9e65d4-4a5f-4a26-b8fd-04cfcd9c2f8b
+pas de prix detail E,فرماج احمر,0,0,0,,,,,,,,,24943cd3-36fc-4cd6-9f8a-42cc99f4485b
+pas de prix detail E,فرماج شاف 96,0,0,0,43.00,43.00,,,,,,,7efd7492-dba7-44fd-b283-a17bc4e63f3b
+pas de prix detail E,فطر,0,0,0,,,,,,,,,b0cedae5-39a4-42dc-96a9-1be636c895ac
+pas de prix detail E,فيتال كبيرة 500g,0,0,0,0.00,0.00,,,,,,,aa966e9e-09b1-4867-826c-7eef707dc44e
+pas de prix detail E,فيرمسيل ملون,0,0,0,24.00,24.00,,,,,,,5f1421b5-bfd6-48d1-b402-bd093b4670d4
+pas de prix detail E,فينو عنبر 10كغ,0,0,7.1,0.00,0.00,,,,,,,dfb016c8-e690-4c33-893a-7b4d9abba83f
+pas de prix detail E,فينو عنبر 5كغ,0,0,7.2,0.00,0.00,,,,,,,2fc6bd24-e1c6-4f66-9865-32a516bc7842
+pas de prix detail E,فينو نور الدار 25كغ,0,6.5,0,0.00,0.00,,,,,,,81fbee39-542e-484c-920f-2f7b6e5e1aed
+pas de prix detail E,فينو نور الدار 5كغ,0,6.8,0,0.00,0.00,,,,,,,1939cd74-dd6b-4a81-9e11-2d88936648b5
+pas de prix detail E,فينو نورالدار10كغ,0,6.8,0,0.00,0.00,,,,,,,0f5a546c-e542-4bfa-87e2-5d68efa4f1dd
+pas de prix detail E,فينو ݣاطو 25kg,0,0,0,0.00,0.00,,,,,,,80ad149c-fa72-465a-b70a-783909de58dc
+pas de prix detail E,فينو ݣاطو 5 kg,0,0,0,0.00,0.00,,,,,,,e7488527-b630-48e8-9ec0-85412b8bbffc
+pas de prix detail E,كارفور - يو خل تفاح 5° قارورة verre 75cl - 75 سل 5 % d'acidité,0,0,0,,,,,,,,,87c6b980-1748-4392-bdca-ca84a135ad01
+pas de prix detail E,كوفتير,0,0,0,49.20,4.10,2026-09-18,paquet,6,49.2,12,1,30d45262-b5df-4ca0-9bdf-5e2368e8484a
+pas de prix detail E,كوكاكولا,0,0,0,,,,,,,,,d8f95fea-7c8b-4422-9065-f808db574cad
+pas de prix detail E,لالتي لوكس25كغ,0,3.5,3.6,3.33,3.33,2026-11-18,kilo,8000,3.33,1,1,30ab619d-859a-4357-81d3-a1304cd44459
+pas de prix detail E,لفاش96(8p),0,590,74.5,582.00,72.75,2026-09-15,carton,10,582,8,1,54bf443a-6763-4fb9-9b5e-677869bfeafc
+pas de prix detail E,مرسى125غ,0,0,0,0.00,0.00,,,,,,,7e951f5c-119e-4f85-9c41-91dc47f81797
+pas de prix detail E,مسحوق الكاكاو عبار,0,0,0,0.00,0.00,,,,,,,dde072cd-2021-49cb-aa94-20b557147434
+pas de prix detail E,مطيشة صغيرة اسيل50غ,0,0,0,75.00,1.50,2026-09-15,carton,10,75,50,1,3332b147-b877-411a-8320-4cabff326581
+pas de prix detail E,مطيشة صفا,0,0,0,0.00,0.00,,,,,,,8bc8e5a3-8497-4b3b-a668-858619834687
+pas de prix detail E,مطيشة عيشة,0,0,0,0.00,0.00,,,,,,,1210c154-ac42-4c37-a806-d3fc2a0ba0eb
+pas de prix detail E,معلم بوشعيب,0,0,0,0.00,0.00,,,,,,,2c2ec508-bae9-468d-b2c4-f8f52e87fa9e
+pas de prix detail E,ملحة صغيرة,0,0,0,0.00,0.00,,,,,,,d3dbdc55-f234-4fca-a66b-17c5b8935211
+pas de prix detail E,موطارد سطار(21),0,0,8.9,8.33,8.33,2026-07-16,unit,200,8.33,1,1,1e37b31c-f906-4123-80cf-206a8fa64da6
+pas de prix detail E,موطارد سطار(37),0,0,13.7,13.50,1.13,2026-07-16,paquet,20,13.5,12,1,c612cae5-8547-473f-8cd1-0e5e39874926
+pas de prix detail E,مولفيكس صغير5,0,0,0,0.00,0.00,,,,,,,909f0a99-fae5-4c1a-bcfd-8a0b4af1dfac
+pas de prix detail E,ميريندا ليمون1.5,0,0,0,0.00,0.00,,,,,,,aa880f5f-0f70-43dd-8dd0-aeaba0a2ce8e
+pas de prix detail E,ميلكا,0,0,0,7.20,7.20,,,,,,,31d5d13f-ca53-4164-be49-2ddfeb95f71d
+pas de prix detail E,نجيمات كنز 10كغ,0,0,0,0.00,0.00,,,,,,,8d423804-b445-4582-84dd-044ecaf59c9a
+pas de prix detail E,نستله - Cerelac عسل,0,24.2,24.3,24.20,24.20,,,,,,,3bce0620-5152-47f8-aadd-48b2fd0ddfc5
+pas de prix detail E,نوتيلا,0,0,0,0.00,0.00,,,,,,,ffebf820-4d07-4454-8737-568924197391
+pas de prix detail E,نوفا خضراء ,0,0,0,0.00,0.00,,,,,,,4b9de7ca-070d-4a5a-a83e-257e683c594d
+pas de prix detail E,هواي 1 لتر,0,0,0,0.00,0.00,,,,,,,0dcc380a-860a-4624-8c5c-24ffc91c4c9c
+pas de prix detail E,گارسيا مطيشة 3×1,0,0,0,0.00,0.00,,,,,,,014ff211-622a-48c4-8e59-b3c10ab57423
+pas de prix detail E,ݣلاص  فريز 120g,0,12,12.2,0.00,0.00,,,,,,,b0311410-08a8-487f-85a8-62cdf02bdc0c
+poids/unite saisi en grammes ou inverse (stock gonfle),اكوافينا 50 سل,4,26.5,26.5,20.35,0.17,2026-05-01,paquet,60,2.083,1,12,38625b31-11f4-41d5-a988-d7393f705c8c
+poids/unite saisi en grammes ou inverse (stock gonfle),اكوافينا ميني 33سل,2,17,17,15.70,1.42,2026-05-01,paquet,20,17,1,12,cfde209f-dad3-4fd1-8400-08e2ff4344bb
+poids/unite saisi en grammes ou inverse (stock gonfle),البركة التين 430g,15,0,13.3,12.50,1.04,2026-04-30,sac,8,12.5,1,12,e75820eb-9fa2-4089-a1b6-f294017735d6
+poids/unite saisi en grammes ou inverse (stock gonfle),البركة تفاح 440g,0,0,0,12.50,12.50,2026-04-30,kilo,15,12.5,1,12,5236b6a4-1c78-4eff-95e9-8cc03f42647d
+poids/unite saisi en grammes ou inverse (stock gonfle),البركة مشمش 240g,9,0,8.4,7.12,7.12,2026-04-30,kilo,1,7.12,1,12,767dcb6f-a751-4270-8da7-2ff0296cb3bf
+poids/unite saisi en grammes ou inverse (stock gonfle),انفا فلور25كغ,105,0,3.9,3.75,3.75,2026-04-30,kilo,1100,3.75,1,25,c94b5d14-fddf-48d4-bd6b-f49968e20533
+poids/unite saisi en grammes ou inverse (stock gonfle),انفا10كغ فلور ,44,0,4.1,3.90,3.90,2026-04-30,kilo,430,3.9,1,10,97e0ea3d-9ace-4d78-991a-429412ace7bd
+poids/unite saisi en grammes ou inverse (stock gonfle),اوني معجون حامض250g,6,0,4.9,0.00,0.00,2026-07-18,carton,200,0.0007154742096505823,12,250,e9e41dc7-48f3-407d-8b00-69d5cd83fdac
+poids/unite saisi en grammes ou inverse (stock gonfle),اوني معجون حامض500g,0,0,8.5,7.30,0.61,2026-07-18,carton,200,7.3,12,500,9c7eadee-139c-4083-803d-ebd9fee1f892
+poids/unite saisi en grammes ou inverse (stock gonfle),اوني معجون خزامة250g,6,0,4.9,4.30,0.36,2026-07-18,carton,200,4.3,12,250,5d8beed6-dca2-48f3-af35-d11b036fc38f
+poids/unite saisi en grammes ou inverse (stock gonfle),بيض,1.5,1.3,1.35,1.00,1.00,2026-04-16,litre,5,1,1,30,0856ca73-4e03-4c2d-b938-8ada736e75c7
+poids/unite saisi en grammes ou inverse (stock gonfle),بيني رقيق كنز10kg,12,0,9.2,8.80,8.80,2026-04-24,kilo,1020,8.8,1,10,bdc4e9cf-ab63-4c8d-bc91-b5848456a287
+poids/unite saisi en grammes ou inverse (stock gonfle),دليسيا فريز صغيرة 240g,10,0,8.7,8.10,8.10,2026-07-14,paquet,10,8.3,12,240,945560f3-d56d-40b6-9c11-0a894c096909
+poids/unite saisi en grammes ou inverse (stock gonfle),دليسيا فريز متوسط 430g,16,14.6,14.75,14.50,14.50,2026-07-14,paquet,10,14.5,12,430,c36357b6-895a-44c4-a0c4-41b2998b982f
+poids/unite saisi en grammes ou inverse (stock gonfle),دليسيا مشمش صغيرة 240g,9,0,8.5,8.10,8.10,2026-07-14,paquet,10,8.1,12,240,7254511e-1328-40ce-b179-862f509a9820
+poids/unite saisi en grammes ou inverse (stock gonfle),دليسيا مشمش متوسط 430g,16,0,13.5,13.00,1.13,2026-04-30,sac,31,13.5,1,12,31c57d64-ec4a-4a0f-82bb-0cfeded6f2e2
+poids/unite saisi en grammes ou inverse (stock gonfle),زينة مشماش 340g,6,4.8,4.9,6.50,0.54,2026-04-30,paquet,3,6.5,1,12,299bd5d0-04c0-4327-9722-939e176e29ff
+poids/unite saisi en grammes ou inverse (stock gonfle),سبع200غ,19,0,91.5,91.50,91.50,2026-04-13,kilo,70,91.5,1,50,c7c63fd5-751f-4435-a2a7-e239a14a8bd1
+poids/unite saisi en grammes ou inverse (stock gonfle),سبع500غ,48,90.5,91,90.00,90.00,2026-04-13,kilo,12,91.5,1,24,7a75cd2c-9d0b-4874-b8c9-caddd3dae83a
+poids/unite saisi en grammes ou inverse (stock gonfle),سفة كنز 1كغ,20,0,17.5,17.00,17.00,2026-04-29,kilo,600,17,1,10,1fe36421-2dbd-4b56-814c-ec45bfa4d123
+poids/unite saisi en grammes ou inverse (stock gonfle),سفة كنز رقيقة 10kg,20,0,13.1,12.85,12.70,2026-04-29,kilo,740,12.7,1,10,03b8bf83-02e8-49a5-8648-7d00e2cebfc1
+poids/unite saisi en grammes ou inverse (stock gonfle),سفة كنز متوسطة10kg,18,11.5,12,12.70,12.70,2026-04-29,kilo,10,12.7,1,10,886bbe31-f359-40ea-8cba-863cb8cc2412
+poids/unite saisi en grammes ou inverse (stock gonfle),سميدة بيضاء انفا 25Kg,6,0,4.2,3.65,3.65,2026-04-29,kilo,950,3.65,1,25,62e7da65-2f56-416f-8e88-4f399e42a9ca
+poids/unite saisi en grammes ou inverse (stock gonfle),سميدة رقيقة انفا25,9,0,6.9,6.15,6.15,2026-04-29,kilo,975,6.15,1,25,2ba2c794-c4f9-4b11-bc46-80e1e4ed6a99
+poids/unite saisi en grammes ou inverse (stock gonfle),سميدة غليضة انفا 25,9,0,7,6.25,6.25,2026-04-29,kilo,925,6.25,1,25,facc232e-26a2-41eb-bda7-4a1ad1faa649
+poids/unite saisi en grammes ou inverse (stock gonfle),شعرية غليضة كنز10kg,12,0,9.2,8.80,8.80,2026-04-24,kilo,690,8.8,1,10,997dc87c-6c59-4182-8464-bb1ccf67d0be
+poids/unite saisi en grammes ou inverse (stock gonfle),شعرية غليضة10كغ داليا,12,0,8.8,8.40,8.40,2026-04-15,kilo,190,8.4,1,10,a94f52a0-91db-414d-b17f-26eddf1bea2f
+poids/unite saisi en grammes ou inverse (stock gonfle),شعرية متوسط داليا10kg,12,0,8.8,0.00,8.40,2026-04-15,kilo,170,8.4,1,10,3de79e0f-b315-4561-a0cb-6eb6dd7f2e9c
+poids/unite saisi en grammes ou inverse (stock gonfle),شعرية متوسط كنز10kg,12,0,9.2,9.00,9.00,2026-04-24,kilo,1000,9,1,10,8a4fad9f-d667-4b42-8c0f-7cb5c7db10fb
+poids/unite saisi en grammes ou inverse (stock gonfle),شعريةغليضة10كغ امان,12,8.2,8.4,0.00,7.90,2026-04-17,kilo,400,7.9,1,10,eab4729f-a26e-4b40-aed0-88416235d4ff
+poids/unite saisi en grammes ou inverse (stock gonfle),شكلاط اكبيل اوريو,7,110.16,110.16,7.11,5.00,2026-04-25,kilo,24,5,1,24,9bd597b9-bf9c-4392-9f41-a879efedfb07
+poids/unite saisi en grammes ou inverse (stock gonfle),طونيك بميو 1dh(100),0,0,0,80.00,0.80,2026-04-24,sac,2,80,1,100,c7c2e20d-2828-4ea3-a3ec-3ed0b07290ba
+poids/unite saisi en grammes ou inverse (stock gonfle),فرينة افوس 25kg,80,2.95,3.1,2.85,2.85,2026-06-09,kilo,4000,2.85,1,25,42fd11ab-3950-48d4-9251-a67cec1d1618
+poids/unite saisi en grammes ou inverse (stock gonfle),فورص عادي انفا25kg,90,3.5,87.6,3.25,3.25,2026-04-29,kilo,3000,3.25,1,25,8910ede3-5e44-4cd8-8ee3-a9db7c0d5aba
+poids/unite saisi en grammes ou inverse (stock gonfle),فيس رقيق10كغ امان,12,8.2,8.4,7.90,7.90,2026-04-17,kilo,450,7.9,1,10,11c90674-ac78-460d-8394-54610a7314b2
+poids/unite saisi en grammes ou inverse (stock gonfle),فيس غليض كنز10كغ,12,0,9.2,8.60,8.60,2026-06-12,kilo,250,8.6,1,10,c352016e-803e-4a5e-90c7-4fb3228eb5aa
+poids/unite saisi en grammes ou inverse (stock gonfle),فينو انفا 25kg,9,0,6.55,6.30,6.30,2026-04-29,kilo,1625,6.3,1,25,64e91bab-4c19-400f-b666-b7123bde5a91
+poids/unite saisi en grammes ou inverse (stock gonfle),فينو انفا10كغ,80,0,6.7,6.15,6.15,2026-04-29,kilo,1000,6.15,1,10,a4d41c15-5212-4eb1-84dd-d727f899be16
+poids/unite saisi en grammes ou inverse (stock gonfle),كسكس  كنز متوسط 1كغ,0,12.4,12.6,12.00,12.00,2026-05-01,kilo,64,12,1,12,648bb978-bfc5-4873-a948-b9d2acdd1dbc
+poids/unite saisi en grammes ou inverse (stock gonfle),كسكس داليا25 رقيق,12,0,8.8,8.70,8.70,2026-06-12,kilo,500,8.7,1,25,01d00ffd-e5a9-4392-8488-aaaae87f720e
+poids/unite saisi en grammes ou inverse (stock gonfle),كسكس رقيق داليا 10كغ,12,0,9,8.80,8.80,2026-06-12,kilo,500,8.8,10,10,14ed9a23-658d-490c-96db-89e0fbeb79e7
+poids/unite saisi en grammes ou inverse (stock gonfle),كسكس كنز رقيق500غ,8.5,0,6.8,6.20,6.20,2026-05-01,kilo,20,6.2,1,20,10c22ef6-1e4b-4614-8f02-9450cd3ebecc
+poids/unite saisi en grammes ou inverse (stock gonfle),كسكس كنز متوسط 500g,9,6.6,6.7,6.20,6.20,2026-05-01,kilo,60,6.2,1,20,cd5e2830-2d1e-43a8-9360-ca8571cd9f2d
+poids/unite saisi en grammes ou inverse (stock gonfle),كود رقيق كنز10kg,12,0,9.2,8.60,8.60,2026-06-12,kilo,200,8.6,1,10,c6be5769-8a26-4804-9b99-3fedbdedf80d
+poids/unite saisi en grammes ou inverse (stock gonfle),كود رقيق10كغ امان,12,8.2,8.4,7.90,7.90,2026-04-17,kilo,200,7.9,1,10,4f8cbf4d-bfba-4444-87d8-1a87f8fcd6a7
+poids/unite saisi en grammes ou inverse (stock gonfle),كود غليض داليا 10kg,12,0,8.8,8.30,8.60,2026-06-12,kilo,200,8.6,10,10,4fc000ad-f3d9-4afd-af98-7e809079f0f6
+poids/unite saisi en grammes ou inverse (stock gonfle),كود متوسط داليا10kg,12,0,8.8,8.50,8.60,2026-06-12,kilo,250,8.6,1,10,c72a9b00-f2f6-49c6-8487-85540b681698
+poids/unite saisi en grammes ou inverse (stock gonfle),كود متوسط10كغ امان,12,8.2,8.4,7.90,7.90,2026-04-17,kilo,300,7.9,1,10,8f7a64a3-0e40-40a9-ac5e-f49d6e05f655
+poids/unite saisi en grammes ou inverse (stock gonfle),كومبلي انفا 25kg,8,0,5.6,4.90,4.90,2026-04-30,kilo,100,4.9,1,25,27ca3946-3c34-4139-8422-75a3a3be99dc
+poids/unite saisi en grammes ou inverse (stock gonfle),مايفين 180غ,8,6.3,6.4,6.10,0.00,2026-08-06,carton,10,6.25,24,180,7d1ed1d4-fa29-40be-a632-bcefa44c1d4c
+poids/unite saisi en grammes ou inverse (stock gonfle),محمصة داليا غليضة10kg,12,0,8.8,8.34,8.30,2026-07-02,kilo,1300,8.3,1,10,449ec6c9-79d2-4cc2-b0a4-5584dab11b68
+poids/unite saisi en grammes ou inverse (stock gonfle),محمصة رقيقة داليا 10kg,12,0,8.8,6.23,8.30,2026-07-02,kilo,1300,8.3,1,10,75f2ff93-9af3-4a30-bf3e-870ea6ea67b7
+poids/unite saisi en grammes ou inverse (stock gonfle),نخالة نور الدار 40kg,0,0,0,3.70,3.70,2026-07-02,kilo,1000,3.7,1,40,22ec7d67-efb4-47c9-a1e4-6afbe90b2588

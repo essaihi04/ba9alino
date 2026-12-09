@@ -116,3 +116,30 @@ export function computePurchaseLots(params: {
   }
   return merged.map(l => ({ ...l, remaining: Number(l.remaining.toFixed(3)), unitCost: Number(l.unitCost.toFixed(4)) }))
 }
+
+/**
+ * Coût d'une unité de stock (pièce, kilo ou litre) au DERNIER achat reçu de
+ * chaque produit : total de la ligne ÷ quantité ajoutée au stock.
+ * Clés : `productId` et `productId:primaryVariantId`.
+ */
+export function lastBaseCosts(purchases: PurchaseForLots[]): Map<string, number> {
+  const entries: Array<{ sortKey: string; keys: string[]; cost: number }> = []
+  for (const purchase of purchases) {
+    if (purchase.status && purchase.status !== 'received') continue
+    const sortKey = `${purchase.purchase_date || ''}|${purchase.created_at || ''}`
+    for (const line of parseItems(purchase.items)) {
+      if (!line.product_id) continue
+      const quantity = lineBaseQuantity(line)
+      const total = Number(line.line_total) || (Number(line.unit_price) || 0) * (Number(line.quantity) || 0)
+      if (!(quantity > 0) || !(total > 0)) continue
+      const keys = [line.product_id]
+      if (line.primary_variant_id) keys.push(`${line.product_id}:${line.primary_variant_id}`)
+      entries.push({ sortKey, keys, cost: total / quantity })
+    }
+  }
+  // Du plus récent au plus ancien : la première valeur rencontrée est retenue.
+  entries.sort((a, b) => (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : 0))
+  const out = new Map<string, number>()
+  for (const e of entries) for (const k of e.keys) if (!out.has(k)) out.set(k, e.cost)
+  return out
+}

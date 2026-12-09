@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { Box, Coins, Droplet, History, Milk, Minus, Package, Plus, Scale, ShoppingBag, Sparkles, Warehouse, type LucideIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { AlertTriangle, Box, Coins, Droplet, History, Milk, Minus, Package, Plus, Scale, ShoppingBag, Sparkles, Warehouse, type LucideIcon } from 'lucide-react'
 import type { ProductSize } from '../utils/purchaseSuggest'
 import {
   UNIT_TYPE_LABELS,
@@ -89,6 +89,106 @@ function NumberField({ label, display, onClick, missing }: { label: string; disp
   )
 }
 
+// Sous-unités de saisie du poids / de la contenance d'une unité. La valeur
+// enregistrée reste en kilo ou en litre (unité de stock) : on convertit à la saisie.
+type MeasureUnit = 'kg' | 'g' | 'l' | 'cl' | 'ml'
+const MEASURE_UNITS: Record<MeasureUnit, { label: string; toBase: number; base: 'kilo' | 'litre' }> = {
+  kg: { label: 'كغ', toBase: 1, base: 'kilo' },
+  g: { label: 'غ', toBase: 0.001, base: 'kilo' },
+  l: { label: 'لتر', toBase: 1, base: 'litre' },
+  cl: { label: 'سل', toBase: 0.01, base: 'litre' },
+  ml: { label: 'مل', toBase: 0.001, base: 'litre' },
+}
+
+/** Sous-unité la plus lisible pour afficher une valeur déjà en kilo / litre. */
+const bestMeasureUnit = (value: number, allowed: MeasureUnit[]): MeasureUnit => {
+  if (!(value > 0) || value >= 1) return allowed[0]
+  const small = allowed.filter(u => MEASURE_UNITS[u].toBase < 1)
+  // la plus grande sous-unité qui donne un nombre entier (0,25 L -> 25 cl, 0,1 kg -> 100 g)
+  const exact = small.find(u => Math.abs(value / MEASURE_UNITS[u].toBase - Math.round(value / MEASURE_UNITS[u].toBase)) < 1e-6)
+  return exact || small[small.length - 1] || allowed[0]
+}
+
+// Au-delà, un poids « par unité » est presque toujours des grammes / ml saisis comme des kg / L.
+const SUSPICIOUS_WEIGHT = 10
+
+export function WeightField({
+  label,
+  title,
+  value,
+  allowed,
+  onChange,
+  openPad,
+}: {
+  label: string
+  title: string
+  value: number
+  allowed: MeasureUnit[]
+  onChange: (baseValue: number) => void
+  openPad: (options: PadOptions) => void
+}) {
+  const [unit, setUnit] = useState<MeasureUnit>(() => bestMeasureUnit(value, allowed))
+  const current = allowed.includes(unit) ? unit : allowed[0]
+  const factor = MEASURE_UNITS[current].toBase
+  const shown = value / factor
+  const baseLabel = MEASURE_UNITS[allowed[0]].label
+  const suspicious = value >= SUSPICIOUS_WEIGHT
+  const smallest = allowed[allowed.length - 1]
+
+  return (
+    <div className="space-y-1">
+      <NumberField
+        label={`${label} (${MEASURE_UNITS[current].label})`}
+        display={fmt(shown, 3)}
+        onClick={() =>
+          openPad({
+            title: `${title} — ${MEASURE_UNITS[current].label}`,
+            mode: 'decimal',
+            dir: 'ltr',
+            initialValue: Number(shown.toFixed(3)).toString(),
+            min: 0.001,
+            onConfirm: (v) => onChange((parseFloat(v) || 0) > 0 ? Number(((parseFloat(v) || 0) * factor).toFixed(6)) : 1),
+          })
+        }
+      />
+      <div className="flex gap-1" dir="rtl">
+        {allowed.map(u => (
+          <button
+            key={u}
+            type="button"
+            onClick={() => setUnit(u)}
+            aria-pressed={u === current}
+            className={`flex-1 rounded-lg border py-1 text-xs font-bold ${
+              u === current ? 'border-green-600 bg-green-600 text-white' : 'border-gray-200 bg-white text-gray-600'
+            }`}
+          >
+            {MEASURE_UNITS[u].label}
+          </button>
+        ))}
+      </div>
+      {suspicious && (
+        <div className="flex items-start gap-1.5 rounded-lg bg-red-50 border border-red-200 p-2 text-[11px] text-red-700">
+          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+          <span>
+            {fmt(value, 3)} {baseLabel} لكل وحدة؟ إذا كان المقصود {fmt(value, 3)} {MEASURE_UNITS[smallest].label}
+            {' '}
+            <button
+              type="button"
+              className="font-bold underline"
+              onClick={() => {
+                onChange(Number((value * MEASURE_UNITS[smallest].toBase).toFixed(6)))
+                setUnit(smallest)
+              }}
+            >
+              صحح إلى {fmt(value * MEASURE_UNITS[smallest].toBase, 3)} {baseLabel}
+            </button>
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function PurchaseLineForm({ value, onChange, openPad, suggestion, sizeHint }: Props) {
   const unitType = value.unit_type
   const unitLabel = UNIT_TYPE_LABELS[unitType]
@@ -132,11 +232,11 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
     summary.push({
       icon: Warehouse,
       label: 'يدخل المخزون',
-      text: weightPerUnit !== 1 ? `${fmt(pieces)} وحدة = ${fmt(baseQty, 3)} كغ` : `${fmt(pieces)} وحدة`,
+      text: weightPerUnit !== 1 ? `${fmt(pieces)} وحدة = ${fmt(baseQty, 3)} كغ/لتر` : `${fmt(pieces)} وحدة`,
     })
     summary.push({ icon: Coins, label: 'تكلفة الوحدة الواحدة', text: money(value.unit_price / unitsPerPack) })
     if (weightPerUnit !== 1 && baseQty > 0) {
-      summary.push({ icon: Scale, label: 'تكلفة الكيلو', text: money(total / baseQty) })
+      summary.push({ icon: Scale, label: 'تكلفة الكيلو / اللتر', text: money(total / baseQty) })
     }
   } else if (bulk) {
     summary.push({ icon: Warehouse, label: 'يدخل المخزون', text: `${fmt(value.quantity, 3)} ${baseWord}` })
@@ -208,24 +308,18 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
               })
             }
           />
-          <NumberField
-            label="وزن الوحدة (كغ)"
-            display={fmt(weightPerUnit, 3)}
-            onClick={() =>
-              openPad({
-                title: 'وزن أو سعة الوحدة الواحدة',
-                mode: 'decimal',
-                dir: 'ltr',
-                initialValue: weightPerUnit.toString(),
-                min: 0.001,
-                onConfirm: (v) => set({ weight_per_unit: parseFloat(v) || 1 }),
-              })
-            }
+          <WeightField
+            label="وزن الوحدة"
+            title="وزن أو سعة الوحدة الواحدة"
+            value={weightPerUnit}
+            allowed={['kg', 'g', 'l', 'cl', 'ml']}
+            onChange={(w) => set({ weight_per_unit: w })}
+            openPad={openPad}
           />
           <p className={`col-span-2 text-[11px] ${unitsMissing ? 'text-amber-700 font-bold' : 'text-gray-500'}`}>
             {unitsMissing
               ? `أدخل عدد الوحدات في ${PACK_WORD[unitType]} مرة واحدة، وسيحفظه النظام للمرات القادمة.`
-              : 'اترك الوزن 1 إذا كان المنتج يباع بالعدد فقط.'}
+              : 'اترك الوزن 1 إذا كان المنتج يباع بالعدد فقط. لمنتج 100غ اختر «غ» واكتب 100.'}
           </p>
         </div>
       )}
@@ -269,19 +363,14 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
                   }
                 />
               )}
-              <NumberField
-                label={bulkInCarton ? `${baseWord} في كل وحدة` : `${baseWord} في كل كيس`}
-                display={fmt(weightPerUnit, 3)}
-                onClick={() =>
-                  openPad({
-                    title: bulkInCarton ? 'وزن أو سعة كل وحدة داخل الكرتون' : 'وزن أو سعة كل كيس',
-                    mode: 'decimal',
-                    dir: 'ltr',
-                    initialValue: weightPerUnit.toString(),
-                    min: 0.001,
-                    onConfirm: (v) => set({ weight_per_unit: parseFloat(v) || 1 }),
-                  })
-                }
+              <WeightField
+                key={unitType}
+                label={bulkInCarton ? 'الوزن في كل وحدة' : 'الوزن في كل كيس'}
+                title={bulkInCarton ? 'وزن أو سعة كل وحدة داخل الكرتون' : 'وزن أو سعة كل كيس'}
+                value={weightPerUnit}
+                allowed={unitType === 'litre' ? ['l', 'cl', 'ml'] : ['kg', 'g']}
+                onChange={(w) => set({ weight_per_unit: w })}
+                openPad={openPad}
               />
             </div>
           )}

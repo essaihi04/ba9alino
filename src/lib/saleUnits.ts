@@ -58,6 +58,17 @@ export async function saveSaleUnits({ productId, rows, primaryVariants, baseCost
       primary_variant_id: row.primary_variant_id || null,
     }
     if (row.alert_threshold !== undefined) payload.alert_threshold = row.alert_threshold
+    // Facteur de stock d'un carton / paquet / sac = nombre de pièces × facteur de
+    // la pièce. Recalculé seulement quand un facteur est déjà enregistré pour ce
+    // produit, pour ne pas changer le stock des produits qui n'en ont pas.
+    const unit = normalizeUnitType(row.unit_type)
+    if (isPackUnit(unit)) {
+      const pieceRow = siblingsOf(row).find(r => normalizeUnitType(r.unit_type) === 'unit')
+      const pieceFactor = Number((pieceRow as any)?.base_factor) > 0 ? Number((pieceRow as any).base_factor) : null
+      if (pieceFactor || Number((row as any).base_factor) > 0) {
+        payload.base_factor = (Number(row.quantity_contained) || 1) * (pieceFactor || 1)
+      }
+    }
     // Ancien schéma où les variants principaux sont une vue de cette table : leurs
     // prix sont déjà écrits par la passe « variants principaux ».
     if (!primaryIds.has(row.id)) {
