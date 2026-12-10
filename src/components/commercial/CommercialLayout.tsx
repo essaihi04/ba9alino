@@ -30,7 +30,6 @@ export default function CommercialLayout({
   noPadding,
 }: CommercialLayoutProps) {
   const navigate = useNavigate()
-  const location = useLocation()
 
   const handleLogout = () => {
     localStorage.removeItem('commercial_id')
@@ -42,13 +41,9 @@ export default function CommercialLayout({
     navigate('/login')
   }
 
-  const isActive = (path: string) => {
-    if (path === '/commercial/orders/new') return false
-    return location.pathname === path || location.pathname.startsWith(path + '/')
-  }
-
+  // 100dvh : hauteur visible réelle (sans la barre du navigateur mobile), sinon la barre du bas est cachée
   return (
-    <div className="flex flex-col h-screen bg-gray-100 overflow-hidden" dir="rtl">
+    <div className="flex flex-col h-screen bg-gray-100 overflow-hidden" style={{ height: '100dvh' }} dir="rtl">
       {/* ── Status bar spacer (mobile) ── */}
       <div className="bg-emerald-700 h-safe-top" style={{ height: 'env(safe-area-inset-top, 0px)' }} />
 
@@ -92,48 +87,63 @@ export default function CommercialLayout({
         <div className="h-20" />
       </div>
 
-      {/* ── Bottom Navigation ── */}
-      <div
-        className="flex-shrink-0 bg-white border-t border-gray-200 shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-      >
-        <div className="flex items-end justify-around px-2 pt-2 pb-2">
-          {bottomNavItems.map((item) => {
-            const active = isActive(item.path)
-            if (item.isAction) {
-              return (
-                <button
-                  key={item.path}
-                  onClick={() => navigate(item.path)}
-                  className="flex flex-col items-center -mt-6"
-                >
-                  <div className="w-14 h-14 rounded-full bg-emerald-600 shadow-lg shadow-emerald-200 flex items-center justify-center active:scale-95 transition-transform">
-                    <item.icon size={26} className="text-white" />
-                  </div>
-                  <span className="text-xs text-emerald-600 font-semibold mt-1">{item.label}</span>
-                </button>
-              )
-            }
+      <CommercialBottomNav />
+    </div>
+  )
+}
+
+/** Barre de raccourcis du bas (accueil, commandes, nouvelle commande…). `fixed` : collée en bas de l'écran. */
+export function CommercialBottomNav({ fixed = false }: { fixed?: boolean }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const isActive = (path: string) => {
+    if (path === '/commercial/orders/new') return false
+    if (location.pathname === '/commercial/orders/new') return false
+    return location.pathname === path || location.pathname.startsWith(path + '/')
+  }
+  return (
+    <div className={fixed ? 'fixed bottom-0 inset-x-0 z-40' : ''} dir="rtl">
+    <div
+      className="flex-shrink-0 bg-white border-t border-gray-200 shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+    >
+      <div className="flex items-end justify-around px-2 pt-2 pb-2">
+        {bottomNavItems.map((item) => {
+          const active = isActive(item.path)
+          if (item.isAction) {
             return (
               <button
                 key={item.path}
                 onClick={() => navigate(item.path)}
-                className="flex flex-col items-center gap-1 px-2 py-1 rounded-xl transition-colors active:bg-gray-100 min-w-[52px]"
+                className="flex flex-col items-center -mt-6"
               >
-                <item.icon
-                  size={22}
-                  className={active ? 'text-emerald-600' : 'text-gray-400'}
-                  strokeWidth={active ? 2.5 : 1.8}
-                />
-                <span className={`text-[10px] font-medium ${active ? 'text-emerald-600' : 'text-gray-400'}`}>
-                  {item.label}
-                </span>
-                {active && <div className="w-1 h-1 rounded-full bg-emerald-600" />}
+                <div className="w-14 h-14 rounded-full bg-emerald-600 shadow-lg shadow-emerald-200 flex items-center justify-center active:scale-95 transition-transform">
+                  <item.icon size={26} className="text-white" />
+                </div>
+                <span className="text-xs text-emerald-600 font-semibold mt-1">{item.label}</span>
               </button>
             )
-          })}
-        </div>
+          }
+          return (
+            <button
+              key={item.path}
+              onClick={() => navigate(item.path)}
+              className="flex flex-col items-center gap-1 px-2 py-1 rounded-xl transition-colors active:bg-gray-100 min-w-[52px]"
+            >
+              <item.icon
+                size={22}
+                className={active ? 'text-emerald-600' : 'text-gray-400'}
+                strokeWidth={active ? 2.5 : 1.8}
+              />
+              <span className={`text-[10px] font-medium ${active ? 'text-emerald-600' : 'text-gray-400'}`}>
+                {item.label}
+              </span>
+              {active && <div className="w-1 h-1 rounded-full bg-emerald-600" />}
+            </button>
+          )
+        })}
       </div>
+    </div>
     </div>
   )
 }

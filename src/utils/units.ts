@@ -276,3 +276,30 @@ export const availableSaleUnits = (variants: PricedVariant[]): string[] => {
   const base = baseSaleUnit(variants)
   return [base, ...list.filter(u => u !== base)]
 }
+
+/**
+ * Exprime une quantité en unité de base avec les emballages du produit, du plus
+ * grand au plus petit : 40 pièces avec un carton de 12 -> « 3 كرتون + 4 وحدة ».
+ */
+export const splitInPacks = (
+  baseQuantity: number,
+  variants: Array<{ unit_type?: string | null; quantity_contained?: number | string | null }>
+): Array<{ unit: string; quantity: number }> => {
+  const base = baseSaleUnit(variants)
+  const packs = variants
+    .map(v => ({ unit: normalizeUnitType(v.unit_type), content: Number(v.quantity_contained) || 0 }))
+    .filter(p => isPackUnit(p.unit) && p.content > 1)
+    .sort((a, b) => b.content - a.content)
+    .filter((p, i, all) => all.findIndex(x => x.unit === p.unit) === i)
+  const out: Array<{ unit: string; quantity: number }> = []
+  let rest = Math.round((Number(baseQuantity) || 0) * 1000) / 1000
+  for (const p of packs) {
+    const n = Math.floor(rest / p.content + 1e-9)
+    if (n > 0) {
+      out.push({ unit: p.unit, quantity: n })
+      rest = Math.round((rest - n * p.content) * 1000) / 1000
+    }
+  }
+  if (rest > 0 || out.length === 0) out.push({ unit: base, quantity: rest })
+  return out
+}

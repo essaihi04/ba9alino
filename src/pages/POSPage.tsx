@@ -9,6 +9,7 @@ import { getCurrentOrgId } from '../lib/withOrg'
 import { fetchOrderBalance, invoicePaid, isBillableInvoice, paymentsNet, saveInvoicePaid } from '../lib/invoiceBalance'
 import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
+import ProductUnitsModal from '../components/ProductUnitsModal'
 import {
   allowsDecimalQuantity,
   availableSaleUnits,
@@ -40,7 +41,8 @@ import {
   ClipboardList,
   ArrowRight,
   Play,
-  Trash
+  Trash,
+  Boxes,
 } from 'lucide-react'
 
 const OLD_SUPABASE_HOST = 'pvztozmqrbjxsyqwxmex.supabase.co'
@@ -276,6 +278,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // Modal produit (ajout/modification) reutilise depuis la page Produits,
   // pour creer/editer un produit sans quitter la caisse.
   const [showProductFormModal, setShowProductFormModal] = useState(false)
+  const [unitsProductId, setUnitsProductId] = useState<string | null>(null)
   const [productFormMode, setProductFormMode] = useState<'add' | 'edit'>('add')
   const [productFormProductId, setProductFormProductId] = useState<string | undefined>(undefined)
 
@@ -4540,6 +4543,16 @@ ${stockErr?.message || stockErr}`)
             <div className="flex items-center justify-between p-3 border-b border-gray-200">
               <h3 className="text-base font-bold text-gray-800">{editingInvoiceLine.product_name_ar}</h3>
               <div className="flex items-center gap-2">
+                {/* Achat (carton, kilo…) et prix de vente de chaque unité */}
+                <button
+                  type="button"
+                  onClick={() => setUnitsProductId(editingInvoiceLine.product_id)}
+                  className="flex items-center gap-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors"
+                  title="الوحدات والأثمنة"
+                >
+                  <Boxes size={14} />
+                  <span>الوحدات</span>
+                </button>
                 {/* Modifier le produit lui-meme (meme formulaire que la page Produits) */}
                 <button
                   type="button"
@@ -4558,6 +4571,17 @@ ${stockErr?.message || stockErr}`)
 
             <div className="p-3 overflow-y-auto flex-1">
               <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setUnitsProductId(editingInvoiceLine.product_id)}
+                  className="w-full flex items-center gap-2 rounded-xl border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-right"
+                >
+                  <Boxes size={22} className="text-amber-600 flex-shrink-0" />
+                  <span className="flex-1">
+                    <span className="block text-sm font-bold text-amber-900">الكرتون، العدد، ثمن الشراء وأثمنة البيع</span>
+                    <span className="block text-[11px] text-amber-700">اضغط لتعديل وحدات هذا المنتج</span>
+                  </span>
+                </button>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">الكمية ({unitLabel(editLineUnitType)})</label>
                   <button
@@ -5759,6 +5783,13 @@ ${stockErr?.message || stockErr}`)
       )}
 
       {inputPad.Modal}
+
+      <ProductUnitsModal
+        isOpen={Boolean(unitsProductId)}
+        productId={unitsProductId}
+        onClose={() => setUnitsProductId(null)}
+        onSaved={handleProductFormSaved}
+      />
 
       {/* Formulaire produit (ajout / modification) — meme que la page Produits */}
       <ProductFormModal

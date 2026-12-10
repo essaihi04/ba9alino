@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
-import { Search, Plus, Package, Edit2, AlertCircle, TrendingUp, Upload, Barcode, Trash2, Box, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, Plus, Package, Edit2, AlertCircle, TrendingUp, Upload, Barcode, Trash2, Box, ChevronLeft, ChevronRight, Boxes } from 'lucide-react'
+import ProductUnitsModal from '../components/ProductUnitsModal'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from '../components/SaleUnitsEditor'
 import { isProductCacheFresh, markProductsChanged } from '../lib/productSync'
@@ -99,6 +100,8 @@ export default function ProductsPage() {
   const [showStockModal, setShowStockModal] = useState(false)
   const [showAddModal, setShowAddModal] = useState(false)
   const [showEditProductModal, setShowEditProductModal] = useState(false)
+  // Fenêtre « الوحدات والأثمنة » (achat carton / kilo + prix de vente par unité)
+  const [unitsProductId, setUnitsProductId] = useState<string | null>(null)
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [editingPrice, setEditingPrice] = useState<{ productId: string; field: string; value: string } | null>(null)
   const [editPrice, setEditPrice] = useState('')
@@ -2409,6 +2412,13 @@ export default function ProductsPage() {
                             <Edit2 size={12} />
                           </button>
                           <button
+                            onClick={() => setUnitsProductId(product.id)}
+                            className="bg-amber-100 hover:bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-xs font-bold transition-colors"
+                            title="الوحدات والأثمنة (كرتون، كيلو، ثمن الشراء)"
+                          >
+                            <Boxes size={12} />
+                          </button>
+                          <button
                             onClick={() => handleArchiveOne(product)}
                             className="bg-red-100 hover:bg-red-200 text-red-700 px-1.5 py-0.5 rounded text-xs font-bold transition-colors"
                             disabled={bulkLoading}
@@ -2721,6 +2731,13 @@ export default function ProductsPage() {
         </div>
       )}
 
+      <ProductUnitsModal
+        isOpen={Boolean(unitsProductId)}
+        productId={unitsProductId}
+        onClose={() => setUnitsProductId(null)}
+        onSaved={() => loadProducts(true)}
+      />
+
       {showEditProductModal && (
         <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 ${isSavingProduct ? 'pointer-events-none' : ''}`} onClick={() => { if (!isSavingProduct) { setShowEditProductModal(false); setVariants([]); setPrimaryVariants([]); } }}>
           <div className={`bg-white rounded-xl p-6 w-full max-w-6xl max-h-[90vh] overflow-y-auto ${isSavingProduct ? 'opacity-75' : ''} relative`} onClick={(e) => e.stopPropagation()}>
@@ -2732,7 +2749,25 @@ export default function ProductsPage() {
                 </div>
               </div>
             )}
-            <h3 className="text-xl font-bold mb-6">تعديل المنتج</h3>
+            <div className="flex items-center justify-between gap-3 mb-6">
+              <h3 className="text-xl font-bold">تعديل المنتج</h3>
+              {selectedProduct && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Fenêtre dédiée : on ferme celle-ci pour ne pas écraser ses changements.
+                    const id = selectedProduct.id
+                    setShowEditProductModal(false)
+                    setVariants([])
+                    setPrimaryVariants([])
+                    setUnitsProductId(id)
+                  }}
+                  className="flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 px-3 py-2 rounded-lg text-sm font-bold"
+                >
+                  <Boxes size={16} /> الوحدات والأثمنة (الشراء والبيع)
+                </button>
+              )}
+            </div>
             
             <form onSubmit={handleEditProduct} className="space-y-4">
               <div className="sticky top-0 z-20 bg-white py-3 border-b border-gray-200 flex gap-3">

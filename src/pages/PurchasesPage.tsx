@@ -5,6 +5,7 @@ import { useAuthStore } from '../store/auth'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import PurchaseLineForm from '../components/PurchaseLineForm'
+import { readPurchaseSetup, savePurchaseSetup } from '../lib/purchaseSetup'
 import PurchaseHistory, { buildPurchaseLines, lastPurchasesOf } from '../components/PurchaseHistory'
 import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 import {
@@ -47,6 +48,7 @@ interface Product {
   sku: string
   stock: number
   cost_price?: number
+  purchase_setup?: unknown
   price_a: number
   category_id?: string
   image_url?: string
@@ -426,7 +428,8 @@ export default function PurchasesPage() {
     const variantsPromise = fetchAllPrimaryVariants()
     try {
       // Pagination complète comme dans POSPage pour charger TOUS les produits
-      const selectFields = 'id, name_ar, sku, stock, cost_price, price_a, category_id, image_url'
+      // purchase_setup : façon d'acheter saisie dans la fiche produit (colonne récente)
+      let selectFields = 'id, name_ar, sku, stock, cost_price, price_a, category_id, image_url, purchase_setup'
       let allProducts: any[] = []
       let from = 0
       const pageSize = 1000
@@ -455,6 +458,13 @@ export default function PurchasesPage() {
           // Si is_active n'existe pas, retenter sans filtre
           const msg = String((pageError as any)?.message || '')
           const code = String((pageError as any)?.code || '')
+          if (selectFields.includes('purchase_setup') && msg.includes('purchase_setup')) {
+            selectFields = selectFields.replace(', purchase_setup', '')
+            allProducts = []
+            from = 0
+            pageIndex = -1
+            continue
+          }
           if (useIsActiveFilter && (code === '42703' || msg.toLowerCase().includes('is_active'))) {
             console.warn('is_active column not found, retrying without filter')
             useIsActiveFilter = false
@@ -562,6 +572,9 @@ export default function PurchasesPage() {
   // Dernier conditionnement utilisé pour acheter ce produit : mémoire de l'appareil,
   // sinon la facture d'achat la plus récente qui contient le produit.
   const getLastPurchaseUnit = (productId: string) => {
+    // 1. Façon d'acheter enregistrée sur le produit (fiche produit / dernier achat)
+    const fromProduct = readPurchaseSetup(products.find(p => p.id === productId)?.purchase_setup)
+    if (fromProduct) return fromProduct
     const remembered = getRememberedPurchaseUnit(productId)
     if (remembered) return remembered
     let best: { at: string; line: PurchaseLineItem } | null = null
@@ -1184,6 +1197,13 @@ export default function PurchasesPage() {
       }
 
       if (error) throw error
+
+      // Mémoriser sur chaque produit sa façon d'acheter (unité, contenu, prix)
+      for (const item of purchaseItems) {
+        if (!item.product_id || !(Number(item.quantity) > 0)) continue
+        const setup = normalizeRememberedUnit(item)
+        if (setup) await savePurchaseSetup(item.product_id, setup).catch(() => {})
+      }
 
       // Premier paiement dans l'historique (comptant ou acompte), avec le nom
       // de la personne qui l'a reçu

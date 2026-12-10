@@ -20,6 +20,7 @@ import {
 } from '../../utils/units'
 import { isProductCacheFresh, onProductsChanged } from '../../lib/productSync'
 import CategoryChips from '../../components/commercial/CategoryChips'
+import { CommercialBottomNav } from '../../components/commercial/CommercialLayout'
 import PromoProgress from '../../components/commercial/PromoProgress'
 import OrderProductCard from '../../components/commercial/OrderProductCard'
 
@@ -1109,7 +1110,7 @@ export default function CommercialNewOrderPage() {
       )}
 
       {/* Products Grid - Card View */}
-      <div className="p-3 pb-32">
+      <div className="p-3 pb-48">
         {loading ? (
           <div className="text-center py-12 text-gray-500">جاري التحميل...</div>
         ) : filteredProducts.length === 0 ? (
@@ -1184,7 +1185,8 @@ export default function CommercialNewOrderPage() {
       {cart.length > 0 && (
         <button
           onClick={() => setShowCartSummary(!showCartSummary)}
-          className="fixed bottom-4 right-4 z-50 bg-green-600 text-white rounded-full shadow-xl p-4 flex items-center gap-2 hover:bg-green-700 transition-colors"
+          style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
+          className="fixed right-4 z-50 bg-green-600 text-white rounded-full shadow-xl p-4 flex items-center gap-2 hover:bg-green-700 transition-colors"
         >
           <ShoppingCart size={24} />
           <div className="flex flex-col items-start">
@@ -1196,7 +1198,8 @@ export default function CommercialNewOrderPage() {
 
       {/* Cart Summary - Expandable from floating button */}
       {showCartSummary && cart.length > 0 && (
-        <div className="fixed bottom-20 right-4 left-4 md:left-auto md:w-[28rem] bg-white border-2 border-green-200 rounded-xl p-4 shadow-2xl z-40 max-h-[70vh] overflow-y-auto" dir="rtl">
+        <div style={{ bottom: 'calc(10rem + env(safe-area-inset-bottom, 0px))', maxHeight: '60dvh' }}
+        className="fixed right-4 left-4 md:left-auto md:w-[28rem] bg-white border-2 border-green-200 rounded-xl p-4 shadow-2xl z-40 max-h-[70vh] overflow-y-auto" dir="rtl">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <ShoppingCart className="text-green-600" size={24} />
@@ -1542,6 +1545,8 @@ export default function CommercialNewOrderPage() {
         </div>
       )}
       {inputPad.Modal}
+      {/* Raccourcis des pages du commercial */}
+      <CommercialBottomNav fixed />
     </div>
   )
 }

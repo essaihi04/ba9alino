@@ -9,7 +9,7 @@ import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, recordMatches, searchMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
-import { normalizeUnitType } from '../utils/units'
+import { baseSaleUnit, isPackUnit, normalizeUnitType, piecesPerSaleUnit, splitInPacks } from '../utils/units'
 import { markUnpaid, isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
 interface Order {
@@ -2035,23 +2035,49 @@ export default function OrdersPage() {
 
       const itemsByOrder = await Promise.all(list.map(o => loadOrderItemsForAction(o).catch(() => [] as any[])))
 
-      type Line = { client: string; order: string; qty: number }
-      const groups = new Map<string, { name: string; unit: string; total: number; lines: Line[] }>()
+      // Unités de vente des produits (contenu du carton, du sac…) pour regrouper
+      // cartons et pièces d'un même produit : 40 pièces -> « 3 كرتون + 4 وحدة ».
+      const productIds = Array.from(new Set(itemsByOrder.flat().map((it: any) => it?.product_id).filter(Boolean)))
+      const variantsByProduct = new Map<string, any[]>()
+      for (let i = 0; i < productIds.length; i += 200) {
+        const { data } = await supabase
+          .from('product_variants')
+          .select('product_id, unit_type, quantity_contained')
+          .in('product_id', productIds.slice(i, i + 200))
+          .eq('is_active', true)
+        for (const v of (data || []) as any[]) {
+          const arr = variantsByProduct.get(v.product_id) || []
+          arr.push(v)
+          variantsByProduct.set(v.product_id, arr)
+        }
+      }
+
+      type Line = { client: string; order: string; qty: number; unit: string }
+      const groups = new Map<string, { name: string; unit: string; total: number; lines: Line[]; vs: any[] }>()
       list.forEach((o, idx) => {
         for (const it of (itemsByOrder[idx] || []) as any[]) {
           const qty = Number(it?.quantity) || 0
           if (!qty) continue
           const name = getOrderItemDisplayName(it)
           const unit = normalizeUnitType(it?.unit_type || 'unit')
-          const key = `${it?.product_id || name}|${unit}`
-          const g = groups.get(key) || { name, unit, total: 0, lines: [] }
-          g.total += qty
-          const existing = g.lines.find(l => l.order === o.order_number)
+          const vs = (it?.product_id && variantsByProduct.get(it.product_id)) || []
+          const base = baseSaleUnit(vs)
+          const content = piecesPerSaleUnit(unit, vs)
+          // Convertible en unité de base : l'unité de base, ou un emballage dont le contenu est connu.
+          const convertible = unit === base || (isPackUnit(unit) && content > 1)
+          const key = convertible ? `${it?.product_id || name}|${base}` : `${it?.product_id || name}|${unit}`
+          const g = groups.get(key) || { name, unit: convertible ? base : unit, total: 0, lines: [] as Line[], vs: convertible ? vs : [] }
+          g.total += convertible ? qty * content : qty
+          const existing = g.lines.find(l => l.order === o.order_number && l.unit === unit)
           if (existing) existing.qty += qty
-          else g.lines.push({ client: clientName(o), order: o.order_number || '', qty })
+          else g.lines.push({ client: clientName(o), order: o.order_number || '', qty, unit })
           groups.set(key, g)
         }
       })
+      const totalText = (p: { total: number; unit: string; vs: any[] }) =>
+        p.vs.length > 0
+          ? splitInPacks(p.total, p.vs).map(x => `${fmt(x.quantity)} ${unitLabel(x.unit)}`).join(' + ')
+          : `${fmt(p.total)} ${unitLabel(p.unit)}`
       const products = Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
       const totalsByUnit = new Map<string, number>()
       products.forEach(p => totalsByUnit.set(p.unit, (totalsByUnit.get(p.unit) || 0) + p.total))
@@ -2067,7 +2093,7 @@ export default function OrdersPage() {
       const productsOnlyHtml = products.map((p, i) => `
         <div style="display:flex; align-items:center; gap:4px; border-bottom: 1px dashed #000; padding: 6px 0; font-size: 17px; page-break-inside: avoid;">
           ${box}<div style="flex:1;">${i + 1}. ${esc(p.name)}</div>
-          <div style="white-space:nowrap; font-size: 19px;">${fmt(p.total)} ${unitLabel(p.unit)}</div>
+          <div style="white-space:nowrap; font-size: 19px;">${totalText(p)}</div>
         </div>`).join('')
 
       const productsHtml = productsOnly ? productsOnlyHtml : products.map((p, i) => `
@@ -2078,11 +2104,11 @@ export default function OrdersPage() {
           ${p.lines.map(l => `
             <div style="display:flex; justify-content:space-between; align-items:center; font-size: 14px; padding: 2px 0; margin-right: 22px;">
               <div>${box}${esc(l.client)} <span style="font-size:11px;">(${esc(l.order)})</span></div>
-              <div style="white-space:nowrap;">${fmt(l.qty)} ${unitLabel(p.unit)}</div>
+              <div style="white-space:nowrap;">${fmt(l.qty)} ${unitLabel(l.unit)}</div>
             </div>`).join('')}
           <div style="display:flex; justify-content:space-between; font-size: 18px; margin-top: 3px; border-top: 1px solid #000; padding-top: 3px;">
             <div>المجموع</div>
-            <div>${fmt(p.total)} ${unitLabel(p.unit)}</div>
+            <div>${totalText(p)}</div>
           </div>
         </div>`).join('')
 
