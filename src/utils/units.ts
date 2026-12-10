@@ -236,11 +236,24 @@ export const pricesForSaleUnit = (
     return { ...tierPricesOf(basePrices), proposed: false }
   }
   const match = variants.find(v => normalizeUnitType(v.unit_type) === normalized)
-  if (match && hasAnyPrice(match)) {
-    return { ...tierPricesOf(match), proposed: false }
-  }
   const factor = isPackUnit(normalized) ? piecesPerSaleUnit(normalized, variants) : 1
   const base = tierPricesOf(basePrices)
+  if (match && hasAnyPrice(match)) {
+    const own = tierPricesOf(match)
+    // Un carton (de 2 pièces ou plus) ne coûte jamais le prix d'une seule pièce :
+    // un tel prix est une erreur de saisie → pièce × nombre de pièces.
+    if (factor > 1) {
+      let fixed = false
+      for (const t of PRICE_TIERS) {
+        if (own[t] > 0 && base[t] > 0 && own[t] <= base[t]) {
+          own[t] = Number((base[t] * factor).toFixed(2))
+          fixed = true
+        }
+      }
+      return { ...own, proposed: fixed }
+    }
+    return { ...own, proposed: false }
+  }
   const out = {} as TierPrices
   for (const t of PRICE_TIERS) out[t] = Number((base[t] * factor).toFixed(2))
   return { ...out, proposed: factor !== 1 }

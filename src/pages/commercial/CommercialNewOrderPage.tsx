@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
-import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon } from 'lucide-react'
+import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon, MessageCircle, ChevronDown } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch, recordMatches, searchMatches } from '../../utils/searchNormalize'
 import ListSearchInput from '../../components/ListSearchInput'
@@ -13,12 +13,15 @@ import {
   allowsDecimalQuantity,
   availableSaleUnits,
   normalizeUnitType,
+  piecesPerSaleUnit,
   pricesForSaleUnit,
   tierPricesOf,
   unitLabel,
 } from '../../utils/units'
 import { isProductCacheFresh, onProductsChanged } from '../../lib/productSync'
-import { SALE_UNIT_ICONS } from '../../components/SaleUnitsEditor'
+import CategoryChips from '../../components/commercial/CategoryChips'
+import PromoProgress from '../../components/commercial/PromoProgress'
+import OrderProductCard from '../../components/commercial/OrderProductCard'
 
 const PAGE_SIZE = 60
 
@@ -60,6 +63,7 @@ interface Client {
   id: string
   company_name_ar: string
   subscription_tier: string
+  contact_person_phone?: string | null
 }
 
 interface Promotion {
@@ -149,6 +153,8 @@ export default function CommercialNewOrderPage() {
   const [submitting, setSubmitting] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  // Unité affichée sur chaque carte produit (carton, pièce, kilo…)
+  const [cardUnits, setCardUnits] = useState<Record<string, string>>({})
   const [showClientModal, setShowClientModal] = useState(false)
   const [clientSearch, setClientSearch] = useState('')
   const [showCreateClientModal, setShowCreateClientModal] = useState(false)
@@ -545,6 +551,10 @@ export default function CommercialNewOrderPage() {
 
     const saleUnit = normalizeUnitType(unit || defaultUnitOf(product))
     const price = getPriceForTier(product, selectedClient.subscription_tier, saleUnit)
+    if (!(price > 0)) {
+      alert(`ثمن ${product.name_ar} (${unitLabel(saleUnit)}) غير محدد. يرجى إخبار المسؤول.`)
+      return
+    }
     const key = lineKey({ id: product.id, sale_unit: saleUnit })
     const existingItem = cart.find(item => !item.is_gift && lineKey(item) === key)
 
@@ -922,96 +932,102 @@ export default function CommercialNewOrderPage() {
   useEffect(() => { setVisibleCount(PAGE_SIZE) }, [searchQuery, selectedCategory])
 
   const displayedProducts = useMemo(() => filteredProducts.slice(0, visibleCount), [filteredProducts, visibleCount])
+  const categoryCounts = useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const p of products) if (p.category_id) out[p.category_id] = (out[p.category_id] || 0) + 1
+    return out
+  }, [products])
+
   const hasMore = visibleCount < filteredProducts.length
   const loadMore = useCallback(() => setVisibleCount(prev => prev + PAGE_SIZE), [])
 
   return (
     <div className="min-h-screen bg-gray-50" dir="rtl">
       {/* Header */}
-      <div ref={headerRef} className="bg-gradient-to-r from-green-600 to-green-700 text-white p-4 shadow-lg sticky top-0 z-30">
-        <div className="flex items-center gap-4">
+      <div ref={headerRef} className="bg-white text-gray-800 px-3 py-2.5 shadow-sm sticky top-0 z-30 border-b border-gray-100">
+        <div className="flex items-center gap-2">
           <button
             onClick={() => goBack(navigate, '/commercial/orders')}
-            className="p-2 hover:bg-white/20 rounded-lg transition-colors"
+            className="p-2 rounded-full hover:bg-gray-100 transition-colors"
+            aria-label="رجوع"
           >
-            <ArrowLeft size={24} />
+            <ArrowLeft size={22} />
           </button>
-          <div className="flex-1">
-            <h1 className="text-xl font-bold">طلب جديد</h1>
-            <p className="text-green-100 text-sm">
-              {selectedClient ? selectedClient.company_name_ar : 'اختر العميل'}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Client Selection */}
-      <div className="bg-white border-b p-4">
-        <div className="flex gap-3">
           <button
+            type="button"
             onClick={() => setShowClientModal(true)}
-            className="flex-1 bg-blue-50 border-2 border-blue-200 rounded-lg p-4 flex items-center justify-between hover:bg-blue-100 transition-colors"
+            className="flex-1 min-w-0 flex items-center gap-2 rounded-2xl bg-gray-50 border border-gray-100 px-3 py-1.5 text-right"
           >
-            <div className="flex items-center gap-3">
-              <User className="text-blue-600" size={24} />
-              <div className="text-right">
-                <p className="text-sm text-gray-600">العميل</p>
-                <p className="font-bold text-gray-800">
-                  {selectedClient ? selectedClient.company_name_ar : 'اختر العميل'}
-                </p>
-              </div>
-            </div>
-            {selectedClient && (
-              <div className="bg-blue-600 text-white px-3 py-1 rounded-full text-sm font-medium">
-                {selectedClient.subscription_tier}
-              </div>
+            <User size={20} className="text-emerald-600 flex-shrink-0" />
+            <span className="flex-1 min-w-0">
+              <span className="block text-[11px] text-gray-500">طلب جديد · العميل</span>
+              <span className="block font-bold text-sm truncate">{selectedClient ? selectedClient.company_name_ar : 'اختر العميل'}</span>
+            </span>
+            {selectedClient?.subscription_tier && (
+              <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-xs font-bold">{selectedClient.subscription_tier}</span>
             )}
+            <ChevronDown size={16} className="text-gray-400" />
           </button>
-          
           <button
+            type="button"
             onClick={() => setShowCreateClientModal(true)}
-            className="bg-green-600 text-white border-2 border-green-600 rounded-lg p-4 hover:bg-green-700 transition-colors flex items-center justify-center"
+            className="w-10 h-10 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center"
             title="إضافة عميل جديد"
           >
-            <Plus size={24} />
+            <Plus size={20} />
+          </button>
+          {selectedClient?.contact_person_phone && (
+            <a
+              href={`https://wa.me/${String(selectedClient.contact_person_phone).replace(/\D/g, '').replace(/^0/, '212')}`}
+              target="_blank"
+              rel="noreferrer"
+              className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center"
+              title="واتساب العميل"
+            >
+              <MessageCircle size={20} />
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => cart.length > 0 && setShowCartSummary(v => !v)}
+            className="relative w-10 h-10 rounded-full hover:bg-gray-100 flex items-center justify-center"
+            title="السلة"
+          >
+            <ShoppingCart size={22} />
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[11px] font-bold text-gray-900 flex items-center justify-center">
+              {cart.length}
+            </span>
           </button>
         </div>
       </div>
 
       {/* Products Search - sticky */}
-      <div className="sticky z-20 bg-white border-b p-4 shadow-sm" style={{ top: headerHeight }}>
+      <div className="sticky z-20 bg-white px-3 pt-2 pb-2 shadow-sm" style={{ top: headerHeight }}>
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-green-500 focus:outline-none"
-          placeholder="ابحث عن منتج..."
+          className="w-full px-4 py-2.5 bg-gray-100 border border-transparent rounded-full focus:bg-white focus:border-emerald-400 focus:outline-none"
+          placeholder="🔍 ابحث عن منتج..."
         />
       </div>
 
-      {/* Categories Filter */}
-      <div className="bg-white border-b p-3 shadow-sm">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-gray-700 whitespace-nowrap">العائلات:</span>
-          <select
-            value={selectedCategory ?? '__all__'}
-            onChange={(e) => {
-              const value = e.target.value
-              setSelectedCategory(value === '__all__' ? null : value)
-            }}
-            className="flex-1 max-w-md px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:border-green-500 focus:outline-none"
-          >
-            <option value="__all__">الكل ({products.length})</option>
-            {categories.map((category) => {
-              const count = products.filter((p) => p.category_id === category.id).length
-              return (
-                <option key={category.id} value={category.id}>
-                  {category.name_ar} ({count})
-                </option>
-              )
-            })}
-          </select>
-        </div>
+      {/* Barre de remise (promotions globales) */}
+      <PromoProgress
+        quantity={cart.reduce((sum, item) => sum + (item.is_gift ? 0 : item.quantity), 0)}
+        steps={activePromotions
+          .filter(p => p.scope === 'global' && p.type === 'discount')
+          .map(p => ({ min: Number(p.min_quantity) || 0, percent: Number(p.discount_percent) || 0 }))}
+      />
+
+      {/* Familles */}
+      <div className="bg-white border-b border-gray-100">
+        <CategoryChips
+          categories={categories}
+          selected={selectedCategory}
+          onSelect={setSelectedCategory}
+          counts={categoryCounts}
+        />
       </div>
 
       {/* Active Promotions Banner */}
@@ -1093,142 +1109,60 @@ export default function CommercialNewOrderPage() {
       )}
 
       {/* Products Grid - Card View */}
-      <div className="p-4 pb-32">
+      <div className="p-3 pb-32">
         {loading ? (
           <div className="text-center py-12 text-gray-500">جاري التحميل...</div>
         ) : filteredProducts.length === 0 ? (
           <div className="text-center py-12 text-gray-500">لا توجد منتجات</div>
         ) : (
           <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {displayedProducts.map((product) => {
               const tier = selectedClient?.subscription_tier || 'E'
-              const defaultUnit = defaultUnitOf(product)
-              const otherUnits = saleUnitsOf(product).filter(u => u !== defaultUnit)
-              const price = getPriceForTier(product, tier, defaultUnit)
-              const inCart = cart.find(item => !item.is_gift && lineKey(item) === lineKey({ id: product.id, sale_unit: defaultUnit }))
+              const variants = product.product_variants || []
+              const unitList = saleUnitsOf(product)
+              // Par défaut le carton (vente en gros), sinon l'unité de base
+              const fallbackUnit = unitList.includes('carton') ? 'carton' : defaultUnitOf(product)
+              const shownUnit = unitList.includes(cardUnits[product.id]) ? cardUnits[product.id] : fallbackUnit
+              const units = unitList.map(un => ({
+                unit: un,
+                price: getPriceForTier(product, tier, un),
+                pieces: piecesPerSaleUnit(un, variants),
+              }))
+              const inCart = cart.find(item => !item.is_gift && lineKey(item) === lineKey({ id: product.id, sale_unit: shownUnit }))
+              const promo = activePromotions.find(pr => pr.scope === 'product' && pr.product_id === product.id)
+              const promoText = promo
+                ? promo.type === 'discount' ? `خصم ${promo.discount_percent || 0}%` : 'فيه هدية'
+                : null
+              const guard = () => {
+                if (!selectedClient) {
+                  alert('الرجاء اختيار العميل أولاً')
+                  setShowClientModal(true)
+                  return false
+                }
+                if (product.stock === 0) {
+                  alert('المنتج غير متوفر في المخزون')
+                  return false
+                }
+                return true
+              }
               return (
-                <div key={product.id} className="bg-white rounded-xl shadow-sm overflow-hidden hover:shadow-lg transition-shadow border border-gray-100">
-                  {/* Product Image - Large */}
-                  <div className="bg-gray-50 aspect-square flex items-center justify-center overflow-hidden relative">
-                    {product.image_url ? (
-                      <img
-                        src={product.image_url}
-                        alt={product.name_ar}
-                        className="w-full h-full object-contain p-2"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <Package size={48} className="text-gray-300" />
-                    )}
-                    {product.stock === 0 && (
-                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                        <span className="text-white font-bold text-sm">نفذ المخزون</span>
-                      </div>
-                    )}
-                    {/* Stock indicator */}
-                    <div className={`absolute top-2 right-2 w-3 h-3 rounded-full ${
-                      product.stock > 10 ? 'bg-green-500' : product.stock > 0 ? 'bg-yellow-500' : 'bg-red-500'
-                    }`} />
-                  </div>
-
-                  {/* Product Info - Minimal */}
-                  <div className="p-3">
-                    <h3 className="font-semibold text-gray-800 text-sm mb-2 line-clamp-2 text-center">
-                      {product.name_ar}
-                    </h3>
-                    
-                    {/* Single Price Display */}
-                    <div className="text-center mb-3">
-                      <p className="text-lg font-bold text-green-600">
-                        {price.toFixed(2)} MAD
-                        {defaultUnit !== 'unit' && <span className="text-xs text-gray-500 font-normal"> / {unitLabel(defaultUnit)}</span>}
-                      </p>
-                    </div>
-
-                    {/* Autres unités de vente : carton, kilo… avec leur prix */}
-                    {otherUnits.length > 0 && (
-                      <div className="mb-2 grid grid-cols-2 gap-1">
-                        {otherUnits.map(unit => {
-                          const Icon = SALE_UNIT_ICONS[unit]
-                          const qty = cart.find(item => !item.is_gift && lineKey(item) === lineKey({ id: product.id, sale_unit: unit }))?.quantity
-                          return (
-                            <button
-                              key={unit}
-                              type="button"
-                              onClick={() => {
-                                if (!selectedClient) {
-                                  alert('الرجاء اختيار العميل أولاً')
-                                  setShowClientModal(true)
-                                  return
-                                }
-                                if (product.stock === 0) {
-                                  alert('المنتج غير متوفر في المخزون')
-                                  return
-                                }
-                                addToCart(product, unit)
-                              }}
-                              disabled={product.stock === 0}
-                              className="flex flex-col items-center rounded-lg border border-green-200 bg-green-50 px-1 py-1 text-[11px] font-bold text-green-800 hover:bg-green-100 disabled:opacity-50"
-                            >
-                              <span className="flex items-center gap-1">
-                                {Icon && <Icon size={13} />}
-                                {unitLabel(unit)}
-                                {qty ? <span className="rounded bg-green-600 px-1 text-white">{qty}</span> : null}
-                              </span>
-                              <span>{getPriceForTier(product, tier, unit).toFixed(2)}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
-
-                    {/* Add to Cart Button */}
-                    {inCart ? (
-                      <div className="flex items-center gap-1 bg-green-50 rounded-lg p-2">
-                        <button
-                          onClick={() => updateQuantity(lineKey(inCart), -1)}
-                          className="flex-1 bg-red-100 text-red-600 p-1 rounded hover:bg-red-200 text-sm font-bold"
-                        >
-                          <Minus size={16} className="mx-auto" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openQuantityPad(inCart)}
-                          className="flex-1 text-center font-bold text-sm text-gray-800 hover:text-green-700"
-                          title="تعديل الكمية"
-                        >
-                          {inCart.quantity}
-                        </button>
-                        <button
-                          onClick={() => updateQuantity(lineKey(inCart), 1)}
-                          className="flex-1 bg-green-100 text-green-600 p-1 rounded hover:bg-green-200 text-sm font-bold"
-                        >
-                          <Plus size={16} className="mx-auto" />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          if (!selectedClient) {
-                            alert('الرجاء اختيار العميل أولاً')
-                            setShowClientModal(true)
-                            return
-                          }
-                          if (product.stock === 0) {
-                            alert('المنتج غير متوفر في المخزون')
-                            return
-                          }
-                          addToCart(product, defaultUnit)
-                        }}
-                        disabled={product.stock === 0}
-                        className="w-full bg-green-600 text-white py-2 rounded-lg font-bold hover:bg-green-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed text-sm"
-                      >
-                        إضافة للطلب
-                      </button>
-                    )}
-                  </div>
-                </div>
+                <OrderProductCard
+                  key={product.id}
+                  name={product.name_ar}
+                  imageUrl={product.image_url}
+                  outOfStock={product.stock === 0}
+                  units={units}
+                  selectedUnit={shownUnit}
+                  onSelectUnit={(un) => setCardUnits(prev => ({ ...prev, [product.id]: un }))}
+                  piecePrice={unitList.includes('unit') ? getPriceForTier(product, tier, 'unit') : 0}
+                  promoText={promoText}
+                  inCartQty={inCart?.quantity || 0}
+                  onAdd={() => { if (guard()) addToCart(product, shownUnit) }}
+                  onInc={() => inCart && updateQuantity(lineKey(inCart), 1)}
+                  onDec={() => inCart && updateQuantity(lineKey(inCart), -1)}
+                  onEditQty={() => inCart && openQuantityPad(inCart)}
+                />
               )
             })}
           </div>
