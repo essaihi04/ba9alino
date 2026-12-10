@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
+import QuickLinks from '../components/QuickLinks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { syncReferenceStock } from '../lib/stockMovements'
@@ -3854,6 +3855,11 @@ ${stockErr?.message || stockErr}`)
             )}
           </div>
         </div>
+
+        {/* Raccourcis (admin) : produits, achats, dettes… les pages ouvertes le
+            plus souvent depuis la caisse, sans repasser par l'accueil. Le ticket
+            en cours est sauvegardé automatiquement. */}
+        {!isEmployeeMode && <QuickLinks compact className="mb-2 pb-1" />}
 
         {/* Catégories */}
         <div className="mb-2">

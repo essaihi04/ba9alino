@@ -1,6 +1,7 @@
 import { useEffect, useRef, lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useScrollMemory } from './lib/pageState'
+import { recordPageVisit } from './lib/pageUsage'
 import { useAuthStore } from './store/auth'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
@@ -142,6 +143,17 @@ function RoutePersistence() {
   return null
 }
 
+// Historique d'ouverture des pages admin : nourrit la barre de raccourcis
+function PageUsageTracker() {
+  const { pathname } = useLocation()
+  const prevRef = useRef<string | null>(null)
+  useEffect(() => {
+    recordPageVisit(prevRef.current, pathname)
+    prevRef.current = pathname
+  }, [pathname])
+  return null
+}
+
 // Position de défilement de la fenêtre (écrans commercial / employé, sans
 // Layout) mémorisée par page et restaurée au retour.
 function WindowScrollMemory() {
@@ -160,6 +172,7 @@ function App() {
     <Router>
       <RoutePersistence />
       <WindowScrollMemory />
+      <PageUsageTracker />
       <AutoInputPad />
       <Suspense fallback={<PageLoading />}>
       <Routes>

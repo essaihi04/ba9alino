@@ -1,28 +1,11 @@
 import { type ReactNode, useRef } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import {
-  LogOut,
-  FileText,
-  ShoppingCart,
-  Package,
-  Box,
-  Users,
-  Settings,
-  BarChart3,
-  Boxes,
-  Banknote,
-  DollarSign,
-  ArrowRight,
-  CreditCard,
-  Building,
-  TrendingDown,
-  UserCheck,
-  Warehouse,
-  Key,
-} from 'lucide-react'
+import { LogOut, Settings, ArrowRight } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
 import { clearActiveProfile } from '../lib/activeProfile'
 import { goBack } from '../lib/navigation'
+import { ADMIN_MENU } from '../lib/adminMenu'
+import QuickLinks from './QuickLinks'
 import { useScrollMemory } from '../lib/pageState'
 
 interface LayoutProps {
@@ -41,28 +24,7 @@ export default function Layout({ children }: LayoutProps) {
     navigate('/login')
   }
 
-  const menuItems = [
-    { label: 'لوحة التحكم', path: '/dashboard', icon: BarChart3, color: 'text-indigo-600' },
-    { label: 'كايس', path: '/pos', icon: ShoppingCart, color: 'text-green-600' },
-    { label: 'المبيعات', path: '/invoices', icon: FileText, color: 'text-blue-600' },
-    { label: 'الطلبات', path: '/orders', icon: FileText, color: 'text-indigo-600' },
-    { label: 'الديون', path: '/credits', icon: DollarSign, color: 'text-red-600' },
-    { label: 'أرصدة لمزود', path: '/supplier-credits', icon: CreditCard, color: 'text-purple-600' },
-    { label: 'المصاريف', path: '/expenses', icon: TrendingDown, color: 'text-red-600' },
-    { label: 'الأداء', path: '/payments', icon: Banknote, color: 'text-emerald-600' },
-    { label: 'الموظفين', path: '/employees', icon: UserCheck, color: 'text-indigo-600' },
-    { label: 'إحصائيات البائعين', path: '/seller-stats', icon: BarChart3, color: 'text-purple-600' },
-    { label: 'الحسابات', path: '/user-accounts', icon: Key, color: 'text-red-600' },
-    { label: 'المنتوجات', path: '/products', icon: Package, color: 'text-purple-600' },
-    { label: 'العائلات', path: '/families', icon: Box, color: 'text-purple-600' },
-    { label: 'المخازن', path: '/warehouses', icon: Warehouse, color: 'text-blue-600' },
-    { label: 'المخزون', path: '/stock', icon: Boxes, color: 'text-teal-600' },
-    { label: 'نقل المخزون', path: '/stock-transfers', icon: ArrowRight, color: 'text-orange-600' },
-    { label: 'لشرا', path: '/purchases', icon: Boxes, color: 'text-orange-600' },
-    { label: 'لمزود', path: '/suppliers', icon: Building, color: 'text-gray-600' },
-    { label: 'الزبناء', path: '/clients', icon: Users, color: 'text-cyan-600' },
-    { label: 'العروض', path: '/promotions', icon: BarChart3, color: 'text-emerald-600' },
-  ]
+  const menuItems = ADMIN_MENU
 
   const isDashboard = location.pathname === '/'
   const isPOS = location.pathname === '/pos'
@@ -95,6 +57,8 @@ export default function Layout({ children }: LayoutProps) {
                 className="h-8 w-auto object-contain"
               />
             </div>
+            {/* Raccourcis vers les pages ouvertes le plus souvent depuis celle-ci */}
+            {!isDashboard && <QuickLinks className="hidden md:flex flex-1 min-w-0 mx-3" />}
             <div className="flex items-center gap-2">
               <button
                 onClick={() => navigate('/profile')}
