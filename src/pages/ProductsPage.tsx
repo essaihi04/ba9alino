@@ -2299,9 +2299,19 @@ export default function ProductsPage() {
                   return (
                     <tr
                       key={product.id}
-                      className="border-b hover:bg-purple-50 transition-colors"
+                      // Clic sur la ligne = ouvrir la modification du produit.
+                      // Les champs de prix, la case à cocher et les boutons gardent
+                      // leur propre comportement (pas d'ouverture).
+                      onClick={(e) => {
+                        const target = e.target as HTMLElement
+                        if (target.closest('input, button, select, textarea, a, label, [data-no-row-click]')) return
+                        if (window.getSelection()?.toString()) return
+                        openEditModal(product)
+                      }}
+                      title="اضغط لتعديل المنتج"
+                      className="border-b hover:bg-purple-50 transition-colors cursor-pointer"
                     >
-                      <td className="p-2">
+                      <td className="p-2" data-no-row-click>
                         <input
                           type="checkbox"
                           checked={selectedProductIds.has(product.id)}
@@ -2324,7 +2334,7 @@ export default function ProductsPage() {
                         </div>
                       </td>
                       <td className="p-2 max-w-[200px]">
-                        <div className="font-medium text-gray-900 text-sm truncate" title={product.name_ar}>{product.name_ar}</div>
+                        <div className="font-medium text-purple-700 hover:underline text-sm truncate" title={product.name_ar}>{product.name_ar}</div>
                       </td>
                       <td className="p-2 text-gray-600 text-xs">{product.sku}</td>
                       <td className="p-2">
