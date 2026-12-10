@@ -1483,6 +1483,13 @@ export default function ProductsPage() {
     setPrimaryVariants([...primaryVariants, newVariant])
   }
 
+  // Déclarée AVANT baseUnitCostFor, appelée pendant l'affichage (sinon :
+  // « Cannot access before initialization » et la page Produits plante).
+  const parsePrice = (value: string) => {
+    const n = Number(value)
+    return Number.isFinite(n) ? n : 0
+  }
+
   // Prix d'achat d'UNE unité de base (pièce, sinon kilo / litre) : celui de
   // l'unité enregistré par les achats, sinon le coût moyen × facteur de stock.
   const baseUnitCostFor = (rows: ProductVariant[]) => {
@@ -1528,11 +1535,6 @@ export default function ProductsPage() {
 
   const lowStockCount = products.filter(p => p.stock < 10).length
   const outOfStockCount = products.filter(p => p.stock === 0).length
-
-  const parsePrice = (value: string) => {
-    const n = Number(value)
-    return Number.isFinite(n) ? n : 0
-  }
 
   // Code-barres optionnel : on renvoie null si vide pour ne pas violer la
   // contrainte UNIQUE (plusieurs '' entreraient en collision).
