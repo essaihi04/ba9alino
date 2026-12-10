@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePageState } from '../lib/pageState'
+import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -103,6 +104,8 @@ export default function InvoicesPage() {
   const [filterPeriod, setFilterPeriod] = usePageState<string>('filterPeriod', 'all')
   const [dateFrom, setDateFrom] = usePageState('dateFrom', '')
   const [dateTo, setDateTo] = usePageState('dateTo', '')
+  // Bon consulté dans le panneau latéral (rouvert au retour sur la page)
+  const [panelInvoiceId, setPanelInvoiceId] = usePageState<string | null>('panelInvoiceId', null)
   // Rapport de période : s'ouvre quand on choisit une date ou une période
   const [showPeriodReport, setShowPeriodReport] = useState(false)
   const periodTouchedRef = useRef(false)
@@ -851,7 +854,12 @@ export default function InvoicesPage() {
                 {filteredInvoices.map((invoice) => (
                   <tr
                     key={invoice.id}
-                    className="border-b hover:bg-blue-50 transition-colors"
+                    onClick={(e) => {
+                      // Clic sur la ligne = consulter le bon (pas sur les boutons)
+                      if ((e.target as HTMLElement).closest('button, a, input, select, label')) return
+                      setPanelInvoiceId(invoice.id)
+                    }}
+                    className={`border-b hover:bg-blue-50 transition-colors cursor-pointer ${panelInvoiceId === invoice.id ? 'bg-blue-100' : ''}`}
                   >
                     <td className="px-2 py-3">
                       <span className="font-bold text-gray-800 truncate block">
@@ -910,9 +918,7 @@ export default function InvoicesPage() {
                     <td className="px-2 py-3">
                       <div className="flex gap-1">
                         <button
-                          onClick={() => {
-                            navigate(`/invoices/${invoice.id}/edit`)
-                          }}
+                          onClick={() => setPanelInvoiceId(invoice.id)}
                           className="bg-blue-100 hover:bg-blue-200 text-blue-700 p-1.5 rounded-lg transition-colors"
                           title="عرض الفاتورة"
                         >
@@ -1324,6 +1330,42 @@ export default function InvoicesPage() {
           onClose={() => setShowPeriodReport(false)}
         />
       )}
+      {panelInvoiceId && (() => {
+        const panelInvoice = invoices.find(inv => inv.id === panelInvoiceId) || null
+        const nav = bonNavigation(filteredInvoices.map(inv => inv.id), panelInvoiceId, setPanelInvoiceId)
+        return (
+          <BonSidePanel
+            kind="invoice"
+            id={panelInvoiceId}
+            onClose={() => setPanelInvoiceId(null)}
+            {...nav}
+            actions={
+              <>
+                <button
+                  onClick={() => navigate(`/invoices/${panelInvoiceId}/edit`)}
+                  className="flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                >
+                  <Eye size={16} /> الصفحة الكاملة / طباعة
+                </button>
+                {panelInvoice && remaining(panelInvoice) > 0 && (
+                  <button
+                    onClick={() => {
+                      setPaymentInvoice(panelInvoice)
+                      setPaymentAmount('')
+                      setPaymentMethod('cash')
+                      setPanelInvoiceId(null)
+                      setShowPaymentModal(true)
+                    }}
+                    className="flex items-center gap-1 bg-purple-600 hover:bg-purple-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <DollarSign size={16} /> إضافة دفعة
+                  </button>
+                )}
+              </>
+            }
+          />
+        )
+      })()}
     </div>
   )
 }

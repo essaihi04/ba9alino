@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
+import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer, User } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -119,6 +120,8 @@ export default function OrdersPage() {
   const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
   const [filterPayment, setFilterPayment] = usePageState<string>('filterPayment', 'all')
   const [dateRange, setDateRange] = usePageState('dateRange', { start: '', end: '' })
+  // Commande consultée dans le panneau latéral (rouverte au retour sur la page)
+  const [panelOrderId, setPanelOrderId] = usePageState<string | null>('panelOrderId', null)
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [showDetailsModal, setShowDetailsModal] = useState(false)
   const [showStatusModal, setShowStatusModal] = useState(false)
@@ -2694,7 +2697,15 @@ export default function OrdersPage() {
                 </tr>
               ) : (
                 paginatedOrders.map((order) => (
-                  <tr key={order.id} className="hover:bg-gray-50">
+                  <tr
+                    key={order.id}
+                    onClick={(e) => {
+                      // Clic sur la ligne = consulter la commande (pas sur la case / les boutons)
+                      if ((e.target as HTMLElement).closest('button, a, input, select, label')) return
+                      setPanelOrderId(order.id)
+                    }}
+                    className={`hover:bg-gray-50 cursor-pointer ${panelOrderId === order.id ? 'bg-blue-50' : ''}`}
+                  >
                     <td className="px-2 py-2">
                       <input
                         type="checkbox"
@@ -3841,6 +3852,42 @@ export default function OrdersPage() {
         </div>
       )}
       {inputPad.Modal}
+      {panelOrderId && (() => {
+        const panelOrder = orders.find(o => o.id === panelOrderId) || null
+        const nav = bonNavigation(filteredOrders.map(o => o.id), panelOrderId, setPanelOrderId)
+        return (
+          <BonSidePanel
+            kind="order"
+            id={panelOrderId}
+            onClose={() => setPanelOrderId(null)}
+            {...nav}
+            actions={panelOrder ? (
+              <>
+                {panelOrder.status !== 'cancelled' && (
+                  <button
+                    onClick={() => editOrderInPOS(panelOrder)}
+                    className="flex items-center gap-1 bg-orange-600 hover:bg-orange-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <Receipt size={16} /> تعديل في الكايس
+                  </button>
+                )}
+                <button
+                  onClick={() => printOrderTicket(panelOrder)}
+                  className="flex items-center gap-1 bg-gray-700 hover:bg-gray-800 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                >
+                  <Printer size={16} /> طباعة
+                </button>
+                <button
+                  onClick={() => openOrderInvoice(panelOrder)}
+                  className="flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                >
+                  <FileText size={16} /> فتح الفاتورة
+                </button>
+              </>
+            ) : undefined}
+          />
+        )
+      })()}
     </div>
   )
 }

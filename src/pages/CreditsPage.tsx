@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { usePageState } from '../lib/pageState'
+import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, CreditCard, Eye, ArrowRight, CheckCircle, Search, Filter, ShoppingCart, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -92,6 +93,10 @@ export default function CreditsPage() {
   const [periodFilter, setPeriodFilter] = usePageState<'all' | 'today' | '7days' | '30days' | 'month' | 'custom'>('periodFilter', 'all')
   const [dateFrom, setDateFrom] = usePageState('dateFrom', '')
   const [dateTo, setDateTo] = usePageState('dateTo', '')
+  // Bon consulté dans le panneau latéral, et la liste (filtrée) dans laquelle
+  // on navigue avec précédent / suivant
+  const [panelInvoiceId, setPanelInvoiceId] = usePageState<string | null>('panelInvoiceId', null)
+  const [panelInvoiceIds, setPanelInvoiceIds] = usePageState<string[]>('panelInvoiceIds', [])
 
   useEffect(() => {
     loadCredits()
@@ -484,9 +489,11 @@ export default function CreditsPage() {
     setShowPaymentModal(true)
   }
 
-  const handleInvoiceClick = (invoice: InvoiceWithPayments) => {
-    setSelectedInvoice(invoice)
-    setShowPaymentHistory(true)
+  // Ouvre le bon dans le panneau latéral (par-dessus la fiche client) au lieu
+  // d'une fenêtre qui ne montrait que les paiements.
+  const handleInvoiceClick = (invoice: InvoiceWithPayments, listIds?: string[]) => {
+    setPanelInvoiceIds(listIds && listIds.length ? listIds : [invoice.id])
+    setPanelInvoiceId(invoice.id)
   }
 
   const openInvoiceInPOS = (invoice: InvoiceWithPayments) => {
@@ -1373,7 +1380,7 @@ export default function CreditsPage() {
                       return (
                         <div
                           key={invoice.id}
-                          onClick={() => handleInvoiceClick(invoice)}
+                          onClick={() => handleInvoiceClick(invoice, filtered.map(inv => inv.id))}
                           className={`border rounded-lg p-2 transition-shadow cursor-pointer hover:shadow-md ${style.border}`}
                         >
                           <div className="flex items-center justify-between gap-1 mb-1">
@@ -1416,6 +1423,48 @@ export default function CreditsPage() {
           </div>
         </div>
       )}
+
+      {panelInvoiceId && (() => {
+        const panelInvoice = clientInvoices.find(inv => inv.id === panelInvoiceId)
+          || creditInvoices.find(inv => inv.id === panelInvoiceId)
+          || null
+        const nav = bonNavigation(panelInvoiceIds, panelInvoiceId, setPanelInvoiceId)
+        return (
+          <BonSidePanel
+            kind="invoice"
+            id={panelInvoiceId}
+            elevated
+            onClose={() => setPanelInvoiceId(null)}
+            {...nav}
+            actions={
+              <>
+                {panelInvoice && (
+                  <button
+                    onClick={() => openInvoiceInPOS(panelInvoice)}
+                    className="flex items-center gap-1 bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <ShoppingCart size={16} /> تعديل في الكايس
+                  </button>
+                )}
+                {selectedClient && (
+                  <button
+                    onClick={() => { setPanelInvoiceId(null); openPaymentModal(selectedClient) }}
+                    className="flex items-center gap-1 bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <Wallet size={16} /> تسجيل دفعة
+                  </button>
+                )}
+                <button
+                  onClick={() => navigate(`/invoices/${panelInvoiceId}/edit`)}
+                  className="flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                >
+                  <Eye size={16} /> الصفحة الكاملة / طباعة
+                </button>
+              </>
+            }
+          />
+        )
+      })()}
 
       {/* Modal d'enregistrement d'une dette (paiement réparti FIFO) */}
       {showPaymentModal && paymentClient && (
