@@ -19,7 +19,7 @@ interface Props {
   units: CardUnit[]
   selectedUnit: string
   onSelectUnit: (unit: string) => void
-  /** Prix d'une pièce (pour « ثمن الوحدة »). */
+  /** Prix d'une pièce (pour « ثمن 1 pièce »). */
   piecePrice: number
   promoText?: string | null
   inCartQty: number
@@ -92,12 +92,12 @@ export default function OrderProductCard(props: Props) {
               <div className="bg-amber-50 rounded-xl px-2 py-1.5 flex items-center gap-1.5">
                 <Gift size={20} className="text-amber-500 flex-shrink-0" />
                 <span className="text-lg font-extrabold text-gray-800">{current.pieces}</span>
-                <span className="text-[11px] font-bold text-gray-600 leading-tight">وحدة في ال{unitLabel(current.unit)}</span>
+                <span className="text-[11px] font-bold text-gray-600 leading-tight">pièce في ال{unitLabel(current.unit)}</span>
               </div>
               <div className="bg-emerald-50 rounded-xl px-2 py-1.5 flex items-center gap-1.5">
                 <Coins size={20} className="text-amber-500 flex-shrink-0" />
                 <span className="text-sm font-extrabold text-gray-800 whitespace-nowrap">{money(piecePrice || current.price / current.pieces)}</span>
-                <span className="text-[11px] font-bold text-gray-600 leading-tight">ثمن الوحدة</span>
+                <span className="text-[11px] font-bold text-gray-600 leading-tight">ثمن 1 pièce</span>
               </div>
             </div>
           )}

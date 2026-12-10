@@ -660,7 +660,7 @@ export default function ProductsPage() {
   const parseSizeToVariantFields = (size?: string): { unit_type: string; quantity_contained: number; variant_name: string } => {
     const raw = String(size || '').trim()
     if (!raw) {
-      return { unit_type: 'unit', quantity_contained: 1, variant_name: 'وحدة' }
+      return { unit_type: 'unit', quantity_contained: 1, variant_name: 'pièce' }
     }
 
     const formatQtyAr = (n: number) => {

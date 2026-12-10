@@ -289,7 +289,7 @@ export default function EmployeeAddProductPage() {
       // Pré-remplir un variant par défaut
       if (variants.length === 0) {
         setVariants([{
-          variant_name: 'وحدة',
+          variant_name: 'pièce',
           unit_type: 'unit',
           quantity_contained: 1,
           purchase_price: 0,
@@ -457,7 +457,7 @@ export default function EmployeeAddProductPage() {
   }
 
   const unitTypes = [
-    { value: 'unit', label: 'وحدة' },
+    { value: 'unit', label: 'pièce' },
     { value: 'kg', label: 'كيلو' },
     { value: 'litre', label: 'لتر' },
     { value: 'carton', label: 'كرتون' },

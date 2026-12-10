@@ -208,7 +208,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
     if (!productId) return
     setError(null)
     if (packBuy && !(buyContent > 1)) {
-      setError(`أدخل عدد ${buyUnit === 'sac' ? 'الكيلوات' : 'الوحدات'} في ${unitLabel(buyUnit)}`)
+      setError(`أدخل عدد ${buyUnit === 'sac' ? 'الكيلوات' : 'pièces'} في ${unitLabel(buyUnit)}`)
       return
     }
     // La pièce « virtuelle » n'a pas besoin d'exister en base ; le kilo / litre oui.
@@ -292,7 +292,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
   }
 
   const unusedUnits = SALE_UNIT_TYPES.filter(u => !rows.some(r => normalizeUnitType(r.unit_type) === u))
-  const contentLabel = buyUnit === 'sac' ? 'كيلو' : 'وحدة'
+  const contentLabel = buyUnit === 'sac' ? 'كيلو' : 'pièce'
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-2" dir="rtl" onClick={onClose}>

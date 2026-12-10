@@ -13,7 +13,7 @@ export const UNIT_TYPE_LABELS: Record<UnitType, string> = {
   carton: 'كرتون',
   paquet: 'باكيت',
   sac: 'كيس',
-  unit: 'وحدة',
+  unit: 'pièce',
 }
 
 /** Unités qui contiennent d'autres unités (carton, paquet, sac). */
@@ -158,7 +158,7 @@ export const rememberPurchaseUnit = (productId: string, form: PurchaseUnitForm &
 export const SALE_UNIT_TYPES: UnitType[] = ['unit', 'carton', 'paquet', 'sac', 'kilo', 'litre']
 
 const UNIT_ALIASES: Record<string, UnitType> = {
-  unit: 'unit', piece: 'unit', 'pièce': 'unit', pc: 'unit', 'وحدة': 'unit',
+  unit: 'unit', piece: 'unit', 'pièce': 'unit', pc: 'unit', 'وحدة': 'unit', 'unité': 'unit', 'Pièce': 'unit',
   carton: 'carton', 'كرتون': 'carton',
   paquet: 'paquet', pack: 'paquet', 'باكيت': 'paquet',
   sac: 'sac', 'كيس': 'sac',
@@ -279,7 +279,7 @@ export const availableSaleUnits = (variants: PricedVariant[]): string[] => {
 
 /**
  * Exprime une quantité en unité de base avec les emballages du produit, du plus
- * grand au plus petit : 40 pièces avec un carton de 12 -> « 3 كرتون + 4 وحدة ».
+ * grand au plus petit : 40 pièces avec un carton de 12 -> « 3 كرتون + 4 pièce ».
  */
 export const splitInPacks = (
   baseQuantity: number,
@@ -302,4 +302,11 @@ export const splitInPacks = (
   }
   if (rest > 0 || out.length === 0) out.push({ unit: base, quantity: rest })
   return out
+}
+
+/** Nom de variante qui ne dit rien de plus que l'unité (« وحدة », « pièce », « unit », « افتراضي »…). */
+export const isPlainUnitName = (name?: string | null): boolean => {
+  const raw = String(name ?? '').trim()
+  if (!raw || raw === 'افتراضي' || /^\d+$/.test(raw)) return true
+  return (SALE_UNIT_TYPES as string[]).includes(normalizeUnitType(raw))
 }

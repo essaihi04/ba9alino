@@ -60,7 +60,7 @@ export default function SaleUnitsEditor({ rows, basePrices, baseCost, onChange, 
       <div>
         <div className="font-bold text-gray-800">وحدات البيع وأثمنتها</div>
         <p className="text-xs text-gray-500 mt-1">
-          كل وحدة لها ثمنها. ثمن الوحدة الواحدة هو ثمن المنتج أعلاه. الكرتون والباكيت والكيس: إذا تركت الثمن فارغًا، يُحسب تلقائيًا (ثمن الوحدة × العدد).
+          كل pièce لها ثمنها. ثمن 1 pièce هو ثمن المنتج أعلاه. الكرتون والباكيت والكيس: إذا تركت الثمن فارغًا، يُحسب تلقائيًا (ثمن 1 pièce × العدد).
         </p>
       </div>
 
@@ -111,7 +111,7 @@ export default function SaleUnitsEditor({ rows, basePrices, baseCost, onChange, 
             <div className="grid grid-cols-2 gap-2">
               {pack && (
                 <label className="block">
-                  <span className="block text-xs font-bold text-gray-600 mb-1">كم وحدة في {unitLabel(unit)}؟</span>
+                  <span className="block text-xs font-bold text-gray-600 mb-1">كم pièce في {unitLabel(unit)}؟</span>
                   <input
                     type="number"
                     min="1"
@@ -173,7 +173,7 @@ export default function SaleUnitsEditor({ rows, basePrices, baseCost, onChange, 
                     className="flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800"
                   >
                     <Sparkles size={14} />
-                    املأ الأثمنة تلقائيًا (ثمن الوحدة × {pieces})
+                    املأ الأثمنة تلقائيًا (ثمن 1 pièce × {pieces})
                   </button>
                 )}
               </>

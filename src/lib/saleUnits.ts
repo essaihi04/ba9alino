@@ -26,7 +26,7 @@ const cleanBarcode = (value: unknown): string | null => {
 /** Message d'erreur à afficher si une unité est incomplète, sinon null. */
 export const validateSaleUnits = (rows: SaleUnitRow[]): string | null => {
   const pack = rows.find(r => isPackUnit(normalizeUnitType(r.unit_type)) && !(Number(r.quantity_contained) > 1))
-  return pack ? `أدخل عدد الوحدات في ${unitLabel(pack.unit_type)}` : null
+  return pack ? `أدخل عدد pièces في ${unitLabel(pack.unit_type)}` : null
 }
 
 export async function saveSaleUnits({ productId, rows, primaryVariants, baseCost }: SaveSaleUnitsInput) {

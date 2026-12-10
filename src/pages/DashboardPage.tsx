@@ -541,7 +541,7 @@ export default function DashboardPage() {
             <div>
               <p className="font-bold text-orange-800">تنبيه المخزون</p>
               <p className="text-orange-700 text-sm">
-                لديك {stats.lowStockProducts} منتجات منخفضة المخزون (أقل من 10 وحدات)
+                لديك {stats.lowStockProducts} منتجات منخفضة المخزون (أقل من 10 pièces)
               </p>
             </div>
           </div>

@@ -40,8 +40,8 @@ interface Props {
 
 const UNIT_OPTIONS: Array<{ key: UnitType; icon: LucideIcon; hint: string }> = [
   { key: 'unit', icon: Milk, hint: 'قطعة واحدة' },
-  { key: 'carton', icon: Box, hint: 'فيه عدة وحدات' },
-  { key: 'paquet', icon: Package, hint: 'فيه عدة وحدات' },
+  { key: 'carton', icon: Box, hint: 'فيه عدة pièces' },
+  { key: 'paquet', icon: Package, hint: 'فيه عدة pièces' },
   { key: 'sac', icon: ShoppingBag, hint: 'خنشة / كيس' },
   { key: 'kilo', icon: Scale, hint: 'بالميزان' },
   { key: 'litre', icon: Droplet, hint: 'سائل' },
@@ -170,7 +170,7 @@ export function WeightField({
         <div className="flex items-start gap-1.5 rounded-lg bg-red-50 border border-red-200 p-2 text-[11px] text-red-700">
           <AlertTriangle size={14} className="shrink-0 mt-0.5" />
           <span>
-            {fmt(value, 3)} {baseLabel} لكل وحدة؟ إذا كان المقصود {fmt(value, 3)} {MEASURE_UNITS[smallest].label}
+            {fmt(value, 3)} {baseLabel} لكل pièce؟ إذا كان المقصود {fmt(value, 3)} {MEASURE_UNITS[smallest].label}
             {' '}
             <button
               type="button"
@@ -232,9 +232,9 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
     summary.push({
       icon: Warehouse,
       label: 'يدخل المخزون',
-      text: weightPerUnit !== 1 ? `${fmt(pieces)} وحدة = ${fmt(baseQty, 3)} كغ/لتر` : `${fmt(pieces)} وحدة`,
+      text: weightPerUnit !== 1 ? `${fmt(pieces)} pièces = ${fmt(baseQty, 3)} كغ/لتر` : `${fmt(pieces)} pièce`,
     })
-    summary.push({ icon: Coins, label: 'تكلفة الوحدة الواحدة', text: money(value.unit_price / unitsPerPack) })
+    summary.push({ icon: Coins, label: 'تكلفة 1 pièce', text: money(value.unit_price / unitsPerPack) })
     if (weightPerUnit !== 1 && baseQty > 0) {
       summary.push({ icon: Scale, label: 'تكلفة الكيلو / اللتر', text: money(total / baseQty) })
     }
@@ -244,13 +244,13 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
       const cartonContent = unitsPerPack * weightPerUnit
       summary.push({ icon: Box, label: 'عدد الكراتين', text: fmt(value.quantity / cartonContent) })
       summary.push({ icon: Coins, label: 'تكلفة الكرتون', text: money(value.unit_price * cartonContent) })
-      summary.push({ icon: Coins, label: 'تكلفة الوحدة الواحدة', text: money(value.unit_price * weightPerUnit) })
+      summary.push({ icon: Coins, label: 'تكلفة 1 pièce', text: money(value.unit_price * weightPerUnit) })
     } else if (bulkInSachet && value.weight_per_unit) {
       summary.push({ icon: ShoppingBag, label: 'عدد الأكياس', text: fmt(value.quantity / weightPerUnit) })
       summary.push({ icon: Coins, label: 'تكلفة الكيس', text: money(value.unit_price * weightPerUnit) })
     }
   } else {
-    summary.push({ icon: Warehouse, label: 'يدخل المخزون', text: `${fmt(value.quantity)} وحدة` })
+    summary.push({ icon: Warehouse, label: 'يدخل المخزون', text: `${fmt(value.quantity)} pièce` })
   }
 
   return (
@@ -295,12 +295,12 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
       {pack && (
         <div className="grid grid-cols-2 gap-3 rounded-xl bg-green-50 border border-green-100 p-3">
           <NumberField
-            label={`كم وحدة في ${PACK_WORD[unitType]}؟`}
+            label={`كم pièce في ${PACK_WORD[unitType]}؟`}
             display={fmt(unitsPerPack, 3)}
             missing={unitsMissing}
             onClick={() =>
               openPad({
-                title: `عدد الوحدات في ${PACK_WORD[unitType]}`,
+                title: `عدد pièces في ${PACK_WORD[unitType]}`,
                 mode: 'decimal',
                 dir: 'ltr',
                 initialValue: unitsMissing ? '' : unitsPerPack.toString(),
@@ -310,8 +310,8 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
             }
           />
           <WeightField
-            label="وزن الوحدة"
-            title="وزن أو سعة الوحدة الواحدة"
+            label="وزن 1 pièce"
+            title="وزن أو سعة 1 pièce"
             value={weightPerUnit}
             allowed={['kg', 'g', 'l', 'cl', 'ml']}
             onChange={(w) => set({ weight_per_unit: w })}
@@ -319,7 +319,7 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
           />
           <p className={`col-span-2 text-[11px] ${unitsMissing ? 'text-amber-700 font-bold' : 'text-gray-500'}`}>
             {unitsMissing
-              ? `أدخل عدد الوحدات في ${PACK_WORD[unitType]} مرة واحدة، وسيحفظه النظام للمرات القادمة.`
+              ? `أدخل عدد pièces في ${PACK_WORD[unitType]} مرة واحدة، وسيحفظه النظام للمرات القادمة.`
               : 'اترك الوزن 1 إذا كان المنتج يباع بالعدد فقط. لمنتج 100غ اختر «غ» واكتب 100.'}
           </p>
         </div>
@@ -350,11 +350,11 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
             <div className={`grid gap-3 ${bulkInCarton ? 'grid-cols-2' : 'grid-cols-1'}`}>
               {bulkInCarton && (
                 <NumberField
-                  label="كم وحدة في الكرتون؟"
+                  label="كم pièce في الكرتون؟"
                   display={fmt(unitsPerPack, 3)}
                   onClick={() =>
                     openPad({
-                      title: 'عدد الوحدات في الكرتون',
+                      title: 'عدد pièces في الكرتون',
                       mode: 'number',
                       dir: 'ltr',
                       initialValue: unitsPerPack.toString(),
@@ -366,8 +366,8 @@ export default function PurchaseLineForm({ value, onChange, openPad, suggestion,
               )}
               <WeightField
                 key={unitType}
-                label={bulkInCarton ? 'الوزن في كل وحدة' : 'الوزن في كل كيس'}
-                title={bulkInCarton ? 'وزن أو سعة كل وحدة داخل الكرتون' : 'وزن أو سعة كل كيس'}
+                label={bulkInCarton ? 'الوزن في كل pièce' : 'الوزن في كل كيس'}
+                title={bulkInCarton ? 'وزن أو سعة كل pièce داخل الكرتون' : 'وزن أو سعة كل كيس'}
                 value={weightPerUnit}
                 allowed={unitType === 'litre' ? ['l', 'cl', 'ml'] : ['kg', 'g']}
                 onChange={(w) => set({ weight_per_unit: w })}

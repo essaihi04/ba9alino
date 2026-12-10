@@ -75,7 +75,7 @@ const unitTypeOptions = [
   { value: 'carton', label: 'كرتون' },
   { value: 'paquet', label: 'باكيت' },
   { value: 'sac', label: 'كيس' },
-  { value: 'unit', label: 'وحدة' },
+  { value: 'unit', label: 'pièce' },
 ]
 
 const formatDate = (value?: string | null) => {

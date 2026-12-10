@@ -1086,7 +1086,7 @@ export default function InvoicesPage() {
                                         : 'bg-blue-500 text-white hover:bg-blue-600'
                                     }`}
                                   >
-                                    وحدة
+                                    pièce
                                   </button>
                                   <button
                                     onClick={() => addProductToInvoice(product, 'kg', 1)}
@@ -1113,7 +1113,7 @@ export default function InvoicesPage() {
                                 </div>
                               </div>
                               <div className="flex gap-4 text-sm text-gray-600">
-                                <span>سعر الوحدة: {product.price_a} MAD</span>
+                                <span>سعر 1 pièce: {product.price_a} MAD</span>
                                 <span>سعر الكيلو: {product.price_b} MAD</span>
                                 <span>سعر الكرتون: {product.price_c} MAD</span>
                               </div>
@@ -1144,7 +1144,7 @@ export default function InvoicesPage() {
                                 <div>
                                   <p className="font-medium text-gray-800">{item.product_name_ar}</p>
                                   <p className="text-sm text-gray-500">
-                                    {item.unit_type === 'unit' ? 'وحدة' : 
+                                    {item.unit_type === 'unit' ? 'pièce' : 
                                      item.unit_type === 'kg' ? 'كيلو' : 'كرتون'} × {item.quantity}
                                   </p>
                                   <p className="text-sm text-gray-500">{item.unit_price} MAD / {item.unit_type}</p>

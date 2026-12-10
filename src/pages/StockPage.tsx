@@ -488,21 +488,21 @@ ${e?.message || ''}`)
     }
     if (buyForm.unit_type === 'carton') {
       if (!buyForm.units_per_carton || buyForm.units_per_carton <= 0) {
-        alert('يرجى إدخال عدد الوحدات في الكرتون')
+        alert('يرجى إدخال عدد pièces في الكرتون')
         return false
       }
       if (!buyForm.weight_per_unit || buyForm.weight_per_unit <= 0) {
-        alert('يرجى إدخال وزن/كمية كل وحدة داخل الكرتون')
+        alert('يرجى إدخال وزن/كمية كل pièce داخل الكرتون')
         return false
       }
     }
     if ((buyForm.unit_type === 'kilo' || buyForm.unit_type === 'litre') && buyForm.packaging_mode === 'carton') {
       if (!buyForm.units_per_carton || buyForm.units_per_carton <= 0) {
-        alert('يرجى إدخال عدد الوحدات في الكرتون')
+        alert('يرجى إدخال عدد pièces في الكرتون')
         return false
       }
       if (!buyForm.weight_per_unit || buyForm.weight_per_unit <= 0) {
-        alert('يرجى إدخال وزن/كمية كل وحدة داخل الكرتون')
+        alert('يرجى إدخال وزن/كمية كل pièce داخل الكرتون')
         return false
       }
     }
@@ -1094,7 +1094,7 @@ ${e?.message || ''}`)
                   <option value="carton">كرتون</option>
                   <option value="paquet">باكيت</option>
                   <option value="sac">كيس</option>
-                  <option value="unit">وحدة</option>
+                  <option value="unit">pièce</option>
                 </select>
               </div>
 
@@ -1120,12 +1120,12 @@ ${e?.message || ''}`)
 
                   {buyForm.packaging_mode === 'carton' && (
                     <div className="mt-3">
-                      <label className="block text-xs font-bold text-gray-700 mb-1">عدد الوحدات في الكرتون</label>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">عدد pièces في الكرتون</label>
                       <button
                         type="button"
                         onClick={() =>
                           inputPad.open({
-                            title: 'عدد الوحدات في الكرتون',
+                            title: 'عدد pièces في الكرتون',
                             mode: 'number',
                             dir: 'ltr',
                             initialValue: (buyForm.units_per_carton || 0).toString(),
@@ -1139,8 +1139,8 @@ ${e?.message || ''}`)
                       </button>
                       <div className="mt-3">
                         <WeightField
-                          label="وزن/كمية كل وحدة داخل الكرتون"
-                          title="وزن/كمية كل وحدة داخل الكرتون"
+                          label="وزن/كمية كل pièce داخل الكرتون"
+                          title="وزن/كمية كل pièce داخل الكرتون"
                           value={buyForm.weight_per_unit && buyForm.weight_per_unit > 0 ? buyForm.weight_per_unit : 1}
                           allowed={buyForm.unit_type === 'litre' ? ['l', 'cl', 'ml'] : buyForm.unit_type === 'kilo' ? ['kg', 'g'] : ['kg', 'g', 'l', 'cl', 'ml']}
                           onChange={(w: number) => setBuyForm({ ...buyForm, weight_per_unit: w })}
@@ -1169,12 +1169,12 @@ ${e?.message || ''}`)
 
               {buyForm.unit_type === 'carton' && (
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">عدد الوحدات في الكرتون</label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">عدد pièces في الكرتون</label>
                   <button
                     type="button"
                     onClick={() =>
                       inputPad.open({
-                        title: 'عدد الوحدات في الكرتون',
+                        title: 'عدد pièces في الكرتون',
                         mode: 'number',
                         dir: 'ltr',
                         initialValue: (buyForm.units_per_carton || 0).toString(),
@@ -1188,8 +1188,8 @@ ${e?.message || ''}`)
                   </button>
                   <div className="mt-3">
                     <WeightField
-                      label="الوزن/الكمية لكل وحدة"
-                      title="الوزن/الكمية لكل وحدة داخل الكرتون"
+                      label="الوزن/الكمية لكل pièce"
+                      title="الوزن/الكمية لكل pièce داخل الكرتون"
                       value={buyForm.weight_per_unit && buyForm.weight_per_unit > 0 ? buyForm.weight_per_unit : 1}
                       allowed={['kg', 'g', 'l', 'cl', 'ml']}
                       onChange={(w: number) => setBuyForm({ ...buyForm, weight_per_unit: w })}
@@ -1225,7 +1225,7 @@ ${e?.message || ''}`)
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="flex justify-between"><span className="text-gray-600">المجموع:</span><span className="font-bold">{total.toFixed(2)} MAD</span></div>
                       <div className="flex justify-between"><span className="text-gray-600">الكمية الأساسية المضافة:</span><span className="font-bold">{baseQty.toFixed(2)}</span></div>
-                      <div className="flex justify-between"><span className="text-gray-600">التكلفة لكل وحدة أساسية:</span><span className="font-bold">{baseUnitCost.toFixed(2)} MAD</span></div>
+                      <div className="flex justify-between"><span className="text-gray-600">التكلفة لكل pièce أساسية:</span><span className="font-bold">{baseUnitCost.toFixed(2)} MAD</span></div>
                       <div className="flex justify-between"><span className="text-gray-600">المخزون بعد التعديل:</span><span className="font-bold text-teal-700">{current} → {(current + baseQty).toFixed(2)}</span></div>
                     </div>
                     <p className="text-[11px] text-gray-500">سيتم اعتماد سعر الشراء هذا كمرجع في صفحة المنتجات والكاسة.</p>

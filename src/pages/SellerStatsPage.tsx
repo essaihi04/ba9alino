@@ -51,7 +51,7 @@ const unitLabel = (u?: string) => {
     case 'litre': return 'لتر'
     case 'paquet': case 'pack': return 'باكيت'
     case 'sac': return 'كيس'
-    default: return 'وحدة'
+    default: return 'pièce'
   }
 }
 

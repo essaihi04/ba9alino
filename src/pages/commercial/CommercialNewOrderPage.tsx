@@ -1093,8 +1093,8 @@ export default function CommercialNewOrderPage() {
                       {/* Condition */}
                       <p className="text-xs text-white/90 mb-1">
                         {promo.scope === 'global' 
-                          ? `على إجمالي الطلب ≥ ${promo.min_quantity} ${promo.unit_type || 'وحدة'}`
-                          : `عند شراء ${promo.min_quantity} ${promo.unit_type || targetProduct?.name_ar || 'وحدة'}`
+                          ? `على إجمالي الطلب ≥ ${promo.min_quantity} ${promo.unit_type || 'pièce'}`
+                          : `عند شراء ${promo.min_quantity} ${promo.unit_type || targetProduct?.name_ar || 'pièce'}`
                         }
                       </p>
                       

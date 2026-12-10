@@ -1911,7 +1911,7 @@ export default function OrdersPage() {
           case 'litre': return 'لتر'
           case 'paquet': case 'pack': return 'باكيت'
           case 'sac': return 'كيس'
-          default: return 'وحدة'
+          default: return 'pièce'
         }
       }
       const cell = 'padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;'
@@ -2033,7 +2033,7 @@ export default function OrdersPage() {
           case 'litre': return 'لتر'
           case 'paquet': case 'pack': return 'باكيت'
           case 'sac': return 'كيس'
-          default: return 'وحدة'
+          default: return 'pièce'
         }
       }
       const clientName = (o: Order) => o.client?.company_name_ar || o.client?.company_name_en || 'زبون'
@@ -2042,7 +2042,7 @@ export default function OrdersPage() {
       const itemsByOrder = await Promise.all(list.map(o => loadOrderItemsForAction(o).catch(() => [] as any[])))
 
       // Unités de vente des produits (contenu du carton, du sac…) pour regrouper
-      // cartons et pièces d'un même produit : 40 pièces -> « 3 كرتون + 4 وحدة ».
+      // cartons et pièces d'un même produit : 40 pièces -> « 3 كرتون + 4 pièce ».
       const productIds = Array.from(new Set(itemsByOrder.flat().map((it: any) => it?.product_id).filter(Boolean)))
       const variantsByProduct = new Map<string, any[]>()
       for (let i = 0; i < productIds.length; i += 200) {

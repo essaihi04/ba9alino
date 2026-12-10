@@ -13,6 +13,7 @@ import ProductFormModal from '../components/ProductFormModal'
 import ProductUnitsModal from '../components/ProductUnitsModal'
 import {
   allowsDecimalQuantity,
+  isPlainUnitName,
   availableSaleUnits,
   isBaseSaleUnit,
   isBulkUnit,
@@ -1219,7 +1220,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       const enrichedFromPV: Product[] = dedupedPrimaryVariants.map((pv: any) => {
         const base = productsById.get(pv.product_id)
-        const suffix = pv.variant_name && pv.variant_name !== 'افتراضي' ? ` - ${pv.variant_name}` : ''
+        const suffix = !isPlainUnitName(pv.variant_name) ? ` - ${pv.variant_name}` : ''
         const name = `${base?.name_ar || ''}${suffix}`
         const stockKey = String(pv.product_id)
         return {
@@ -3429,7 +3430,7 @@ ${stockErr?.message || stockErr}`)
               ${confirmedInvoice.lines.filter(l => !l.deleted).map(line => `
                 <tr style="border: 1px solid black;">
                   <td style="border: 1px solid black; padding: 8px; text-align: center;">${line.quantity}</td>
-                  <td style="border: 1px solid black; padding: 8px; text-align: center;">وحدة</td>
+                  <td style="border: 1px solid black; padding: 8px; text-align: center;">pièce</td>
                   <td style="border: 1px solid black; padding: 8px; text-align: right;">${line.product_name_ar}</td>
                   <td style="border: 1px solid black; padding: 8px; text-align: left;">${(line.unit_price || 0).toFixed(2)} MAD</td>
                   <td style="border: 1px solid black; padding: 8px; text-align: left; font-weight: bold;">${(line.total || 0).toFixed(2)} MAD</td>
@@ -5243,7 +5244,7 @@ ${stockErr?.message || stockErr}`)
                     {currentInvoice.lines?.map((line, index) => (
                       <tr key={line.id} className="border border-gray-800">
                         <td className="border border-gray-800 py-3 px-4 text-center text-gray-700">{line.quantity}</td>
-                        <td className="border border-gray-800 py-3 px-4 text-center text-gray-700">وحدة</td>
+                        <td className="border border-gray-800 py-3 px-4 text-center text-gray-700">pièce</td>
                         <td className="border border-gray-800 py-3 px-4 text-right font-medium text-gray-800">{line.product_name_ar}</td>
                         <td className="border border-gray-800 py-3 px-4 text-left text-gray-700">{(line.unit_price || 0).toFixed(2)} MAD</td>
                         <td className="border border-gray-800 py-3 px-4 text-left font-bold text-gray-800">{(line.total || 0).toFixed(2)} MAD</td>
@@ -5427,7 +5428,7 @@ ${stockErr?.message || stockErr}`)
                       {confirmedInvoice.lines.map((line, index) => (
                         <tr key={line.id} className="border-b hover:bg-gray-50">
                           <td className="py-3 px-4 text-center text-gray-700">{line.quantity}</td>
-                          <td className="py-3 px-4 text-center text-gray-700">وحدة</td>
+                          <td className="py-3 px-4 text-center text-gray-700">pièce</td>
                           <td className="py-3 px-4 font-medium text-gray-800">{line.product_name_ar}</td>
                           <td className="py-3 px-4 text-left text-gray-700">{(line.unit_price || 0).toFixed(2)} MAD</td>
                           <td className="py-3 px-4 text-left font-semibold text-gray-800">{(line.total || 0).toFixed(2)} MAD</td>

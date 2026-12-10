@@ -829,36 +829,36 @@ export default function PurchasesPage() {
     const targetUpdater = editingPurchase ? setEditPurchaseItems : setPurchaseItems
     const sourceItems = editingPurchase ? editPurchaseItems : purchaseItems
 
-    // Validation: obliger إدخال عدد الوحدات والوزن لكل وحدة عند الحاجة
+    // Validation: obliger إدخال عدد pièces والوزن لكل pièce عند الحاجة
     if (editForm.unit_type === 'carton') {
       if (!editForm.units_per_carton || editForm.units_per_carton <= 0) {
-        alert('يرجى إدخال عدد الوحدات في الكرتون')
+        alert('يرجى إدخال عدد pièces في الكرتون')
         return
       }
       if (!editForm.weight_per_unit || editForm.weight_per_unit <= 0) {
-        alert('يرجى إدخال وزن/كمية كل وحدة داخل الكرتون')
+        alert('يرجى إدخال وزن/كمية كل pièce داخل الكرتون')
         return
       }
     }
 
     if ((editForm.unit_type === 'kilo' || editForm.unit_type === 'litre') && editForm.packaging_mode === 'carton') {
       if (!editForm.units_per_carton || editForm.units_per_carton <= 0) {
-        alert('يرجى إدخال عدد الوحدات في الكرتون')
+        alert('يرجى إدخال عدد pièces في الكرتون')
         return
       }
       if (!editForm.weight_per_unit || editForm.weight_per_unit <= 0) {
-        alert('يرجى إدخال وزن/كمية كل وحدة داخل الكرتون')
+        alert('يرجى إدخال وزن/كمية كل pièce داخل الكرتون')
         return
       }
     }
 
     if (editForm.unit_type === 'paquet' || editForm.unit_type === 'sac') {
       if (!editForm.units_per_carton || editForm.units_per_carton <= 0) {
-        alert('يرجى إدخال عدد الوحدات في الباكيت/الكيس')
+        alert('يرجى إدخال عدد pièces في الباكيت/الكيس')
         return
       }
       if (!editForm.weight_per_unit || editForm.weight_per_unit <= 0) {
-        alert('يرجى إدخال الوزن/الكمية لكل وحدة')
+        alert('يرجى إدخال الوزن/الكمية لكل pièce')
         return
       }
     }
@@ -1377,7 +1377,7 @@ ${stockErr?.message || stockErr}`)
               await supabase
                 .from('product_variants')
                 .update({
-                  variant_name: unitVariant.variant_name || 'وحدة',
+                  variant_name: unitVariant.variant_name || 'pièce',
                   quantity_contained: 1,
                   purchase_price: perUnitCost,
                   stock: (unitVariant.stock || 0) + (cartonCount * qtyContained),
@@ -1389,7 +1389,7 @@ ${stockErr?.message || stockErr}`)
                 .insert({
                   product_id: item.product_id,
                   primary_variant_id: primaryVariantId || null,
-                  variant_name: 'وحدة',
+                  variant_name: 'pièce',
                   unit_type: 'unit',
                   quantity_contained: 1,
                   purchase_price: perUnitCost,
@@ -1505,7 +1505,7 @@ ${stockErr?.message || stockErr}`)
               await supabase
                 .from('product_variants')
                 .update({
-                  variant_name: unitVariant.variant_name || 'وحدة',
+                  variant_name: unitVariant.variant_name || 'pièce',
                   quantity_contained: 1,
                   purchase_price: perUnitPrice,
                   stock: (unitVariant.stock || 0) + unitPieces,
@@ -1517,7 +1517,7 @@ ${stockErr?.message || stockErr}`)
                 .insert({
                   product_id: item.product_id,
                   primary_variant_id: primaryVariantId || null,
-                  variant_name: 'وحدة',
+                  variant_name: 'pièce',
                   unit_type: 'unit',
                   quantity_contained: 1,
                   purchase_price: perUnitPrice,
@@ -2351,7 +2351,7 @@ const updateEditItem = (index: number, field: keyof PurchaseLineItem, value: any
               .insert({
                 product_id: newItem.product_id,
                 primary_variant_id: primaryVariantId || null,
-                variant_name: 'وحدة',
+                variant_name: 'pièce',
                 unit_type: 'unit',
                 quantity_contained: 1,
                 purchase_price: perUnitPrice,
