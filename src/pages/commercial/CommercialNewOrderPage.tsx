@@ -496,7 +496,10 @@ export default function CommercialNewOrderPage() {
           ...p,
           product_variants: vs,
           ...base,
-          stock: vs[0]?.stock ?? p.stock ?? 0,
+          // Stock du produit (total) ; à défaut le plus grand stock de ses unités.
+          // Avant : celui d'une unité prise au hasard (vs[0]), souvent 0 alors
+          // que le produit avait du stock => affiché « نفذ » à tort.
+          stock: Number(p.stock) > 0 ? Number(p.stock) : Math.max(0, ...vs.map((v: any) => Number(v.stock) || 0)),
         }
       })
 
@@ -572,10 +575,6 @@ export default function CommercialNewOrderPage() {
       return
     }
 
-    if (product.stock === 0) {
-      alert('المنتج غير متوفر في المخزون')
-      return
-    }
 
     const saleUnit = normalizeUnitType(unit || defaultUnitOf(product))
     const price = getPriceForTier(product, selectedClient.subscription_tier, saleUnit)
@@ -689,10 +688,6 @@ export default function CommercialNewOrderPage() {
         return
       }
 
-      if ((targetProduct.stock || 0) <= 0) {
-        alert('❌ المنتج المرتبط بالعرض غير متوفر في المخزون')
-        return
-      }
 
       const requiredQty = Math.max(1, Number(promo.min_quantity || 1))
       const unitPrice = getPriceForTier(targetProduct, selectedClient.subscription_tier, 'unit')
@@ -1182,10 +1177,7 @@ export default function CommercialNewOrderPage() {
                   setShowClientModal(true)
                   return false
                 }
-                if (product.stock === 0) {
-                  alert('المنتج غير متوفر في المخزون')
-                  return false
-                }
+                // Produit en rupture : affiché et commandable (signalé « نفذ المخزون »)
                 return true
               }
               return (

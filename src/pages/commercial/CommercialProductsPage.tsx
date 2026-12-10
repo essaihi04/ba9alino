@@ -155,7 +155,7 @@ export default function CommercialProductsPage() {
           price_c: v?.price_c || p.price_c || 0,
           price_d: v?.price_d || p.price_d || 0,
           price_e: v?.price_e || p.price_e || 0,
-          stock: v?.stock ?? p.stock ?? 0,
+          stock: Number(p.stock) > 0 ? Number(p.stock) : (Number(v?.stock) || 0),
         }
       })
 

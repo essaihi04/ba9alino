@@ -48,7 +48,7 @@ export default function OrderProductCard(props: Props) {
               <Package size={44} className="text-gray-300" />
             )}
             {outOfStock && (
-              <span className="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center text-white text-xs font-bold">
+              <span className="absolute top-0 right-0 bg-red-600 text-white text-[10px] font-bold rounded-md px-1.5 py-0.5">
                 نفذ المخزون
               </span>
             )}
@@ -125,7 +125,6 @@ export default function OrderProductCard(props: Props) {
               <button
                 type="button"
                 onClick={props.onAdd}
-                disabled={outOfStock}
                 className="flex-1 flex items-center justify-center gap-2 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white py-3 text-base font-extrabold disabled:bg-gray-300 transition-colors"
               >
                 <ShoppingCart size={20} />
