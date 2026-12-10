@@ -222,6 +222,18 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // Brouillon du panier en cours : survit à la fermeture de l'app (WebView
   // détruite par Android). Distinct des "mises en attente" (pos_drafts).
   const CART_DRAFT_KEY = isEmployeeMode ? 'employee_pos_cart_draft' : 'pos_cart_draft'
+  // Ticket en cours (facture de la caisse : lignes, client, montant payé, bon
+  // repris…) : survit à la sortie de la page et au rechargement. Effacé à la
+  // fin de la vente ou quand le ticket est vidé.
+  const TICKET_KEY = isEmployeeMode ? 'employee_pos_ticket_v1' : 'pos_ticket_v1'
+  const [savedTicket] = useState<any>(() => {
+    try {
+      if (sessionStorage.getItem('posInvoiceData')) return null // un bon à reprendre a priorité
+      const raw = localStorage.getItem(TICKET_KEY)
+      const t = raw ? JSON.parse(raw) : null
+      return t && t.invoice && Array.isArray(t.invoice.lines) ? t : null
+    } catch { return null }
+  })
 
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -263,7 +275,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   })
   const [clientSearchQuery, setClientSearchQuery] = useState('')
   const [paymentStatus, setPaymentStatus] = useState<'paid' | 'partial' | 'credit'>('paid')
-  const [paidAmount, setPaidAmount] = useState(0)
+  const [paidAmount, setPaidAmount] = useState<number>(() => Number(savedTicket?.paidAmount) || 0)
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [showDraftsModal, setShowDraftsModal] = useState(false)
   const [showEditItemModal, setShowEditItemModal] = useState(false)
@@ -309,21 +321,21 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   })
   
   // Nouvelle facture en cours
-  const [currentInvoice, setCurrentInvoice] = useState<Invoice | null>(null)
+  const [currentInvoice, setCurrentInvoice] = useState<Invoice | null>(() => savedTicket?.invoice || null)
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [onHoldInvoices, setOnHoldInvoices] = useState<Invoice[]>([])
   // When editing an order from OrdersPage, return there after the sale
-  const [returnToOrdersAfterSale, setReturnToOrdersAfterSale] = useState(false)
+  const [returnToOrdersAfterSale, setReturnToOrdersAfterSale] = useState<boolean>(() => Boolean(savedTicket?.returnToOrders))
   // Generic origin path (e.g. /credits) to go back to instead of the dashboard
-  const [returnToPath, setReturnToPath] = useState<string | null>(null)
+  const [returnToPath, setReturnToPath] = useState<string | null>(() => savedTicket?.returnTo || null)
   // Vendeur d'origine (commande) à utiliser comme employee_id de la facture,
   // pour que la page des ventes (المبيعات) affiche le bon vendeur.
-  const [orderEmployeeId, setOrderEmployeeId] = useState<string | null>(null)
-  const [isEditingCreditInvoice, setIsEditingCreditInvoice] = useState(false)
+  const [orderEmployeeId, setOrderEmployeeId] = useState<string | null>(() => savedTicket?.orderEmployeeId || null)
+  const [isEditingCreditInvoice, setIsEditingCreditInvoice] = useState<boolean>(() => Boolean(savedTicket?.isCredit))
   // Bon repris qui est ACTUELLEMENT en dette (vendu à crédit, non soldé) :
   // le type de paiement « دين » est présélectionné. Avant, « نقدي » restait
   // sélectionné et modifier un bon à crédit l'enregistrait comme payé.
-  const [editDebtDefault, setEditDebtDefault] = useState<{ key: string; due: string | null; remaining: number } | null>(null)
+  const [editDebtDefault, setEditDebtDefault] = useState<{ key: string; due: string | null; remaining: number } | null>(() => savedTicket?.editDebtDefault || null)
   // Oublié dès que la caisse passe à une autre facture (vente terminée, nouvelle vente...)
   useEffect(() => {
     if (editDebtDefault && String(currentInvoice?.id || '') !== editDebtDefault.key) setEditDebtDefault(null)
@@ -2351,6 +2363,37 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       setDrafts(JSON.parse(savedDrafts))
     }
   }, [])
+
+  // --- Ticket en cours : client à restaurer, puis sauvegarde automatique ---
+  const ticketClientPendingRef = useRef<string | null>(savedTicket?.clientId || null)
+  useEffect(() => {
+    const clientId = ticketClientPendingRef.current
+    if (!clientId) return
+    supabase.from('clients').select('*').eq('id', clientId).maybeSingle()
+      .then(({ data: cl }) => { if (cl) setSelectedClient((prev: any) => prev || cl) })
+      .finally(() => { ticketClientPendingRef.current = null })
+  }, [])
+
+  useEffect(() => {
+    try {
+      const hasContent = !!currentInvoice && ((currentInvoice.lines || []).some((l: any) => !l.deleted) || !!selectedClient || !!ticketClientPendingRef.current)
+      if (!hasContent) {
+        localStorage.removeItem(TICKET_KEY)
+        return
+      }
+      localStorage.setItem(TICKET_KEY, JSON.stringify({
+        invoice: currentInvoice,
+        clientId: selectedClient?.id || ticketClientPendingRef.current || null,
+        paidAmount,
+        returnToOrders: returnToOrdersAfterSale,
+        returnTo: returnToPath,
+        orderEmployeeId,
+        isCredit: isEditingCreditInvoice,
+        editDebtDefault,
+        ts: Date.now(),
+      }))
+    } catch {}
+  }, [currentInvoice, selectedClient, paidAmount, returnToOrdersAfterSale, returnToPath, orderEmployeeId, isEditingCreditInvoice, editDebtDefault])
 
   // --- Restauration du panier en cours après fermeture de l'app ---
   const cartRestoredRef = useRef(false)
