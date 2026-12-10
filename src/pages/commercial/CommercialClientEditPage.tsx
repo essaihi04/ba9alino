@@ -5,6 +5,7 @@ import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, MapPinOff, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
+import { compressImage } from '../../lib/imageCompress'
 
 const SHOP_PHOTO_BUCKET = import.meta.env.VITE_SHOP_PHOTO_BUCKET || 'magasin'
 
@@ -122,7 +123,9 @@ export default function CommercialClientEditPage() {
   }
 
   const handlePhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const pickedFile = event.target.files?.[0]
+    // Photo réduite avant l'envoi (les photos de téléphone font 3 à 5 Mo)
+    const file = pickedFile ? await compressImage(pickedFile) : undefined
     if (!file) return
 
     setUploadingPhoto(true)

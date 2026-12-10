@@ -24,6 +24,7 @@ import CategoryChips from '../../components/commercial/CategoryChips'
 import { CommercialBottomNav } from '../../components/commercial/CommercialLayout'
 import PromoProgress from '../../components/commercial/PromoProgress'
 import OrderProductCard from '../../components/commercial/OrderProductCard'
+import { compressImage } from '../../lib/imageCompress'
 
 const PAGE_SIZE = 60
 
@@ -185,7 +186,9 @@ export default function CommercialNewOrderPage() {
   const SHOP_PHOTO_BUCKET = import.meta.env.VITE_SHOP_PHOTO_BUCKET || 'magasin'
 
   const handlePhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const pickedFile = event.target.files?.[0]
+    // Photo réduite avant l'envoi (les photos de téléphone font 3 à 5 Mo)
+    const file = pickedFile ? await compressImage(pickedFile) : undefined
     if (!file) return
 
     setUploadingPhoto(true)

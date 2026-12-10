@@ -496,8 +496,12 @@ export default function OrdersPage() {
           address,
           is_active
         ),
-        order_items:order_items (*)
+        order_items:order_items (quantity)
       `
+      // Performance : la liste n'utilise des lignes que la quantité totale.
+      // Avant, toutes les colonnes de toutes les lignes (11 000+) étaient
+      // téléchargées à chaque ouverture (~1 Mo compressé). Les actions
+      // (POS, impression, facture) rechargent les lignes complètes.
 
       // Fetch orders without employee join (we'll enrich manually)
       let { data, error } = await supabase

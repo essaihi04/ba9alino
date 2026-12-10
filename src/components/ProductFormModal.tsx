@@ -9,6 +9,7 @@ import TierMarginPricer from './TierMarginPricer'
 import { markProductsChanged } from '../lib/productSync'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
 import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
+import { compressImage } from '../lib/imageCompress'
 
 // =====================================================================
 //  ProductFormModal — formulaire d'ajout / modification de produit
@@ -228,7 +229,9 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
   }
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const pickedFile = e.target.files?.[0]
+    // Photo réduite avant l'envoi (les photos de téléphone font 3 à 5 Mo)
+    const file = pickedFile ? await compressImage(pickedFile) : undefined
     if (!file) return
     if (!file.type.startsWith('image/')) {
       alert('يرجى اختيار ملف صورة صالح')

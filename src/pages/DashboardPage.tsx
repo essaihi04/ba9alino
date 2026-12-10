@@ -113,6 +113,8 @@ export default function DashboardPage() {
       const { data: allProducts, error: err3 } = await supabase
         .from('products')
         .select('id, stock')
+        // Seulement les produits actifs (avant : les 10 000+ produits archivés aussi)
+        .eq('is_active', true)
 
       if (err3) console.error('❌ Products error:', err3)
       else console.log('✅ Products fetched:', allProducts?.length)

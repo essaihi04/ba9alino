@@ -133,8 +133,10 @@ export default function CreditsPage() {
       // Corriger la requête pour utiliser les bons noms de colonnes
       const { data: invoices, error } = await supabase
         .from('invoices')
+        // Sans la colonne « items » (détail des produits, ~80 % du poids) :
+        // inutile pour la liste des dettes. Chargée à la demande (caisse).
         .select(`
-          *,
+          id, invoice_number, order_id, client_id, invoice_date, due_date, status, subtotal, discount_amount, total_amount, amount_paid, amount_due, created_at, updated_at, client_name, client_phone, order_number, paid_amount, remaining_amount, created_by, employee_id, bank_name, check_number, check_date, debt_due_date, payment_method, check_deposit_date, discount_percent,
           client:clients(id, company_name_ar, contact_person_phone),
           payments (*)
         `)
@@ -501,8 +503,13 @@ export default function CreditsPage() {
     setPanelInvoiceId(invoice.id)
   }
 
-  const openInvoiceInPOS = (invoice: InvoiceWithPayments) => {
-    const rawItems: any[] = Array.isArray(invoice.items) ? invoice.items : []
+  const openInvoiceInPOS = async (invoice: InvoiceWithPayments) => {
+    let rawItems: any[] = Array.isArray(invoice.items) ? invoice.items : []
+    if (!Array.isArray(invoice.items)) {
+      // Liste chargée sans le détail des produits : le récupérer maintenant
+      const { data } = await supabase.from('invoices').select('items').eq('id', invoice.id).maybeSingle()
+      rawItems = Array.isArray((data as any)?.items) ? (data as any).items : []
+    }
     const posItems = rawItems.map((item: any) => ({
       id: item.product_id || `item-${Math.random()}`,
       product_id: item.product_id || null,
@@ -610,7 +617,7 @@ export default function CreditsPage() {
       const { data: invoices, error } = await supabase
         .from('invoices')
         .select(`
-          *,
+          id, invoice_number, order_id, client_id, invoice_date, due_date, status, subtotal, discount_amount, total_amount, amount_paid, amount_due, created_at, updated_at, client_name, client_phone, order_number, paid_amount, remaining_amount, created_by, employee_id, bank_name, check_number, check_date, debt_due_date, payment_method, check_deposit_date, discount_percent,
           client:clients(id, company_name_ar),
           payments (*)
         `)

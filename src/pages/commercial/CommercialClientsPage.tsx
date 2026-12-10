@@ -8,6 +8,7 @@ import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, Users } fro
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import SubmitButton from '../../components/SubmitButton'
 import { searchMatches } from '../../utils/searchNormalize'
+import { compressImage } from '../../lib/imageCompress'
 
 const SHOP_PHOTO_BUCKET = import.meta.env.VITE_SHOP_PHOTO_BUCKET || 'magasin'
 
@@ -163,7 +164,9 @@ export default function CommercialClientsPage() {
   }
 
   const handlePhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const pickedFile = event.target.files?.[0]
+    // Photo réduite avant l'envoi (les photos de téléphone font 3 à 5 Mo)
+    const file = pickedFile ? await compressImage(pickedFile) : undefined
     if (!file) return
 
     setUploadingPhoto(true)
