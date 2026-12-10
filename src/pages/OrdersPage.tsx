@@ -9,6 +9,7 @@ import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, recordMatches, searchMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
+import { normalizeUnitType } from '../utils/units'
 import { markUnpaid, isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
 interface Order {
@@ -327,12 +328,20 @@ export default function OrdersPage() {
           طباعة ({selectedOrders.length})
         </button>
         <button
-          onClick={() => printPickingTicket(selectedOrdersData)}
+          onClick={() => printPickingTicket(selectedOrdersData, { productsOnly: true })}
           className="bg-emerald-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-emerald-800"
-          title="تجميع منتجات كل الطلبات المحددة في بون واحد (ticket)"
+          title="بون قصير: التاريخ والمنتجات مجمّعة مع مجموع كل منتج"
         >
           <Package className="w-4 h-4" />
           بون التجميع ({selectedOrders.length})
+        </button>
+        <button
+          onClick={() => printPickingTicket(selectedOrdersData)}
+          className="bg-emerald-50 text-emerald-800 border border-emerald-300 px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-emerald-100"
+          title="بون مفصّل: كل منتج مع تفاصيل الزبناء ولائحة التوصيل"
+        >
+          <Package className="w-4 h-4" />
+          بون مفصّل
         </button>
         <button
           onClick={() => {
@@ -1997,7 +2006,10 @@ export default function OrdersPage() {
   // regroupé avec son TOTAL, le détail par client en dessous et une case à
   // cocher par ligne pour préparer/emballer ; puis la liste de livraison par
   // client (adresse, téléphone, commercial) avec une case à cocher.
-  const printPickingTicket = async (ordersToPick: Order[]) => {
+  // options.productsOnly : seulement les produits regroupés avec leur total
+  // (sans le détail par client ni la liste de livraison).
+  const printPickingTicket = async (ordersToPick: Order[], options?: { productsOnly?: boolean }) => {
+    const productsOnly = !!options?.productsOnly
     const list = ordersToPick.filter(o => o.status !== 'cancelled')
     if (list.length === 0) { alert('لا توجد طلبات صالحة للتجميع'); return }
     // Ouvrir la fenêtre AVANT les chargements (sinon bloquée comme pop-up)
@@ -2030,7 +2042,7 @@ export default function OrdersPage() {
           const qty = Number(it?.quantity) || 0
           if (!qty) continue
           const name = getOrderItemDisplayName(it)
-          const unit = String(it?.unit_type || 'unit')
+          const unit = normalizeUnitType(it?.unit_type || 'unit')
           const key = `${it?.product_id || name}|${unit}`
           const g = groups.get(key) || { name, unit, total: 0, lines: [] }
           g.total += qty
@@ -2052,7 +2064,13 @@ export default function OrdersPage() {
       const box = '<span style="display:inline-block;width:15px;height:15px;border:2px solid #000;margin-left:6px;vertical-align:middle;"></span>'
       const sellers = Array.from(new Set(list.map(sellerName).filter(Boolean)))
 
-      const productsHtml = products.map((p, i) => `
+      const productsOnlyHtml = products.map((p, i) => `
+        <div style="display:flex; align-items:center; gap:4px; border-bottom: 1px dashed #000; padding: 6px 0; font-size: 17px; page-break-inside: avoid;">
+          ${box}<div style="flex:1;">${i + 1}. ${esc(p.name)}</div>
+          <div style="white-space:nowrap; font-size: 19px;">${fmt(p.total)} ${unitLabel(p.unit)}</div>
+        </div>`).join('')
+
+      const productsHtml = productsOnly ? productsOnlyHtml : products.map((p, i) => `
         <div style="border-bottom: 1px dashed #000; padding: 6px 0; page-break-inside: avoid;">
           <div style="display:flex; align-items:flex-start; gap:4px; font-size: 17px;">
             ${box}<div style="flex:1;">${i + 1}. ${esc(p.name)}</div>
@@ -2068,7 +2086,7 @@ export default function OrdersPage() {
           </div>
         </div>`).join('')
 
-      const deliveryHtml = list.map((o, i) => {
+      const deliveryHtml = productsOnly ? '' : list.map((o, i) => {
         const addr = [o.client?.address, o.client?.city].filter(Boolean).join(' - ')
         return `
         <div style="border-bottom: 1px dashed #000; padding: 5px 0; page-break-inside: avoid;">
@@ -2097,28 +2115,28 @@ export default function OrdersPage() {
                 <div style="font-size: 19px; border: 2px solid #000; padding: 2px; margin-top: 4px;">بون التجميع والتحضير</div>
                 <div style="font-size: 12px; margin-top: 4px;">${now.toLocaleDateString('fr-MA')} ${now.toLocaleTimeString('fr-MA', { hour: '2-digit', minute: '2-digit' })}</div>
               </div>
-              <div style="border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 4px 0; margin: 6px 0; font-size: 13px;">
+              ${productsOnly ? '<div style="border-top: 2px solid #000; margin: 6px 0 0;"></div>' : `<div style="border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 4px 0; margin: 6px 0; font-size: 13px;">
                 <div style="display:flex; justify-content:space-between;"><div>عدد الطلبات</div><div>${list.length}</div></div>
                 <div style="display:flex; justify-content:space-between;"><div>عدد المنتجات</div><div>${products.length}</div></div>
                 ${sellers.length ? `<div>التجار: ${sellers.map(esc).join('، ')}</div>` : ''}
               </div>
 
-              <div style="font-size: 17px; text-align:center; background:#000; color:#fff; padding: 3px 0;">المنتجات مجمّعة</div>
+              <div style="font-size: 17px; text-align:center; background:#000; color:#fff; padding: 3px 0;">المنتجات مجمّعة</div>`}
               ${productsHtml || '<div style="text-align:center;padding:8px;">لا توجد منتجات</div>'}
 
-              <div style="border: 2px solid #000; padding: 4px; margin: 8px 0; font-size: 15px;">
+              ${productsOnly ? '' : `<div style="border: 2px solid #000; padding: 4px; margin: 8px 0; font-size: 15px;">
                 <div style="text-align:center; font-size:16px;">المجموع العام</div>
                 ${Array.from(totalsByUnit.entries()).map(([u, q]) => `<div style="display:flex; justify-content:space-between;"><div>${unitLabel(u)}</div><div>${fmt(q)}</div></div>`).join('')}
                 <div style="display:flex; justify-content:space-between; border-top:1px solid #000; margin-top:3px; padding-top:3px;"><div>القيمة</div><div>${grandAmount.toFixed(2)} د.م</div></div>
-              </div>
+              </div>`}
 
-              <div style="font-size: 17px; text-align:center; background:#000; color:#fff; padding: 3px 0; margin-top: 10px;">التوصيل حسب الزبون</div>
-              ${deliveryHtml}
+              ${productsOnly ? '' : `<div style="font-size: 17px; text-align:center; background:#000; color:#fff; padding: 3px 0; margin-top: 10px;">التوصيل حسب الزبون</div>
+              ${deliveryHtml}`}
 
-              <div style="margin-top: 12px; font-size: 13px;">
+              ${productsOnly ? '' : `<div style="margin-top: 12px; font-size: 13px;">
                 <div>المحضّر: ......................</div>
                 <div style="margin-top: 8px;">الموزّع: ......................</div>
-              </div>
+              </div>`}
             </div>
             <script>
               window.onload = function() { window.print(); setTimeout(() => window.close(), 150); }
