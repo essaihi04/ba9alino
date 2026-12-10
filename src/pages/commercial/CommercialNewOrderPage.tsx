@@ -324,7 +324,7 @@ export default function CommercialNewOrderPage() {
       // Le client nécessite la liste des clients pour être résolu
       if (draft.clientId && clients.length > 0) {
         const client = clients.find((c) => c.id === draft.clientId)
-        if (client) setSelectedClient(client)
+        if (client) setSelectedClient((prev) => prev || client)
         draftRestoredRef.current = true
       } else if (!draft.clientId) {
         draftRestoredRef.current = true
@@ -334,10 +334,13 @@ export default function CommercialNewOrderPage() {
     }
   }, [clients])
 
-  // Sauvegarder le brouillon à chaque changement du panier / client
+  // Sauvegarder le brouillon à chaque changement du panier / client.
+  // Pas avant la fin de la restauration : sinon, au retour sur la page, la
+  // première sauvegarde (panier vide, client pas encore résolu) effaçait le
+  // brouillon et le client choisi était perdu.
   useEffect(() => {
     const commercialId = localStorage.getItem('commercial_id')
-    if (!commercialId) return
+    if (!commercialId || !draftRestoredRef.current) return
     try {
       if (cart.length > 0) {
         localStorage.setItem(
