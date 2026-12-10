@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBackHandler } from '../lib/navigation'
-import { usePageState } from '../lib/pageState'
+import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
@@ -95,6 +95,24 @@ export default function InvoicesPage() {
   const navigate = useNavigate()
   const inputPad = useInputPad()
   const [invoices, setInvoices] = useState<Invoice[]>([])
+  // Détail des produits (items) chargé à la demande, par facture
+  const [itemsById, setItemsById] = useState<Record<string, any[]>>({})
+  const itemsRequestedRef = useRef<Set<string>>(new Set())
+  const loadItemsFor = async (ids: string[]) => {
+    const missing = ids.filter(id => !itemsRequestedRef.current.has(id))
+    if (missing.length === 0) return
+    missing.forEach(id => itemsRequestedRef.current.add(id))
+    const found: Record<string, any[]> = {}
+    for (let i = 0; i < missing.length; i += 150) {
+      const part = missing.slice(i, i + 150)
+      const { data, error } = await supabase.from('invoices').select('id, items').in('id', part)
+      if (error) { part.forEach(id => itemsRequestedRef.current.delete(id)); continue }
+      for (const r of (data || []) as any[]) found[String(r.id)] = Array.isArray(r.items) ? r.items : []
+    }
+    setItemsById(prev => ({ ...prev, ...found }))
+  }
+  const PAGE_SIZE = 50
+  const [page, setPage] = usePageState('page', 1)
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
@@ -214,8 +232,9 @@ export default function InvoicesPage() {
   }
 
   const getInvoiceTotalQuantity = (invoice: Invoice) => {
-    if (!invoice.items || !Array.isArray(invoice.items)) return 0
-    return invoice.items.reduce((total: number, item: any) => total + (item.quantity || 0), 0)
+    const items = Array.isArray(invoice.items) ? invoice.items : itemsById[invoice.id]
+    if (!items || !Array.isArray(items)) return null
+    return items.reduce((total: number, item: any) => total + (item.quantity || 0), 0)
   }
 
   // Générer un code-barres aléatoire
@@ -328,8 +347,10 @@ export default function InvoicesPage() {
       // Récupérer les factures avec les paiements
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('invoices')
+        // Sans la colonne « items » (détail des produits, ~80 % du poids) :
+        // chargée seulement pour les lignes affichées et pour le rapport.
         .select(`
-          *,
+          id, invoice_number, order_id, client_id, invoice_date, due_date, status, subtotal, tax_amount, discount_amount, total_amount, amount_paid, amount_due, created_at, updated_at, client_name, client_phone, client_address, company_name_ar, order_number, paid_amount, remaining_amount, created_by, cash_session_id, employee_id, warehouse_id, bank_name, check_number, check_date, debt_due_date, payment_method, check_deposit_date, discount_percent, notes,
           clients (
             company_name_ar,
             company_name_en
@@ -368,10 +389,11 @@ export default function InvoicesPage() {
       )]
       const orderVendeurMap = new Map<string, string>()
       if (orderIds.length > 0) {
+        // Toutes les commandes (petites colonnes) : avant, un filtre .in() avec
+        // 1 000+ identifiants dans l'URL, lent voire refusé.
         const { data: ordersData } = await supabase
           .from('orders')
           .select('id, employee_id, created_by')
-          .in('id', orderIds)
         ;(ordersData || []).forEach((o: any) => {
           const vid = o.employee_id || o.created_by
           if (vid) orderVendeurMap.set(o.id, vid)
@@ -522,6 +544,29 @@ export default function InvoicesPage() {
 
     return matchesSearch && matchesStatus && matchesPaymentMethod && matchesEmployee && matchesWarehouse && matchesClient && matchesAmountRange && matchesPeriod && matchesDateFrom && matchesDateTo
   })
+
+  // Pagination : 50 ventes par page (avant, les 1 100+ lignes étaient
+  // affichées d'un coup, lent à l'ouverture et au défilement).
+  const pageCount = Math.max(1, Math.ceil(filteredInvoices.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const pagedInvoices = filteredInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const pagedIdsKey = pagedInvoices.map(inv => inv.id).join(',')
+  useEffect(() => {
+    if (pagedIdsKey) loadItemsFor(pagedIdsKey.split(','))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pagedIdsKey])
+  useUpdateEffect(() => { setPage(1) }, [searchTerm, filterStatus, filterPaymentMethod, filterEmployee, filterWarehouse, filterClient, filterAmountRange, filterPeriod, dateFrom, dateTo])
+
+  // Rapport : il a besoin du détail des produits de toutes les ventes filtrées
+  const filteredIdsKey = showPeriodReport ? filteredInvoices.map(inv => inv.id).join(',') : ''
+  useEffect(() => {
+    if (filteredIdsKey) loadItemsFor(filteredIdsKey.split(','))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredIdsKey])
+  const reportInvoices = showPeriodReport
+    ? filteredInvoices.map(inv => (Array.isArray(inv.items) || !itemsById[inv.id] ? inv : { ...inv, items: itemsById[inv.id] }))
+    : filteredInvoices
+  const reportReady = !showPeriodReport || filteredInvoices.every(inv => Array.isArray(inv.items) || itemsById[inv.id])
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -854,7 +899,7 @@ export default function InvoicesPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredInvoices.map((invoice) => (
+                {pagedInvoices.map((invoice) => (
                   <tr
                     key={invoice.id}
                     onClick={(e) => {
@@ -891,7 +936,7 @@ export default function InvoicesPage() {
                     </td>
                     <td className="px-2 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-1">
-                        <span className="font-bold text-blue-600">{getInvoiceTotalQuantity(invoice)}</span>
+                        <span className="font-bold text-blue-600">{getInvoiceTotalQuantity(invoice) ?? '…'}</span>
                         <span className="text-xs text-gray-500">منتج</span>
                       </div>
                     </td>
@@ -973,6 +1018,29 @@ export default function InvoicesPage() {
                 ))}
               </tbody>
             </table>
+            {pageCount > 1 && (
+              <div className="flex items-center justify-center gap-2 py-3 text-sm" dir="rtl">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage(currentPage - 1)}
+                  className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white disabled:opacity-40 hover:bg-gray-50"
+                >
+                  السابق
+                </button>
+                <span className="text-gray-700">
+                  صفحة <b>{currentPage}</b> / {pageCount} · {filteredInvoices.length} فاتورة
+                </span>
+                <button
+                  type="button"
+                  disabled={currentPage >= pageCount}
+                  onClick={() => setPage(currentPage + 1)}
+                  className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white disabled:opacity-40 hover:bg-gray-50"
+                >
+                  التالي
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1324,9 +1392,14 @@ export default function InvoicesPage() {
       )}
 
       {/* Rapport de la période (dates / période choisies + autres filtres) */}
-      {showPeriodReport && (
+      {showPeriodReport && !reportReady && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/30">
+          <div className="bg-white rounded-xl px-6 py-4 font-bold text-gray-700">جاري تحميل تفاصيل المبيعات…</div>
+        </div>
+      )}
+      {showPeriodReport && reportReady && (
         <SalesPeriodReport
-          invoices={filteredInvoices}
+          invoices={reportInvoices}
           from={dateFrom}
           to={dateTo}
           periodName={({ today: 'اليوم', yesterday: 'أمس', week: 'هذا الأسبوع', '7days': 'آخر 7 أيام', '30days': 'آخر 30 يوم', month: 'هذا الشهر', lastMonth: 'الشهر الماضي', year: 'هذه السنة' } as Record<string, string>)[filterPeriod]}
