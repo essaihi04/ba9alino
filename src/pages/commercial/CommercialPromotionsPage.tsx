@@ -5,6 +5,7 @@ import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ShoppingCart, Plus, Minus, Package, Flame, Users, ChevronDown, X } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import { searchMatches } from '../../utils/searchNormalize'
+import { getTierShortLabel } from '../../utils/categoryLabels'
 
 interface Client {
   id: string
@@ -299,7 +300,7 @@ export default function CommercialPromotionsPage() {
                       }`}
                     >
                       <span className="flex-1 text-sm text-gray-800">{client.company_name_ar}</span>
-                      <span className="text-xs text-gray-400">{client.subscription_tier}</span>
+                      <span className="text-xs text-gray-400">{getTierShortLabel(client.subscription_tier)}</span>
                     </button>
                   ))
                 )}

@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { goBack } from '../lib/navigation'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, paymentStateOf, newPaymentNumber } from '../lib/invoiceBalance'
 import { searchMatches } from '../utils/searchNormalize'
+import { getTierShortLabel } from '../utils/categoryLabels'
 
 interface Client {
   id: string
@@ -380,7 +381,7 @@ export default function ClientTrackingPage() {
           </div>
           <div>
             <p className="text-[10px] text-gray-500">فئة الاشتراك</p>
-            <p className="font-medium text-xs">{client.subscription_tier}</p>
+            <p className="font-medium text-xs">{getTierShortLabel(client.subscription_tier)}</p>
           </div>
           <div>
             <p className="text-[10px] text-gray-500">تاريخ الإنشاء</p>

@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, MapPinOff, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
+import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 
 const SHOP_PHOTO_BUCKET = import.meta.env.VITE_SHOP_PHOTO_BUCKET || 'magasin'
 
@@ -392,11 +393,11 @@ export default function CommercialClientEditPage() {
               onChange={(e) => setFormData({ ...formData, subscription_tier: e.target.value })}
               className="w-full px-2 py-1 border rounded text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
             >
-              <option value="A">A - سعر أ</option>
-              <option value="B">B - سعر ب</option>
-              <option value="C">C - سعر ج</option>
-              <option value="D">D - سعر د</option>
-              <option value="E">E - سعر هـ</option>
+              <option value="A">{getCategoryLabelArabic('A')}</option>
+              <option value="B">{getCategoryLabelArabic('B')}</option>
+              <option value="C">{getCategoryLabelArabic('C')}</option>
+              <option value="D">{getCategoryLabelArabic('D')}</option>
+              <option value="E">{getCategoryLabelArabic('E')}</option>
             </select>
           </div>
 

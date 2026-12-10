@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { invoicePaid, invoiceRemaining, isBillableInvoice } from '../lib/invoiceBalance'
 import { Phone, MapPin, Plus, Wallet, X, FileText, Receipt } from 'lucide-react'
+import { getTierShortLabel } from '../utils/categoryLabels'
 
 // Fiche résumé d'un client pour le commercial : commandes, montants facturés,
 // payés, reste à payer, factures non soldées et derniers paiements.
@@ -114,7 +115,7 @@ export default function ClientSummaryCard({ client, orders, onClear, onNewOrder,
                 </span>
               )}
               {client.subscription_tier && (
-                <span className="bg-white/20 px-2 py-0.5 rounded-full text-xs">فئة {client.subscription_tier}</span>
+                <span className="bg-white/20 px-2 py-0.5 rounded-full text-xs">{getTierShortLabel(client.subscription_tier)}</span>
               )}
             </div>
           </div>

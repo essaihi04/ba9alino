@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Eye, Search, Phone, MapPin, DollarSign } from 'lucide-react'
 import { searchMatches } from '../../utils/searchNormalize'
 import { goBack } from '../../lib/navigation'
+import { getTierShortLabel } from '../../utils/categoryLabels'
 
 interface Client {
   id: string
@@ -126,7 +127,7 @@ export default function EmployeeClientsPage() {
                     <p className="text-sm text-gray-500">{client.company_name_en}</p>
                   </div>
                   <div className="bg-cyan-100 text-cyan-700 px-3 py-1 rounded-full text-sm font-bold">
-                    {client.subscription_tier}
+                    {getTierShortLabel(client.subscription_tier)}
                   </div>
                 </div>
 
@@ -189,7 +190,7 @@ export default function EmployeeClientsPage() {
                     </div>
                     <div>
                       <p className="text-gray-600">الفئة:</p>
-                      <p className="font-medium text-cyan-600">{selectedClient.subscription_tier}</p>
+                      <p className="font-medium text-cyan-600">{getTierShortLabel(selectedClient.subscription_tier)}</p>
                     </div>
                     <div>
                       <p className="text-gray-600">المدينة:</p>

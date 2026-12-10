@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { supabase } from '../lib/supabase'
 import { Clock, CheckCircle, XCircle, Eye, User, Package, DollarSign, Calendar } from 'lucide-react'
+import { getTierShortLabel } from '../utils/categoryLabels'
 
 interface Order {
   id: string
@@ -264,7 +265,7 @@ export default function CommercialOrdersManagementPage() {
                         <div>
                           <p className="font-medium text-gray-800">{order.clients?.company_name_ar || 'غير محدد'}</p>
                           <span className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded">
-                            {order.clients?.subscription_tier}
+                            {getTierShortLabel(order.clients?.subscription_tier)}
                           </span>
                         </div>
                       </td>
@@ -351,7 +352,7 @@ export default function CommercialOrdersManagementPage() {
                   </h3>
                   <div className="space-y-2 text-sm">
                     <p><span className="text-gray-600">الشركة:</span> <span className="font-medium">{selectedOrder.clients?.company_name_ar}</span></p>
-                    <p><span className="text-gray-600">الفئة:</span> <span className="font-medium">{selectedOrder.clients?.subscription_tier}</span></p>
+                    <p><span className="text-gray-600">الفئة:</span> <span className="font-medium">{getTierShortLabel(selectedOrder.clients?.subscription_tier)}</span></p>
                   </div>
                 </div>
               </div>

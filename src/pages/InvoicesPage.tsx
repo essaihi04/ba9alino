@@ -10,6 +10,7 @@ import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
 import ListSearchInput from '../components/ListSearchInput'
 import { recordMatches, searchMatches } from '../utils/searchNormalize'
+import { getTierShortLabel } from '../utils/categoryLabels'
 
 interface Invoice {
   id: string
@@ -1112,10 +1113,10 @@ export default function InvoicesPage() {
                                   </button>
                                 </div>
                               </div>
-                              <div className="flex gap-4 text-sm text-gray-600">
-                                <span>سعر 1 pièce: {product.price_a} MAD</span>
-                                <span>سعر الكيلو: {product.price_b} MAD</span>
-                                <span>سعر الكرتون: {product.price_c} MAD</span>
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600">
+                                {(['price_a', 'price_b', 'price_c', 'price_d', 'price_e'] as const).map(t => (
+                                  <span key={t}>{getTierShortLabel(t)}: {(product as any)[t] || 0} MAD</span>
+                                ))}
                               </div>
                               {product.barcode && (
                                 <div className="flex items-center gap-2 mt-2">

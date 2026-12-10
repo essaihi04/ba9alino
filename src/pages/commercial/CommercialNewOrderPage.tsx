@@ -6,7 +6,7 @@ import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation,
 import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch, recordMatches, searchMatches } from '../../utils/searchNormalize'
 import ListSearchInput from '../../components/ListSearchInput'
-import { CATEGORY_LABELS_AR } from '../../utils/categoryLabels'
+import { CATEGORY_LABELS_AR, getTierShortLabel } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
 import { goBack } from '../../lib/navigation'
 import { fetchClientLastPrices, clientPriceKey, formatPriceDate, type ClientPriceHit } from '../../lib/clientPriceHistory'
@@ -1006,7 +1006,7 @@ export default function CommercialNewOrderPage() {
               <span className="block font-bold text-sm truncate">{selectedClient ? selectedClient.company_name_ar : 'اختر العميل'}</span>
             </span>
             {selectedClient?.subscription_tier && (
-              <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-xs font-bold">{selectedClient.subscription_tier}</span>
+              <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-xs font-bold">{getTierShortLabel(selectedClient.subscription_tier)}</span>
             )}
             <ChevronDown size={16} className="text-gray-400" />
           </button>
@@ -1402,7 +1402,7 @@ export default function CommercialNewOrderPage() {
                   <div className="flex items-center justify-between">
                     <p className="font-bold text-gray-800">{client.company_name_ar}</p>
                     <div className="bg-blue-600 text-white px-3 py-1 rounded-full text-sm font-medium">
-                      {client.subscription_tier}
+                      {getTierShortLabel(client.subscription_tier)}
                     </div>
                   </div>
                 </button>

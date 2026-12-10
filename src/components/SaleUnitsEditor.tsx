@@ -8,7 +8,7 @@ import {
   unitLabel,
   type PriceTier,
 } from '../utils/units'
-import { getCategoryLabelArabic } from '../utils/categoryLabels'
+import { getCategoryLabelArabic, getTierShortLabel } from '../utils/categoryLabels'
 
 /** Ligne de `product_variants` telle que la fiche produit la manipule. */
 export interface SaleUnitRow {
@@ -138,7 +138,7 @@ export default function SaleUnitsEditor({ rows, basePrices, baseCost, onChange, 
             {base ? (
               <div className="text-xs text-gray-600 bg-white border border-gray-200 rounded-lg p-2">
                 هذه هي الوحدة الأساسية: ثمنها هو ثمن المنتج أعلاه:{' '}
-                {PRICE_TIERS.map((t, i) => `${TIER_LETTERS[i]} ${money(basePrices[t])}`).join(' · ')}
+                {PRICE_TIERS.map((t, i) => `${getTierShortLabel(TIER_LETTERS[i])} ${money(basePrices[t])}`).join(' · ')}
               </div>
             ) : (
               <>

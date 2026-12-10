@@ -3662,11 +3662,11 @@ export default function OrdersPage() {
                   className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-sm sm:text-base"
                   required
                 >
-                  <option value="A">فئة A</option>
-                  <option value="B">فئة B</option>
-                  <option value="C">فئة C</option>
-                  <option value="D">فئة D</option>
-                  <option value="E">فئة E</option>
+                  <option value="A">{getCategoryLabelArabic('A')}</option>
+                  <option value="B">{getCategoryLabelArabic('B')}</option>
+                  <option value="C">{getCategoryLabelArabic('C')}</option>
+                  <option value="D">{getCategoryLabelArabic('D')}</option>
+                  <option value="E">{getCategoryLabelArabic('E')}</option>
                 </select>
               </div>
 

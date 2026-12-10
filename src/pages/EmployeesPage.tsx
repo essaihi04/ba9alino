@@ -4,7 +4,7 @@ import { Search, Plus, Trash2, Edit2, Users, CheckCircle, AlertCircle, DollarSig
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
-import { getCategoryLabelArabic } from '../utils/categoryLabels'
+import { getCategoryLabelArabic, getTierShortLabel } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
 
 interface Employee {
@@ -627,7 +627,7 @@ export default function EmployeesPage() {
                         <div className="flex flex-wrap gap-1">
                           {employee.allowed_price_tiers.map(tier => (
                             <span key={tier} className="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800">
-                              {tier}
+                              {getTierShortLabel(tier)}
                             </span>
                           ))}
                         </div>

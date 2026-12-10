@@ -11,6 +11,7 @@ import { markProductsChanged } from '../lib/productSync'
 import { applyStockMovement } from '../lib/stockMovements'
 import SubmitButton from './SubmitButton'
 import { SALE_UNIT_ICONS, type SaleUnitRow } from './SaleUnitsEditor'
+import { getTierShortLabel } from '../utils/categoryLabels'
 import {
   PRICE_TIERS,
   SALE_UNIT_TYPES,
@@ -110,7 +111,13 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
         const mine = all.filter(v => !defaultPv || !v.primary_variant_id || v.primary_variant_id === defaultPv.id)
         const others = all.filter(v => !mine.includes(v))
 
-        const prices = defaultPv && PRICE_TIERS.some(t => Number(defaultPv[t]) > 0) ? tierPricesOf(defaultPv) : tierPricesOf(product as any)
+        // Prix enregistrés, niveau par niveau : variante par défaut si renseigné,
+        // sinon prix du produit (même règle que la caisse). Avant, dès qu'un seul
+        // niveau existait sur la variante, les autres s'affichaient vides.
+        const pvPrices = tierPricesOf(defaultPv)
+        const productPrices = tierPricesOf(product as any)
+        const prices = {} as TierPrices
+        for (const t of PRICE_TIERS) prices[t] = pvPrices[t] > 0 ? pvPrices[t] : productPrices[t]
         const base = baseSaleUnit(mine)
         const list: Row[] = [...mine]
         if (!list.some(r => normalizeUnitType(r.unit_type) === base)) {
@@ -406,7 +413,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                       <th className="text-right font-bold py-1">الوحدة</th>
                       <th className="font-bold w-16">فيها</th>
                       <th className="font-bold w-16">الشراء</th>
-                      {TIER_LETTERS.map(l => <th key={l} className="font-bold w-[72px]">ثمن {l}</th>)}
+                      {TIER_LETTERS.map(l => <th key={l} className="font-bold w-[72px] whitespace-nowrap">{getTierShortLabel(l)}</th>)}
                       <th className="w-8" />
                     </tr>
                   </thead>
