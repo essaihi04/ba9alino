@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useBackHandler } from '../../lib/navigation'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
@@ -63,6 +64,8 @@ export default function CommercialOrdersPage() {
   const [myClients, setMyClients] = useState<SummaryClient[]>([])
   const [orderSearch, setOrderSearch] = useState('')
   const [selectedClient, setSelectedClient] = usePageState<SummaryClient | null>('selectedClient', null)
+  // Retour (bouton ou geste du téléphone) : retirer d'abord le filtre client
+  useBackHandler(!!selectedClient, () => setSelectedClient(null))
   // Soldes calculés (factures + paiements) et filtre par état de paiement
   const [balances, setBalances] = useState<Map<string, OrderBalance>>(new Map())
   const [paymentFilter, setPaymentFilter] = usePageState<PaymentFilter>('paymentFilter', 'all')

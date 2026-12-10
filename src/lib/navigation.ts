@@ -56,9 +56,11 @@ export function useBackHandler(active: boolean, onBack: () => void, priority = 0
     if (!active) return
     const entry: BackEntry = { id: nextId++, priority, fn: fnRef }
     backStack.push(entry)
+    scheduleGuardSync()
     return () => {
       const i = backStack.indexOf(entry)
       if (i >= 0) backStack.splice(i, 1)
+      scheduleGuardSync()
     }
   }, [active, priority])
 }
@@ -86,22 +88,107 @@ export function closeTopLayer(): boolean {
   return runBackHandler() || closeTopOverlay()
 }
 
+// ---- Bouton retour du téléphone / du navigateur ----------------------------
+// Le retour Android (bouton ou geste) et la flèche du navigateur reculent dans
+// l'historique : ils quittaient la page même avec une fiche ou une fenêtre
+// ouverte. Tant que quelque chose est ouvert, on ajoute une entrée « garde »
+// (même adresse) à l'historique : le retour la consomme, et on ferme alors la
+// fenêtre au lieu de changer de page. Quand tout est fermé autrement (croix),
+// la garde est retirée pour ne pas laisser un « retour » sans effet.
+
+const GUARD = '__layerGuard'
+let guardActive = false
+let ignorePops = 0
+let syncQueued = false
+
+const onGuardEntry = () => {
+  try { return !!(window.history.state && (window.history.state as any)[GUARD]) } catch { return false }
+}
+
+const overlayOpen = () => {
+  try {
+    return Array.from(document.querySelectorAll<HTMLElement>('.fixed.inset-0[class*="bg-black"]'))
+      .some((el) => el.getClientRects().length > 0)
+  } catch {
+    return false
+  }
+}
+
+const hasOpenLayer = () => backStack.length > 0 || overlayOpen()
+
+function syncGuard() {
+  syncQueued = false
+  // Une navigation a eu lieu par-dessus la garde : elle n'est plus en haut
+  if (guardActive && !onGuardEntry()) guardActive = false
+  const layer = hasOpenLayer()
+  if (layer && !guardActive) {
+    try {
+      window.history.pushState({ ...((window.history.state as any) || {}), [GUARD]: true }, '', window.location.href)
+      guardActive = true
+    } catch { /* ignore */ }
+  } else if (!layer && guardActive) {
+    guardActive = false
+    if (onGuardEntry()) {
+      ignorePops++
+      window.history.back()
+    }
+  }
+}
+
+function scheduleGuardSync() {
+  if (syncQueued) return
+  syncQueued = true
+  window.setTimeout(syncGuard, 60)
+}
+
 export function goBack(navigate: NavigateFunction, fallback: string) {
   // D'abord revenir à l'état précédent de la page (fermer ce qui est ouvert)
   if (closeTopLayer()) return
   if (canGoBackInApp()) {
-    navigate(-1)
+    // Une garde encore en haut (tout vient d'être fermé) : la sauter aussi
+    if (onGuardEntry()) {
+      guardActive = false
+      navigate(-2)
+    } else {
+      navigate(-1)
+    }
   } else {
     navigate(fallback, { replace: true })
   }
 }
 
-// Bouton « précédent » de la souris (PC) : même règle que « العودة ».
 if (typeof window !== 'undefined') {
+  // Bouton « précédent » de la souris (PC) : même règle que « العودة ».
   window.addEventListener('mouseup', (e) => {
     if (e.button === 3 && closeTopLayer()) {
       e.preventDefault()
       e.stopPropagation()
     }
   }, true)
+
+  window.addEventListener('popstate', () => {
+    if (ignorePops > 0) { ignorePops--; return }
+    if (guardActive) {
+      // Le retour vient de consommer la garde : on ferme au lieu de partir
+      guardActive = false
+      closeTopLayer()
+      scheduleGuardSync()
+      return
+    }
+    // Arrivée sur une ancienne garde (ex. retour de la caisse avec le bon
+    // rouvert) : elle redevient active, ou est retirée s'il n'y a rien d'ouvert
+    if (onGuardEntry()) {
+      guardActive = true
+      scheduleGuardSync()
+    }
+  })
+
+  // Fenêtres qui s'ouvrent / se ferment : garde ajoutée ou retirée
+  const startObserver = () => {
+    try {
+      new MutationObserver(scheduleGuardSync).observe(document.body, { childList: true, subtree: true })
+    } catch { /* ignore */ }
+  }
+  if (document.body) startObserver()
+  else window.addEventListener('DOMContentLoaded', startObserver)
 }

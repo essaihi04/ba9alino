@@ -1,4 +1,7 @@
+import { useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { closeTopLayer, goBack } from '../../lib/navigation'
+import { useScrollMemory } from '../../lib/pageState'
 import { clearActiveProfile } from '../../lib/activeProfile'
 import { Home, ShoppingCart, Users, BarChart3, Plus, Gift, MapPin, DollarSign, LogOut, Camera, Package } from 'lucide-react'
 
@@ -30,6 +33,16 @@ export default function CommercialLayout({
   noPadding,
 }: CommercialLayoutProps) {
   const navigate = useNavigate()
+  // Zone qui défile : position mémorisée par page et restaurée au retour
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  useScrollMemory(scrollRef)
+
+  // Retour = état précédent : fermer d'abord la fenêtre / le filtre ouvert
+  const handleBack = () => {
+    if (closeTopLayer()) return
+    if (backTo) navigate(backTo)
+    else goBack(navigate, '/commercial/dashboard')
+  }
 
   const handleLogout = () => {
     localStorage.removeItem('commercial_id')
@@ -53,7 +66,7 @@ export default function CommercialLayout({
           <div className="flex items-center gap-3">
             {showBack && (
               <button
-                onClick={() => backTo ? navigate(backTo) : navigate(-1)}
+                onClick={handleBack}
                 className="p-2 rounded-xl bg-white/20 active:bg-white/30 transition-colors"
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -81,7 +94,7 @@ export default function CommercialLayout({
       </div>
 
       {/* ── Scrollable Content ── */}
-      <div className={`flex-1 overflow-y-auto overscroll-contain ${noPadding ? '' : 'p-3'}`}>
+      <div ref={scrollRef} className={`flex-1 overflow-y-auto overscroll-contain ${noPadding ? '' : 'p-3'}`}>
         {children}
         {/* bottom nav spacer */}
         <div className="h-20" />
