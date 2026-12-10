@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
-import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon, MessageCircle, ChevronDown } from 'lucide-react'
+import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon, MessageCircle, ChevronDown, Trash2 } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch, recordMatches, searchMatches } from '../../utils/searchNormalize'
 import ListSearchInput from '../../components/ListSearchInput'
@@ -572,6 +572,20 @@ export default function CommercialNewOrderPage() {
 
   // Les lignes sont identifiées par produit + unité (un même produit peut être
   // commandé en cartons et à la pièce).
+  // Supprimer une ligne du panier (ou tout le panier) ; le résumé se ferme s'il est vide.
+  const removeLine = (key: string, isGift?: boolean) => {
+    setCart(prev => {
+      const next = prev.filter(item => !(lineKey(item) === key && Boolean(item.is_gift) === Boolean(isGift)))
+      if (next.length === 0) setShowCartSummary(false)
+      return next
+    })
+  }
+  const clearCartLines = () => {
+    if (!confirm('حذف جميع المنتجات من السلة؟')) return
+    setCart([])
+    setShowCartSummary(false)
+  }
+
   const updateQuantity = (key: string, delta: number) => {
     setCart(prev => prev.map(item => {
       if (lineKey(item) === key) {
@@ -1204,6 +1218,13 @@ export default function CommercialNewOrderPage() {
             <div className="flex items-center gap-2">
               <ShoppingCart className="text-green-600" size={24} />
               <span className="font-bold text-gray-800">{cart.length} منتج</span>
+              <button
+                type="button"
+                onClick={clearCartLines}
+                className="flex items-center gap-1 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-full px-2.5 py-1"
+              >
+                <Trash2 size={13} /> إفراغ السلة
+              </button>
             </div>
             <div className="text-left">
               <p className="text-sm text-gray-600">المجموع</p>
@@ -1252,9 +1273,18 @@ export default function CommercialNewOrderPage() {
                     <Plus size={14} />
                   </button>
                 </div>
-                {/* Total */}
-                <div className="text-left min-w-[60px]">
-                  <p className="font-bold text-green-600 text-sm">{(item.selectedPrice * item.quantity).toFixed(2)} DH</p>
+                {/* Total + suppression */}
+                <div className="flex flex-col items-end gap-1 min-w-[60px]">
+                  <p className="font-bold text-green-600 text-sm whitespace-nowrap">{(item.selectedPrice * item.quantity).toFixed(2)} DH</p>
+                  <button
+                    type="button"
+                    onClick={() => removeLine(lineKey(item), item.is_gift)}
+                    className="w-8 h-8 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center"
+                    aria-label="حذف من السلة"
+                    title="حذف من السلة"
+                  >
+                    <Trash2 size={16} />
+                  </button>
                 </div>
               </div>
             ))}
