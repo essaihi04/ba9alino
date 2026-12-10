@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useBackHandler } from '../lib/navigation'
 import { X, ChevronRight, ChevronLeft, Calendar, User, Phone, Gift, Loader2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { invoicePaid, isBillableInvoice, fetchOrderBalance } from '../lib/invoiceBalance'
@@ -213,6 +214,9 @@ export default function BonSidePanel({ kind, id, onClose, onPrev, onNext, positi
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [id, onClose, onPrev, onNext])
+
+  // « العودة » ferme le panneau avant de quitter la page (au-dessus des fiches)
+  useBackHandler(!!id, onClose, 10)
 
   if (!id) return null
 

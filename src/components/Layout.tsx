@@ -76,7 +76,9 @@ export default function Layout({ children }: LayoutProps) {
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
         {!isPOS && (
-          <header className="bg-white shadow-sm px-4 py-2 flex items-center justify-between">
+          // Au-dessus des fenêtres et panneaux (z-50 / z-70) : « العودة » reste
+          // cliquable et ferme d'abord ce qui est ouvert (retour à l'état précédent)
+          <header className="relative z-[80] bg-white shadow-sm px-4 py-2 flex items-center justify-between">
             <div className="flex items-center gap-3">
               {!isDashboard && (
                 <button

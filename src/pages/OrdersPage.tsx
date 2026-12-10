@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { useBackHandler } from '../lib/navigation'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
@@ -2366,6 +2367,12 @@ export default function OrdersPage() {
       .filter((c: any) => searchMatches(s, c.company_name_ar, c.contact_person_phone, c.contact_person_name))
       .slice(0, 8)
   }, [clients, searchTerm, selectedClient])
+
+  // « العودة » : fermer la fenêtre ouverte, puis retirer le filtre client,
+  // avant de quitter la page
+  useBackHandler(!!selectedClient, () => selectClientForOrders(null))
+  useBackHandler(showPaymentModal, () => setShowPaymentModal(false), 5)
+  useBackHandler(showStatusModal, () => setShowStatusModal(false), 5)
 
   const selectClientForOrders = (client: SummaryClient | null) => {
     setSelectedClient(client)

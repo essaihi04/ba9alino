@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useBackHandler } from '../lib/navigation'
 import { usePageState } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, CreditCard, Eye, ArrowRight, CheckCircle, Search, Filter, ShoppingCart, Wallet } from 'lucide-react'
@@ -461,6 +462,10 @@ export default function CreditsPage() {
         return paymentMethod
     }
   }
+
+  // « العودة » : fermer d'abord la fenêtre de paiement, puis la fiche client
+  useBackHandler(!!selectedClient, () => setSelectedClient(null))
+  useBackHandler(showPaymentModal, () => setShowPaymentModal(false), 5)
 
   const handleClientClick = (client: ClientCredit) => {
     setSelectedClient(client)

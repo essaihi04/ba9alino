@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useBackHandler } from '../lib/navigation'
 import { usePageState } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { useNavigate } from 'react-router-dom'
@@ -137,6 +138,7 @@ export default function InvoicesPage() {
 
   // États pour le modal d'ajout de paiement
   const [showPaymentModal, setShowPaymentModal] = useState(false)
+  useBackHandler(showPaymentModal, () => setShowPaymentModal(false), 5)
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
