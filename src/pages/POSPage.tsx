@@ -22,7 +22,7 @@ import {
   saleBaseFactor,
   unitLabel,
 } from '../utils/units'
-import { isProductCacheFresh, markProductsChanged, onProductsChanged } from '../lib/productSync'
+import { isProductCacheFresh, markProductsChanged, onProductsChanged, productsChangedAt } from '../lib/productSync'
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
@@ -1026,12 +1026,16 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             const isValid =
               isProductCacheFresh(parsed?.ts, PRODUCTS_CACHE_TTL_MS) &&
               Array.isArray(parsed?.products)
+            // Cache plus ancien que 2 min mais sans modification de produit
+            // depuis : affiché TOUT DE SUITE, puis rafraîchi en arrière-plan
+            // (avant, la caisse attendait le rechargement complet du catalogue).
+            const usable = Array.isArray(parsed?.products) && Number(parsed?.ts || 0) >= productsChangedAt()
 
-            if (isValid) {
+            if (usable) {
               setProducts(parsed.products || [])
               setPackagingVariantsByPrimaryId(parsed.packagingByPrimaryId || {})
               setPackagingVariantsFlat(parsed.packagingFlat || [])
-              return
+              if (isValid) return
             }
           }
         } catch (cacheError) {
@@ -1330,18 +1334,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const loadClients = async () => {
     try {
       console.log('🔍 Chargement des clients...')
+      // Clients du dernier passage affichés tout de suite, puis rafraîchis
+      const clientsCacheKey = `${isEmployeeMode ? 'employee_' : ''}pos_clients_cache:${getCurrentOrgId() || 'unknown'}`
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(clientsCacheKey) || 'null')
+        if (Array.isArray(cached) && cached.length > 0) setClients((prev: any[]) => (prev.length > 0 ? prev : cached))
+      } catch {}
+
       const { data, error } = await supabase
         .from('clients')
         .select('*')
 
-      console.log('📊 Réponse clients:', { data, error })
-      
       if (error) {
-        console.warn('❌ Error loading clients:', error)
+        console.warn('Error loading clients:', error)
       } else {
-        console.log(`✅ ${data?.length || 0} clients chargés`)
-        console.log('📋 Structure du premier client:', JSON.stringify(data?.[0], null, 2))
+        console.log(`${data?.length || 0} clients chargés`)
         setClients(data || [])
+        try { sessionStorage.setItem(clientsCacheKey, JSON.stringify(data || [])) } catch {}
       }
     } catch (error) {
       console.error('❌ Exception loading clients:', error)

@@ -4,7 +4,7 @@ import { Search, Plus, Package, Edit2, AlertCircle, TrendingUp, Upload, Barcode,
 import ProductUnitsModal from '../components/ProductUnitsModal'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from '../components/SaleUnitsEditor'
-import { isProductCacheFresh, markProductsChanged } from '../lib/productSync'
+import { isProductCacheFresh, productsChangedAt, markProductsChanged } from '../lib/productSync'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
 import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
 import TierMarginPricer from '../components/TierMarginPricer'
@@ -278,6 +278,14 @@ export default function ProductsPage() {
           lastLoadRef.current = Date.now()
           return
         }
+        // Cache plus ancien que 2 min, sans modification de produit depuis :
+        // la liste s'affiche tout de suite, puis se rafraîchit en arrière-plan.
+        let staleShown = false
+        if (productsMemoryCache && productsMemoryCache.ts >= productsChangedAt()) {
+          setProducts(productsMemoryCache.products || [])
+          setLoading(false)
+          staleShown = true
+        }
 
         try {
           const rawCache = sessionStorage.getItem(PRODUCTS_CACHE_KEY)
@@ -292,6 +300,10 @@ export default function ProductsPage() {
               productsMemoryCache = { ts: parsed.ts as number, products: parsed.products || [] }
               lastLoadRef.current = Date.now()
               return
+            }
+            if (!staleShown && Array.isArray(parsed?.products) && Number(parsed?.ts || 0) >= productsChangedAt()) {
+              setProducts(parsed.products || [])
+              setLoading(false)
             }
           }
         } catch (cacheError) {
