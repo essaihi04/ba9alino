@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../store/auth'
@@ -129,17 +130,17 @@ export default function PurchasesPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   // Filtres de la liste des achats
-  const [filterSupplier, setFilterSupplier] = useState('')
-  const [filterPayStatus, setFilterPayStatus] = useState<'' | 'paid' | 'partial' | 'pending'>('')
-  const [filterPayType, setFilterPayType] = useState<'' | 'cash' | 'credit' | 'transfer' | 'check'>('')
-  const [filterWarehouse, setFilterWarehouse] = useState('')
-  const [filterFrom, setFilterFrom] = useState('')
-  const [filterTo, setFilterTo] = useState('')
-  const [filterOverdue, setFilterOverdue] = useState(false)
+  const [filterSupplier, setFilterSupplier] = usePageState('filterSupplier', '')
+  const [filterPayStatus, setFilterPayStatus] = usePageState<'' | 'paid' | 'partial' | 'pending'>('filterPayStatus', '')
+  const [filterPayType, setFilterPayType] = usePageState<'' | 'cash' | 'credit' | 'transfer' | 'check'>('filterPayType', '')
+  const [filterWarehouse, setFilterWarehouse] = usePageState('filterWarehouse', '')
+  const [filterFrom, setFilterFrom] = usePageState('filterFrom', '')
+  const [filterTo, setFilterTo] = usePageState('filterTo', '')
+  const [filterOverdue, setFilterOverdue] = usePageState('filterOverdue', false)
   // Onglets : factures d'achat / historique d'achat par produit
-  const [pageTab, setPageTab] = useState<'invoices' | 'history'>('invoices')
+  const [pageTab, setPageTab] = usePageState<'invoices' | 'history'>('pageTab', 'invoices')
   // Toutes les lignes d'achat (historique + rappel du dernier prix)
   const purchaseLines = useMemo(() => buildPurchaseLines(purchases as any[]), [purchases])
   const [showCreatePurchaseModal, setShowCreatePurchaseModal] = useState(false)

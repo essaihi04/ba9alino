@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, Eye, Edit2, Trash2, Plus } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { searchMatches } from '../utils/searchNormalize'
@@ -6,7 +7,7 @@ import { searchMatches } from '../utils/searchNormalize'
 export default function CreditNotesPage() {
   const [creditNotes, setCreditNotes] = useState([])
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
 
   useEffect(() => {
     fetchCreditNotes()

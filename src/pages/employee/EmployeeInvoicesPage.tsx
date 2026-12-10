@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { invoicePaid, invoiceRemaining } from '../../lib/invoiceBalance'
@@ -38,8 +39,8 @@ export default function EmployeeInvoicesPage() {
   const navigate = useNavigate()
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [filter, setFilter] = useState<'all' | 'paid' | 'partial' | 'unpaid' | 'credit'>('all')
+  const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
+  const [filter, setFilter] = usePageState<'all' | 'paid' | 'partial' | 'unpaid' | 'credit'>('filter', 'all')
 
   useEffect(() => {
     const employeeId = localStorage.getItem('employee_id')

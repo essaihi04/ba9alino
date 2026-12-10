@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
@@ -37,13 +38,13 @@ export default function PaymentsPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterStatus, setFilterStatus] = useState<string>('unpaid')
-  const [filterPaymentMethod, setFilterPaymentMethod] = useState<string>('all')
-  const [filterDateFrom, setFilterDateFrom] = useState<string>('')
-  const [filterDateTo, setFilterDateTo] = useState<string>('')
-  const [sortBy, setSortBy] = useState<string>('date_desc')
-  const [showFilters, setShowFilters] = useState(false)
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'unpaid')
+  const [filterPaymentMethod, setFilterPaymentMethod] = usePageState<string>('filterPaymentMethod', 'all')
+  const [filterDateFrom, setFilterDateFrom] = usePageState<string>('filterDateFrom', '')
+  const [filterDateTo, setFilterDateTo] = usePageState<string>('filterDateTo', '')
+  const [sortBy, setSortBy] = usePageState<string>('sortBy', 'date_desc')
+  const [showFilters, setShowFilters] = usePageState('showFilters', false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')

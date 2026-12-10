@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Plus, Search, Edit2, Trash2, Eye, EyeOff, Key, User, Users, Briefcase } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
@@ -22,7 +23,7 @@ export default function UserAccountsPage() {
   const [loading, setLoading] = useState(true)
   const [creatingVirtual, setCreatingVirtual] = useState(false)
   const [savingUser, setSavingUser] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [virtualAccounts, setVirtualAccounts] = useState<Array<{ id: string; name: string; role: 'employee' | 'commercial'; is_active: boolean; created_at: string; employee_id?: string }>>([])
   const [virtualForm, setVirtualForm] = useState<{ name: string; password: string; role: 'employee' | 'commercial'; employee_id?: string }>({
     name: '',

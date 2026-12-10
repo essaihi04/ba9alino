@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Eye, Search, Phone, MapPin, DollarSign } from 'lucide-react'
@@ -23,7 +24,7 @@ export default function EmployeeClientsPage() {
   const navigate = useNavigate()
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [showDetailsModal, setShowDetailsModal] = useState(false)
 

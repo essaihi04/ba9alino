@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { clearPageStates } from '../lib/pageState'
 import { supabase } from '../lib/supabase'
 
 interface AuthState {
@@ -48,6 +49,8 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     set({ loading: true })
+    // Oublier filtres / recherches / positions mémorisés des pages
+    clearPageStates()
     try {
       await supabase.auth.signOut()
       set({ user: null, loading: false })

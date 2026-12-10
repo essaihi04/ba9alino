@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
+import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { Search, Package } from 'lucide-react'
@@ -49,8 +50,8 @@ export default function CommercialProductsPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [promotions, setPromotions] = useState<Promotion[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
+  const [selectedCategory, setSelectedCategory] = usePageState<string | null>('selectedCategory', null)
   const [allowedTiers, setAllowedTiers] = useState<string[]>([])
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const loadingRef = useRef(false)

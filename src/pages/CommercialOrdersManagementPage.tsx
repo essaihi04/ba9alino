@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { supabase } from '../lib/supabase'
 import { Clock, CheckCircle, XCircle, Eye, User, Package, DollarSign, Calendar } from 'lucide-react'
 
@@ -36,7 +37,7 @@ interface OrderItem {
 export default function CommercialOrdersManagementPage() {
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'rejected'>('pending')
+  const [filter, setFilter] = usePageState<'all' | 'pending' | 'confirmed' | 'rejected'>('filter', 'pending')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [orderItems, setOrderItems] = useState<OrderItem[]>([])
   const [showDetailsModal, setShowDetailsModal] = useState(false)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
@@ -29,7 +30,7 @@ export default function CommercialClientsPage() {
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
   const [showAddModal, setShowAddModal] = useState(false)
   const [formData, setFormData] = useState({
     company_name_ar: '',

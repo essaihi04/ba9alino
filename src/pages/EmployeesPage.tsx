@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, Plus, Trash2, Edit2, Users, CheckCircle, AlertCircle, DollarSign } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
@@ -60,10 +61,10 @@ export default function EmployeesPage() {
   const [transactions, setTransactions] = useState<EmployeeTransaction[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterRole, setFilterRole] = useState<string>('all')
-  const [filterStatus, setFilterStatus] = useState<string>('all')
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterRole, setFilterRole] = usePageState<string>('filterRole', 'all')
+  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
+  const [selectedMonth, setSelectedMonth] = usePageState('selectedMonth', () => new Date().toISOString().slice(0, 7))
   const [includeRepaymentsInNetSalary, setIncludeRepaymentsInNetSalary] = useState(true)
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)

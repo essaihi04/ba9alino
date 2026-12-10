@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter, Search, DollarSign, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -106,11 +107,11 @@ export default function ClientTrackingPage() {
   })
   
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [dateFilter, setDateFilter] = useState('all')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [showFilters, setShowFilters] = useState(false)
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [dateFilter, setDateFilter] = usePageState('dateFilter', 'all')
+  const [startDate, setStartDate] = usePageState('startDate', '')
+  const [endDate, setEndDate] = usePageState('endDate', '')
+  const [showFilters, setShowFilters] = usePageState('showFilters', false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')

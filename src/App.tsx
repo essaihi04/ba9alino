@@ -1,5 +1,6 @@
 import { useEffect, useRef, lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useScrollMemory } from './lib/pageState'
 import { useAuthStore } from './store/auth'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
@@ -141,6 +142,13 @@ function RoutePersistence() {
   return null
 }
 
+// Position de défilement de la fenêtre (écrans commercial / employé, sans
+// Layout) mémorisée par page et restaurée au retour.
+function WindowScrollMemory() {
+  useScrollMemory()
+  return null
+}
+
 function App() {
   const { checkAuth } = useAuthStore()
 
@@ -151,6 +159,7 @@ function App() {
   return (
     <Router>
       <RoutePersistence />
+      <WindowScrollMemory />
       <AutoInputPad />
       <Suspense fallback={<PageLoading />}>
       <Routes>

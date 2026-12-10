@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { fetchStockTotals } from '../../lib/stockMovements'
@@ -58,8 +59,8 @@ export default function EmployeeProductsPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [stocks, setStocks] = useState<Map<string, Stock>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [filter, setFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('all')
+  const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
+  const [filter, setFilter] = usePageState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('filter', 'all')
 
   useEffect(() => {
     const employeeId = localStorage.getItem('employee_id')

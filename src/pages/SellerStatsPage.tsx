@@ -1,4 +1,5 @@
 // Statistiques et primes des vendeurs (commerciaux).
+import { usePageState } from '../lib/pageState'
 // - Période : mois en cours par défaut (1er → fin du mois), semaine, année,
 //   depuis l'embauche, ou dates libres.
 // - Ventes RÉELLES = commandes livrées du vendeur ; produits regroupés
@@ -83,7 +84,7 @@ async function fetchAll<T = any>(build: (from: number, to: number) => any, size 
 
 export default function SellerStatsPage() {
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [showAllEmployees, setShowAllEmployees] = useState(false)
+  const [showAllEmployees, setShowAllEmployees] = usePageState('showAllEmployees', false)
   const [employeeId, setEmployeeId] = useState('')
   const [preset, setPreset] = useState<Preset>('month')
   const [range, setRange] = useState(() => presetRange('month'))

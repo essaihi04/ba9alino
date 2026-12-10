@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { Search, Plus, Eye, FileText, Clock, CheckCircle, Package, Truck, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -38,9 +39,9 @@ export default function DeliveryNotesPage() {
   const navigate = useNavigate()
   const [deliveryNotes, setDeliveryNotes] = useState<DeliveryNote[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterStatus, setFilterStatus] = useState<string>('all')
-  const [filterPayment, setFilterPayment] = useState<string>('all')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
+  const [filterPayment, setFilterPayment] = usePageState<string>('filterPayment', 'all')
   const [selectedNote, setSelectedNote] = useState<DeliveryNote | null>(null)
   const [showDetailsModal, setShowDetailsModal] = useState(false)
 

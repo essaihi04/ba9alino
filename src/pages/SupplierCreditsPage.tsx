@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, CreditCard, DollarSign, AlertCircle, CheckCircle, Clock, Plus, Eye, FileText } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { searchMatches } from '../utils/searchNormalize'
@@ -59,7 +60,7 @@ export default function SupplierCreditsPage() {
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [payments, setPayments] = useState<SupplierPayment[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [showDetailsModal, setShowDetailsModal] = useState(false)

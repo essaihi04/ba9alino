@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { usePageState } from '../../lib/pageState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User, Wallet, CalendarClock } from 'lucide-react'
@@ -57,14 +58,14 @@ export default function CommercialOrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<OrderStatusFilter>('all')
+  const [filter, setFilter] = usePageState<OrderStatusFilter>('filter', 'all')
   // Recherche par client / numéro, et fiche du client choisi
   const [myClients, setMyClients] = useState<SummaryClient[]>([])
   const [orderSearch, setOrderSearch] = useState('')
-  const [selectedClient, setSelectedClient] = useState<SummaryClient | null>(null)
+  const [selectedClient, setSelectedClient] = usePageState<SummaryClient | null>('selectedClient', null)
   // Soldes calculés (factures + paiements) et filtre par état de paiement
   const [balances, setBalances] = useState<Map<string, OrderBalance>>(new Map())
-  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all')
+  const [paymentFilter, setPaymentFilter] = usePageState<PaymentFilter>('paymentFilter', 'all')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [orderItems, setOrderItems] = useState<OrderItem[]>([])
   const [showOrderModal, setShowOrderModal] = useState(false)

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, Plus, Eye, Edit2, Trash2, Phone, Mail, MapPin, Building, DollarSign, Truck, Percent } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
@@ -38,8 +39,8 @@ export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterStatus, setFilterStatus] = usePageState<'all' | 'active' | 'inactive'>('filterStatus', 'all')
   const [showDetailsModal, setShowDetailsModal] = useState(false)
   const [showFormModal, setShowFormModal] = useState(false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)

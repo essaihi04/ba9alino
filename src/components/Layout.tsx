@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import {
   LogOut,
@@ -23,6 +23,7 @@ import {
 import { useAuthStore } from '../store/auth'
 import { clearActiveProfile } from '../lib/activeProfile'
 import { goBack } from '../lib/navigation'
+import { useScrollMemory } from '../lib/pageState'
 
 interface LayoutProps {
   children: ReactNode
@@ -65,6 +66,9 @@ export default function Layout({ children }: LayoutProps) {
 
   const isDashboard = location.pathname === '/'
   const isPOS = location.pathname === '/pos'
+  // Retour sur une page : on retrouve la position de défilement d'avant
+  const mainRef = useRef<HTMLElement | null>(null)
+  useScrollMemory(mainRef, !isPOS)
 
   return (
     <div className="flex h-screen bg-gradient-to-br from-blue-600 to-blue-800" dir="rtl">
@@ -107,7 +111,7 @@ export default function Layout({ children }: LayoutProps) {
         )}
 
         {/* Content */}
-        <main className={`flex-1 ${isPOS ? 'overflow-hidden' : 'overflow-auto'} ${isPOS ? 'p-0' : 'p-4'}`}>
+        <main ref={mainRef} className={`flex-1 ${isPOS ? 'overflow-hidden' : 'overflow-auto'} ${isPOS ? 'p-0' : 'p-4'}`}>
           {isDashboard ? (
             <div className="space-y-6">
               {/* Titre Ba9alino */}

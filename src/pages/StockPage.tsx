@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState, useUpdateEffect } from '../lib/pageState'
 import { Search, Package, TrendingUp, TrendingDown, AlertTriangle, Building, CheckCircle, Plus, Minus, X, Pencil, ShoppingCart } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
@@ -79,19 +80,19 @@ export default function StockPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [warehouseStock, setWarehouseStock] = useState<WarehouseStock[]>([])
-  const [selectedWarehouse, setSelectedWarehouse] = useState<string | null>(null)
+  const [selectedWarehouse, setSelectedWarehouse] = usePageState<string | null>('selectedWarehouse', null)
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const [filterStatus, setFilterStatus] = useState<'all' | 'low' | 'out' | 'good'>('all')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [selectedCategory, setSelectedCategory] = usePageState<string | null>('selectedCategory', null)
+  const [filterStatus, setFilterStatus] = usePageState<'all' | 'low' | 'out' | 'good'>('filterStatus', 'all')
   // Pagination: max 50 produits par page pour éviter de tout rendre d'un coup.
   const PAGE_SIZE = 50
-  const [page, setPage] = useState(1)
+  const [page, setPage] = usePageState('page', 1)
   // Ajustement manuel du stock (stock préexistant / inventaire)
   // Par défaut on affiche TOUS les produits (même ceux encore absents du dépôt,
   // stock 0) afin qu'un produit fraîchement créé dans la page Produits apparaisse
   // immédiatement ici. Décocher la case masque les produits sans ligne warehouse_stock.
-  const [showAllProducts, setShowAllProducts] = useState(true)
+  const [showAllProducts, setShowAllProducts] = usePageState('showAllProducts', true)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [adjustOpen, setAdjustOpen] = useState(false)
   const [adjustTargets, setAdjustTargets] = useState<Product[]>([])
@@ -126,7 +127,8 @@ export default function StockPage() {
   }, [selectedWarehouse])
 
   // Revenir à la première page quand un filtre/recherche/dépôt change.
-  useEffect(() => {
+  // (pas au premier rendu : la page restaurée au retour est conservée)
+  useUpdateEffect(() => {
     setPage(1)
   }, [searchTerm, selectedCategory, filterStatus, selectedWarehouse, showAllProducts])
 

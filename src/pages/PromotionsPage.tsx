@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, Plus, Trash2, Edit2, Package, X, Gift } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
@@ -88,7 +89,7 @@ export default function PromotionsPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   // Filtres de la grille de produits DANS la fenetre d'ajout de promotion
   const [modalSearch, setModalSearch] = useState('')
   const [modalCat, setModalCat] = useState('')

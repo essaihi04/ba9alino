@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Plus, Trash2, Search } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
@@ -16,7 +17,7 @@ export default function FamiliesPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const [formData, setFormData] = useState({

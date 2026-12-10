@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { Search, Plus, ArrowRight, ArrowLeft, CheckCircle, XCircle, Clock, Trash2, Eye, Edit2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
@@ -62,7 +63,7 @@ export default function StockTransfersPage() {
   const [saving, setSaving] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDetailsModal, setShowDetailsModal] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   
   // Formulaire de création
   const [fromWarehouse, setFromWarehouse] = useState('')

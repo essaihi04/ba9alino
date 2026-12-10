@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
+import { usePageState, useUpdateEffect } from '../lib/pageState'
 import { Search, Plus, Package, Edit2, AlertCircle, TrendingUp, Upload, Barcode, Trash2, Box, ChevronLeft, ChevronRight, Boxes } from 'lucide-react'
 import ProductUnitsModal from '../components/ProductUnitsModal'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
@@ -89,9 +90,9 @@ export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const [stockFilter, setStockFilter] = useState<'all' | 'out' | 'low' | 'available'>('all')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [selectedCategory, setSelectedCategory] = usePageState<string | null>('selectedCategory', null)
+  const [stockFilter, setStockFilter] = usePageState<'all' | 'out' | 'low' | 'available'>('stockFilter', 'all')
   const [showInactive, setShowInactive] = useState(false)
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set())
   const [bulkTargetCategoryId, setBulkTargetCategoryId] = useState<string>('')
@@ -142,8 +143,8 @@ export default function ProductsPage() {
   const PRODUCTS_PER_PAGE = 30
   const PRODUCTS_CACHE_KEY = 'products_page_cache'
   const PRODUCTS_CACHE_TTL_MS = 2 * 60 * 1000
-  const [currentPage, setCurrentPage] = useState(1)
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [currentPage, setCurrentPage] = usePageState('currentPage', 1)
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchTerm)
   const lastLoadRef = useRef<number>(0)
   const productsCacheDisabledRef = useRef(false)
 
@@ -163,7 +164,8 @@ export default function ProductsPage() {
   }, [showInactive])
 
   // Debounce search input (300ms)
-  useEffect(() => {
+  // (pas au premier rendu : recherche et page restaurées au retour)
+  useUpdateEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchTerm)
       setCurrentPage(1)
@@ -172,7 +174,7 @@ export default function ProductsPage() {
   }, [searchTerm])
 
   // Reset page when category changes
-  useEffect(() => {
+  useUpdateEffect(() => {
     setCurrentPage(1)
   }, [selectedCategory])
 

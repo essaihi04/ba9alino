@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { clearPageStates } from '../lib/pageState'
 import { LogIn } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
 import { useSuperAdminStore } from '../store/superAdmin'
@@ -24,6 +25,8 @@ export default function LoginPage() {
   // Routage commun après authentification réussie (tous chemins confondus) :
   // état auth + contexte organisation + profil actif + redirection par rôle.
   const finalizeLogin = async (row: LoginRow, normalizedName: string) => {
+    // Nouvelle connexion : pas de filtres / positions hérités d'un autre compte
+    clearPageStates()
     const role = String(row.role || '').toLowerCase()
     const displayName = String(row.name || normalizedName)
     const id = String(row.id || '')

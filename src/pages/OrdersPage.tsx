@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { usePageState, useUpdateEffect } from '../lib/pageState'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer, User } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -113,11 +114,11 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterStatus, setFilterStatus] = useState<string>('all')
-  const [filterPayment, setFilterPayment] = useState<string>('all')
-  const [dateRange, setDateRange] = useState({ start: '', end: '' })
+  const [currentPage, setCurrentPage] = usePageState('currentPage', 1)
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
+  const [filterPayment, setFilterPayment] = usePageState<string>('filterPayment', 'all')
+  const [dateRange, setDateRange] = usePageState('dateRange', { start: '', end: '' })
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [showDetailsModal, setShowDetailsModal] = useState(false)
   const [showStatusModal, setShowStatusModal] = useState(false)
@@ -141,7 +142,7 @@ export default function OrdersPage() {
   const [createClientSearch, setCreateClientSearch] = useState('')
   const [clients, setClients] = useState<any[]>([])
   // Client choisi dans la recherche : affiche sa fiche et filtre ses commandes
-  const [selectedClient, setSelectedClient] = useState<SummaryClient | null>(null)
+  const [selectedClient, setSelectedClient] = usePageState<SummaryClient | null>('selectedClient', null)
   const [categories, setCategories] = useState<Category[]>([])
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('')
   const [productSearchTerm, setProductSearchTerm] = useState('')
@@ -381,7 +382,8 @@ export default function OrdersPage() {
     }
   }, [])
 
-  useEffect(() => {
+  // Pas au premier rendu : on garde la page restaurée au retour sur la liste
+  useUpdateEffect(() => {
     setCurrentPage(1)
   }, [searchTerm, filterStatus, filterPayment, dateRange.start, dateRange.end])
 

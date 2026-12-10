@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { usePageState } from '../lib/pageState'
 import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, CreditCard, Eye, ArrowRight, CheckCircle, Search, Filter, ShoppingCart, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -78,19 +79,19 @@ export default function CreditsPage() {
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false)
 
   // Filtres de la liste des factures dans le détail client
-  const [invStatusFilter, setInvStatusFilter] = useState<'all' | 'paid' | 'partial' | 'unpaid'>('all')
-  const [invPeriodFilter, setInvPeriodFilter] = useState<'all' | 'today' | '7days' | '30days' | 'month' | 'custom'>('all')
-  const [invDateFrom, setInvDateFrom] = useState('')
-  const [invDateTo, setInvDateTo] = useState('')
+  const [invStatusFilter, setInvStatusFilter] = usePageState<'all' | 'paid' | 'partial' | 'unpaid'>('invStatusFilter', 'all')
+  const [invPeriodFilter, setInvPeriodFilter] = usePageState<'all' | 'today' | '7days' | '30days' | 'month' | 'custom'>('invPeriodFilter', 'all')
+  const [invDateFrom, setInvDateFrom] = usePageState('invDateFrom', '')
+  const [invDateTo, setInvDateTo] = usePageState('invDateTo', '')
 
   // Filtres
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterAmount, setFilterAmount] = useState<'all' | 'low' | 'medium' | 'high'>('all')
-  const [filterDays, setFilterDays] = useState<'all' | 'recent' | 'medium' | 'overdue'>('all')
-  const [filterStatus, setFilterStatus] = useState<'all' | 'paid' | 'partial' | 'unpaid'>('all')
-  const [periodFilter, setPeriodFilter] = useState<'all' | 'today' | '7days' | '30days' | 'month' | 'custom'>('all')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterAmount, setFilterAmount] = usePageState<'all' | 'low' | 'medium' | 'high'>('filterAmount', 'all')
+  const [filterDays, setFilterDays] = usePageState<'all' | 'recent' | 'medium' | 'overdue'>('filterDays', 'all')
+  const [filterStatus, setFilterStatus] = usePageState<'all' | 'paid' | 'partial' | 'unpaid'>('filterStatus', 'all')
+  const [periodFilter, setPeriodFilter] = usePageState<'all' | 'today' | '7days' | '30days' | 'month' | 'custom'>('periodFilter', 'all')
+  const [dateFrom, setDateFrom] = usePageState('dateFrom', '')
+  const [dateTo, setDateTo] = usePageState('dateTo', '')
 
   useEffect(() => {
     loadCredits()
@@ -106,6 +107,17 @@ export default function CreditsPage() {
     const client = credits.find(c => String(c.client_id) === reopenId)
     if (client) handleClientClick(client)
   }, [loading, credits])
+
+  // La fiche client ouverte est mémorisée en permanence (pas seulement avant
+  // la caisse) : en revenant d'un bon, d'un suivi client ou d'une facture, on
+  // retrouve la même fiche au lieu de la liste nue. Fermer la fiche l'oublie.
+  useEffect(() => {
+    if (loading) return
+    try {
+      if (selectedClient?.client_id) sessionStorage.setItem('credits_reopen_client', String(selectedClient.client_id))
+      else sessionStorage.removeItem('credits_reopen_client')
+    } catch {}
+  }, [selectedClient, loading])
 
   const loadCredits = async () => {
     setLoading(true)

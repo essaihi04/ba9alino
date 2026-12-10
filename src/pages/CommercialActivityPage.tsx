@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { supabase } from '../lib/supabase'
 import { MapPin, Calendar, Clock, Package, User, Eye, Camera } from 'lucide-react'
 
@@ -38,7 +39,7 @@ export default function CommercialActivityPage() {
   const [loading, setLoading] = useState(true)
   const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null)
   const [showDetailsModal, setShowDetailsModal] = useState(false)
-  const [filter, setFilter] = useState<'all' | 'today' | 'week' | 'month'>('today')
+  const [filter, setFilter] = usePageState<'all' | 'today' | 'week' | 'month'>('filter', 'today')
 
   useEffect(() => {
     loadVisits()

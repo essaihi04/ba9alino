@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { usePageState } from '../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -92,16 +93,16 @@ export default function InvoicesPage() {
   const inputPad = useInputPad()
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterStatus, setFilterStatus] = useState<string>('all')
-  const [filterPaymentMethod, setFilterPaymentMethod] = useState<string>('all')
-  const [filterEmployee, setFilterEmployee] = useState<string>('all')
-  const [filterWarehouse, setFilterWarehouse] = useState<string>('all')
-  const [filterClient, setFilterClient] = useState<string>('all')
-  const [filterAmountRange, setFilterAmountRange] = useState<string>('all')
-  const [filterPeriod, setFilterPeriod] = useState<string>('all')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
+  const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
+  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
+  const [filterPaymentMethod, setFilterPaymentMethod] = usePageState<string>('filterPaymentMethod', 'all')
+  const [filterEmployee, setFilterEmployee] = usePageState<string>('filterEmployee', 'all')
+  const [filterWarehouse, setFilterWarehouse] = usePageState<string>('filterWarehouse', 'all')
+  const [filterClient, setFilterClient] = usePageState<string>('filterClient', 'all')
+  const [filterAmountRange, setFilterAmountRange] = usePageState<string>('filterAmountRange', 'all')
+  const [filterPeriod, setFilterPeriod] = usePageState<string>('filterPeriod', 'all')
+  const [dateFrom, setDateFrom] = usePageState('dateFrom', '')
+  const [dateTo, setDateTo] = usePageState('dateTo', '')
   // Rapport de période : s'ouvre quand on choisit une date ou une période
   const [showPeriodReport, setShowPeriodReport] = useState(false)
   const periodTouchedRef = useRef(false)
