@@ -232,6 +232,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // déduit de l'historique de ses ventes (invoices.items). Un ref pour être lu
   // sans closure périmée dans addToInvoice. Clé : clientPriceKey().
   const clientLastPricesRef = useRef<{ clientId: string | null; prices: Record<string, number> }>({ clientId: null, prices: {} })
+  // Historique affiché sous chaque ligne du ticket : derniers prix vendus à ce
+  // client pour ce produit / unité (avec date et n° de facture), cliquables.
+  const [clientPriceHistory, setClientPriceHistory] = useState<{
+    clientId: string | null
+    byKey: Record<string, Array<{ price: number; date: string | null; invoiceId: string; invoiceNumber: string }>>
+  }>({ clientId: null, byKey: {} })
   const [clients, setClients] = useState<any[]>([])
   const [showClientModal, setShowClientModal] = useState(false)
   const [showAddClientModal, setShowAddClientModal] = useState(false)
@@ -1351,20 +1357,25 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const loadClientLastPrices = async (clientId: string | null | undefined): Promise<Record<string, number>> => {
     if (!clientId) {
       clientLastPricesRef.current = { clientId: null, prices: {} }
+      setClientPriceHistory({ clientId: null, byKey: {} })
       return {}
     }
     if (clientLastPricesRef.current.clientId === clientId) return clientLastPricesRef.current.prices
     const prices: Record<string, number> = {}
+    const byKey: Record<string, Array<{ price: number; date: string | null; invoiceId: string; invoiceNumber: string }>> = {}
     try {
       const { data, error } = await supabase
         .from('invoices')
-        .select('items, created_at')
+        .select('id, invoice_number, invoice_date, items, created_at, status')
         .eq('client_id', clientId)
         .order('created_at', { ascending: false })
         .limit(150)
       if (error) throw error
       for (const inv of data || []) {
-        for (const it of ((inv as any).items || []) as any[]) {
+        const row: any = inv
+        if (row.status === 'cancelled') continue
+        const seenInInvoice = new Set<string>()
+        for (const it of (row.items || []) as any[]) {
           if (!it?.product_id || it.is_gift) continue
           const price = Number(it.unit_price || 0)
           if (!(price > 0)) continue
@@ -1372,12 +1383,20 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           // Factures triées de la plus récente à la plus ancienne : la première
           // occurrence rencontrée est le dernier prix pratiqué.
           if (prices[key] === undefined) prices[key] = price
+          // Jusqu'à 3 ventes précédentes par produit (une par facture)
+          if (seenInInvoice.has(key)) continue
+          seenInInvoice.add(key)
+          const list = byKey[key] || (byKey[key] = [])
+          if (list.length < 3) {
+            list.push({ price, date: row.invoice_date || row.created_at || null, invoiceId: String(row.id), invoiceNumber: row.invoice_number || '' })
+          }
         }
       }
     } catch (e) {
       console.warn('Chargement des derniers prix du client impossible:', e)
     }
     clientLastPricesRef.current = { clientId, prices }
+    setClientPriceHistory({ clientId, byKey })
     return prices
   }
 
@@ -1385,6 +1404,29 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     const mem = clientLastPricesRef.current
     if (!selectedClient?.id || mem.clientId !== selectedClient.id) return undefined
     return mem.prices[clientPriceKey(productId, primaryVariantId, unitType)]
+  }
+
+  // Dernière vente de ce produit (même unité) à ce client, hors facture en cours
+  // de reprise (sinon on afficherait son propre prix).
+  const lastClientSaleFor = (line: InvoiceLine) => {
+    if (!selectedClient?.id || clientPriceHistory.clientId !== selectedClient.id) return null
+    const hits = clientPriceHistory.byKey[clientPriceKey(line.product_id, (line as any).primary_variant_id, line.unit_type)] || []
+    const currentId = String(currentInvoice?.id || '')
+    return hits.find(h => h.invoiceId !== currentId) || null
+  }
+
+  // Clic sur « آخر ثمن » : appliquer ce prix à la ligne (prix verrouillé, comme
+  // une saisie manuelle : il ne sera plus recalculé au changement de client).
+  const applyLastClientPrice = (lineId: string, price: number) => {
+    if (!currentInvoice) return
+    const line = currentInvoice.lines.find(l => l.id === lineId)
+    if (!line || line.deleted || line.is_gift) return
+    line.unit_price = price
+    line.original_unit_price = price
+    line.price_locked = true
+    line.total = calculateLineTotal(line)
+    recalcInvoiceTotals(currentInvoice)
+    setCurrentInvoice({ ...currentInvoice })
   }
 
   // Quel que soit le chemin de sélection du client (liste, brouillon, facture
@@ -3053,6 +3095,13 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       if (invoiceError) throw invoiceError
 
+      // Les prix de cette vente deviennent le « dernier prix » du client
+      // (affiché sous les lignes du prochain ticket) : recharger l'historique.
+      if (clientId) {
+        clientLastPricesRef.current = { clientId: null, prices: {} }
+        loadClientLastPrices(clientId).catch(() => {})
+      }
+
       // Tous les champs de solde de la facture (amount_paid/amount_due aussi,
       // lus par d'autres écrans) + statut de paiement de la commande liée
       if (invoice?.id) {
@@ -4168,6 +4217,28 @@ ${stockErr?.message || stockErr}`)
                                 </span>
                               )}
                             </div>
+                            {/* Dernier prix vendu à ce client pour ce produit : un clic l'applique */}
+                            {!line.deleted && !line.is_gift && (() => {
+                              const last = lastClientSaleFor(line)
+                              if (!last) return null
+                              const same = Math.abs(last.price - Number(line.unit_price || 0)) < 0.005
+                              const dateLabel = last.date ? new Date(last.date).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : ''
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={same}
+                                  onClick={() => applyLastClientPrice(line.id, last.price)}
+                                  title={same ? 'نفس الثمن المطبق آخر مرة' : `تطبيق ${last.price.toFixed(2)} (فاتورة ${last.invoiceNumber})`}
+                                  className={`mt-0.5 w-full text-right text-[10px] rounded px-1.5 py-0.5 border ${
+                                    same
+                                      ? 'bg-gray-50 text-gray-500 border-gray-200 cursor-default'
+                                      : 'bg-orange-50 text-orange-800 border-orange-300 hover:bg-orange-100 font-bold'
+                                  }`}
+                                >
+                                  آخر ثمن لهذا الزبون: {last.price.toFixed(2)}{dateLabel ? ` · ${dateLabel}` : ''}{same ? ' ✓' : ' ← تطبيق'}
+                                </button>
+                              )
+                            })()}
                           </div>
                         </div>
                         
