@@ -9,6 +9,7 @@ import ListSearchInput from '../../components/ListSearchInput'
 import { CATEGORY_LABELS_AR } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
 import { goBack } from '../../lib/navigation'
+import { fetchClientLastPrices, clientPriceKey, formatPriceDate, type ClientPriceHit } from '../../lib/clientPriceHistory'
 import {
   allowsDecimalQuantity,
   availableSaleUnits,
@@ -149,6 +150,8 @@ export default function CommercialNewOrderPage() {
   const [clients, setClients] = useState<Client[]>([])
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [cart, setCart] = useState<CartItem[]>([])
+  // Derniers prix vendus au client choisi (factures + commandes), par produit + unité
+  const [clientPrices, setClientPrices] = useState<{ clientId: string | null; byKey: Record<string, ClientPriceHit[]> }>({ clientId: null, byKey: {} })
   const [promotions, setPromotions] = useState<Promotion[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -525,6 +528,27 @@ export default function CommercialNewOrderPage() {
     return units.includes('unit') ? 'unit' : units[0] || 'unit'
   }
   const lineKey = (item: { id: string; sale_unit?: string }) => `${item.id}|${normalizeUnitType(item.sale_unit || 'unit')}`
+
+  // Historique des prix du client choisi (rechargé à chaque changement de client)
+  useEffect(() => {
+    const clientId = selectedClient?.id || null
+    if (!clientId) { setClientPrices({ clientId: null, byKey: {} }); return }
+    let cancelled = false
+    fetchClientLastPrices(clientId)
+      .then((byKey) => { if (!cancelled) setClientPrices({ clientId, byKey }) })
+      .catch((e) => console.warn('Historique des prix du client non chargé:', e))
+    return () => { cancelled = true }
+  }, [selectedClient?.id])
+
+  const lastClientPriceFor = (item: CartItem): ClientPriceHit | null => {
+    if (!selectedClient?.id || clientPrices.clientId !== selectedClient.id || item.is_gift) return null
+    return clientPrices.byKey[clientPriceKey(item.id, item.sale_unit)]?.[0] || null
+  }
+
+  // Clic sur « آخر ثمن » : la ligne prend le prix déjà accordé à ce client
+  const applyLastClientPrice = (key: string, price: number) => {
+    setCart(prev => prev.map(item => (!item.is_gift && lineKey(item) === key ? { ...item, selectedPrice: price } : item)))
+  }
 
   // Prix d'une unité de vente pour un niveau de client (règle commune : utils/units).
   const getPriceForTier = (product: Product, tier: string, unit?: string): number => {
@@ -1249,6 +1273,26 @@ export default function CommercialNewOrderPage() {
                   <p className="font-semibold text-sm text-gray-800 truncate">{item.name_ar}</p>
                   <p className="text-xs text-gray-500">{item.selectedPrice.toFixed(2)} MAD / {unitLabel(item.sale_unit || 'unit')}</p>
                   {item.is_gift && <span className="text-xs text-orange-600 font-medium">🎁 هدية</span>}
+                  {(() => {
+                    const last = lastClientPriceFor(item)
+                    if (!last) return null
+                    const same = Math.abs(last.price - Number(item.selectedPrice || 0)) < 0.005
+                    const dateLabel = formatPriceDate(last.date)
+                    return (
+                      <button
+                        type="button"
+                        disabled={same}
+                        onClick={() => applyLastClientPrice(lineKey(item), last.price)}
+                        className={`mt-1 w-full text-right text-[11px] rounded-md px-2 py-1 border ${
+                          same
+                            ? 'bg-gray-50 text-gray-500 border-gray-200'
+                            : 'bg-orange-50 text-orange-800 border-orange-300 active:bg-orange-100 font-bold'
+                        }`}
+                      >
+                        آخر ثمن لهذا الزبون: {last.price.toFixed(2)}{dateLabel ? ` · ${dateLabel}` : ''}{same ? ' ✓' : ' ← تطبيق'}
+                      </button>
+                    )
+                  })()}
                 </div>
                 {/* Quantity Controls */}
                 <div className="flex items-center gap-1 bg-white rounded-lg p-1 border border-gray-200">
