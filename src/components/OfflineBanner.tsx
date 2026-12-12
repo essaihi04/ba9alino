@@ -11,6 +11,7 @@ import {
   dismissFailedWrites,
   type QueuedWrite,
 } from '../lib/offline/writeQueue'
+import { getMirrorMeta, MIRROR_EVENT } from '../lib/offline/mirror'
 
 // Bandeau global du mode hors ligne : connexion, modifications gardées sur
 // l'appareil en attente d'envoi, modifications refusées par le serveur.
@@ -21,11 +22,17 @@ export default function OfflineBanner() {
   const [failed, setFailed] = useState<QueuedWrite[]>([])
   const [syncing, setSyncing] = useState(false)
   const [open, setOpen] = useState(false)
+  const [copyAt, setCopyAt] = useState<string | null>(null)
 
   const refresh = async () => {
     setPending(await getPendingWrites())
     setFailed(await getFailedWrites())
     setSyncing(isWriteSyncRunning())
+    try {
+      const meta = await getMirrorMeta()
+      const times = Object.values(meta.tables || {}).map(t => Date.parse(t)).filter(Boolean)
+      setCopyAt(times.length ? new Date(Math.min(...times)).toISOString() : null)
+    } catch {}
   }
 
   useEffect(() => {
@@ -37,7 +44,9 @@ export default function OfflineBanner() {
     window.addEventListener('offline', down)
     window.addEventListener(OFFLINE_SERVED_EVENT, served)
     window.addEventListener(WRITE_QUEUE_EVENT, refresh)
+    window.addEventListener(MIRROR_EVENT, refresh)
     return () => {
+      window.removeEventListener(MIRROR_EVENT, refresh)
       window.removeEventListener('online', up)
       window.removeEventListener('offline', down)
       window.removeEventListener(OFFLINE_SERVED_EVENT, served)
@@ -56,7 +65,12 @@ export default function OfflineBanner() {
         {offline ? <WifiOff size={16} /> : syncing ? <RefreshCw size={16} className="animate-spin" /> : <UploadCloud size={16} />}
         <span>{label}</span>
         {(offline || servedFromCopy) && (
-          <span className="font-normal">العمل على هذا الجهاز: التعديلات تُحفظ هنا وتُرسل تلقائيا عند عودة الاتصال.</span>
+          <span className="font-normal">
+            العمل على هذا الجهاز: التعديلات تُحفظ هنا وتُرسل تلقائيا عند عودة الاتصال.
+            {copyAt
+              ? ` النسخة المحلية: ${new Date(copyAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+              : ' (النسخة المحلية الكاملة غير جاهزة بعد)'}
+          </span>
         )}
         {pending.length > 0 && (
           <button type="button" onClick={() => setOpen(o => !o)} className="bg-white/20 rounded px-2 py-0.5 underline">

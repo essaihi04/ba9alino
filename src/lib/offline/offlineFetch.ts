@@ -9,6 +9,7 @@
 // sans connexion sont gardées et renvoyées au retour du réseau (un seul poste).
 
 import { DATA_CACHE, enqueueWrite, hasPendingWritesSync, isQueueableWrite, pendingRowsFor, syncWriteQueue } from './writeQueue'
+import { mirrorTableTime, queryMirror } from './mirror'
 const MAX_ENTRIES = 4000
 export const OFFLINE_WRITE_BLOCKED_EVENT = 'ba9alino-offline-write-blocked'
 export const OFFLINE_SERVED_EVENT = 'ba9alino-offline-served'
@@ -114,7 +115,7 @@ export const offlineFetch: typeof fetch = async (input: RequestInfo | URL, init?
   const key = cacheKey(url, method, init, req)
   // Hors ligne déclaré : copie locale directement (pas d'attente réseau)
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    const hit = await fromCache(key) || await fromPending(url, init, req)
+    const hit = await offlineAnswer(key, url, method, init, req)
     if (hit) return hit
   }
   try {
@@ -123,11 +124,42 @@ export const offlineFetch: typeof fetch = async (input: RequestInfo | URL, init?
     return res
   } catch (e) {
     if (isNetworkFailure(e)) {
-      const hit = await fromCache(key) || await fromPending(url, init, req)
+      const hit = await offlineAnswer(key, url, method, init, req)
       if (hit) return hit
     }
     throw e
   }
+}
+
+// Réponse sans serveur : la plus récente entre la copie de cette lecture
+// précise et la copie complète des tables (modifications en attente incluses)
+async function offlineAnswer(key: Request, url: string, method: string, init?: RequestInit, req: Request | null = null): Promise<Response | null> {
+  const cached = await peekCache(key)
+  let mirrorRes: Response | null = null
+  try {
+    const { parseRestUrl } = await import('./writeQueue')
+    const table = parseRestUrl(url).name
+    const mirrorAt = await mirrorTableTime(table)
+    const cachedAt = cached ? Date.parse(cached.headers.get('x-ba9alino-cached-at') || '') || 0 : 0
+    if (mirrorAt && mirrorAt >= cachedAt) {
+      mirrorRes = await queryMirror(url, method, headerOf(init, req, 'Accept'), headerOf(init, req, 'Prefer'))
+    }
+  } catch {}
+  if (mirrorRes) {
+    notifyServed(new Date().toISOString())
+    return mirrorRes
+  }
+  return (await fromCache(key)) || (await fromPending(url, init, req)) ||
+    (await queryMirror(url, method, headerOf(init, req, 'Accept'), headerOf(init, req, 'Prefer')).catch(() => null))
+}
+
+async function peekCache(key: Request): Promise<Response | null> {
+  if (!hasCacheApi()) return null
+  try { return (await caches.match(key, { cacheName: DATA_CACHE } as any)) || null } catch { return null }
+}
+
+function notifyServed(cachedAt: string | null) {
+  try { window.dispatchEvent(new CustomEvent(OFFLINE_SERVED_EVENT, { detail: { cachedAt } })) } catch {}
 }
 
 // Élément ajouté hors ligne, demandé par son id (pas encore sur le serveur)

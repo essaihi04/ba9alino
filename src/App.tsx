@@ -5,6 +5,7 @@ import { recordPageVisit } from './lib/pageUsage'
 import { useAuthStore } from './store/auth'
 import { startOfflineSync } from './lib/offline/salesQueue'
 import { startWriteSync } from './lib/offline/writeQueue'
+import { startMirrorSync } from './lib/offline/mirror'
 import OfflineBanner from './components/OfflineBanner'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
@@ -176,6 +177,7 @@ function App() {
   useEffect(() => {
     startOfflineSync()
     startWriteSync()
+    startMirrorSync()
   }, [])
 
   return (

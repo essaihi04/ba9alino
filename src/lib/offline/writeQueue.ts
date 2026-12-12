@@ -388,6 +388,8 @@ export async function syncWriteQueue(): Promise<WriteSyncResult> {
   } finally {
     syncing = false
     notify()
+    // Modifications arrivées sur le serveur : rafraîchir la copie locale
+    if (sent > 0) { try { window.dispatchEvent(new CustomEvent('ba9alino-writes-synced')) } catch {} }
   }
 }
 

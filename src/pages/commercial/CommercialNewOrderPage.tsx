@@ -20,6 +20,12 @@ import {
   unitLabel,
 } from '../../utils/units'
 import { isProductCacheFresh, onProductsChanged } from '../../lib/productSync'
+import { idbGet, idbSet } from '../../lib/offline/idb'
+import { isBrowserOffline } from '../../lib/offline/network'
+
+// Copie complète (produits, clients, catégories, promotions) gardée sur le
+// téléphone : la page « طلب جديد » fonctionne sans connexion
+const offlineCopyKey = (commercialId: string) => `commercial_new_order:${commercialId}`
 import CategoryChips from '../../components/commercial/CategoryChips'
 import { CommercialBottomNav } from '../../components/commercial/CommercialLayout'
 import PromoProgress from '../../components/commercial/PromoProgress'
@@ -370,6 +376,7 @@ export default function CommercialNewOrderPage() {
 
   const writeCommercialCache = (cache: CommercialNewOrderCacheEntry) => {
     commercialNewOrderMemoryCache = cache
+    idbSet(offlineCopyKey(cache.commercialId), cache)
     if (cacheDisabledRef.current) return
 
     try {
@@ -444,6 +451,16 @@ export default function CommercialNewOrderPage() {
             }
           } catch {
           }
+        }
+      }
+
+      // Sans connexion : copie gardée sur le téléphone, sans attendre le réseau
+      if (isBrowserOffline()) {
+        const copy = await idbGet<CommercialNewOrderCacheEntry>(offlineCopyKey(commercialId))
+        if (copy && Array.isArray(copy.products)) {
+          commercialNewOrderMemoryCache = copy
+          applyCachedData(copy)
+          return
         }
       }
 
@@ -525,6 +542,14 @@ export default function CommercialNewOrderPage() {
       console.log('NewOrder loaded:', enriched.length, 'products')
     } catch (error) {
       console.error('Error loading data:', error)
+      // Réseau coupé ou liste non gardée : dernière copie complète du téléphone
+      try {
+        const copy = await idbGet<CommercialNewOrderCacheEntry>(offlineCopyKey(commercialId))
+        if (copy && Array.isArray(copy.products)) {
+          commercialNewOrderMemoryCache = copy
+          applyCachedData(copy)
+        }
+      } catch {}
     } finally {
       setLoading(false)
       loadingRef.current = false
