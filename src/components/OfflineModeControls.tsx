@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { CloudOff, Cloud } from 'lucide-react'
 import { getOfflineMode, OFFLINE_MODE_EVENT, type OfflineMode } from '../lib/offline/mode'
 import { disableOfflineMode, enableOfflineMode } from '../lib/offline/modeActions'
+import OfflineReportModal from './OfflineReportModal'
 
 function useOfflineMode(): OfflineMode {
   const [mode, setMode] = useState<OfflineMode>(getOfflineMode())
@@ -16,17 +17,6 @@ function useOfflineMode(): OfflineMode {
     }
   }, [])
   return mode
-}
-
-async function askDisable() {
-  if (!confirm('إيقاف العمل بدون اتصال على هذا الجهاز؟\nسيتم حذف نسخة البيانات المحفوظة على هذا الجهاز.')) return
-  const r = await disableOfflineMode()
-  if (!r.ok) {
-    alert(`⚠️ لا يمكن الإيقاف الآن: ${r.pending} تعديل/بيع لم يُرسل بعد إلى الخادم.\nاتصل بالإنترنت وانتظر الإرسال ثم أعد المحاولة.`)
-    return
-  }
-  alert('✅ تم إيقاف العمل بدون اتصال وحذف البيانات من هذا الجهاز.')
-  window.location.reload()
 }
 
 // Question posée une fois par appareil (navigateur), après la connexion
@@ -83,18 +73,19 @@ export function OfflineModePrompt() {
   )
 }
 
-// Interrupteur (à côté du bouton de sortie)
+// Bouton nuage (à côté du bouton de sortie) : ouvre le relevé de la copie
+// locale, avec activation / désactivation sur cet appareil
 export function OfflineModeToggle({ className = '', light = false }: { className?: string; light?: boolean }) {
   const mode = useOfflineMode()
   const on = mode === 'on'
+  const [open, setOpen] = useState(false)
   return (
+    <>
+    {open && <OfflineReportModal onClose={() => setOpen(false)} />}
     <button
       type="button"
-      title={on ? 'العمل بدون اتصال مفعل على هذا الجهاز (اضغط للإيقاف)' : 'العمل بدون اتصال غير مفعل على هذا الجهاز (اضغط للتفعيل)'}
-      onClick={async () => {
-        if (on) await askDisable()
-        else if (confirm('تفعيل العمل بدون اتصال على هذا الجهاز؟\nستُحفظ نسخة من بيانات المتجر عليه.')) await enableOfflineMode()
-      }}
+      title={on ? 'العمل بدون اتصال مفعل على هذا الجهاز' : 'العمل بدون اتصال غير مفعل على هذا الجهاز'}
+      onClick={() => setOpen(true)}
       className={className || (light
         ? 'p-2 rounded-xl bg-white/20 active:bg-white/30 transition-colors'
         : 'p-1.5 hover:bg-gray-100 rounded-lg transition-colors')}
@@ -103,5 +94,6 @@ export function OfflineModeToggle({ className = '', light = false }: { className
         ? <Cloud size={18} className={light ? 'text-white' : 'text-emerald-600'} />
         : <CloudOff size={18} className={light ? 'text-white/70' : 'text-gray-400'} />}
     </button>
+    </>
   )
 }

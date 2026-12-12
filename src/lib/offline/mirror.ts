@@ -222,6 +222,36 @@ async function precacheProductImages(): Promise<boolean> {
   return !cut
 }
 
+// ---- Relevé de la copie locale (rapport affiché à l'utilisateur) ---------------
+export type MirrorReport = {
+  tables: { table: string; rows: number | null; at: string | null }[]
+  imagesCached: number
+  imagesReferenced: number
+  lastFull: string | null
+}
+
+export async function getMirrorReport(): Promise<MirrorReport> {
+  const meta = await getMirrorMeta()
+  const tables: MirrorReport['tables'] = []
+  for (const t of MIRROR_TABLES) {
+    const rows = await loadTable(t)
+    tables.push({ table: t, rows: rows ? rows.length : null, at: meta.tables[t] || null })
+  }
+  const urls = new Set<string>()
+  for (const r of [...((await loadTable('products')) || []), ...((await loadTable('product_variants')) || [])]) {
+    const u = r?.image_url
+    if (typeof u === 'string' && u.includes('/storage/v1/object/public/')) urls.add(u)
+  }
+  let imagesCached = 0
+  try {
+    if (typeof caches !== 'undefined' && await caches.has(IMAGE_CACHE)) {
+      const c = await caches.open(IMAGE_CACHE)
+      for (const u of urls) if (await c.match(u)) imagesCached++
+    }
+  } catch {}
+  return { tables, imagesCached, imagesReferenced: urls.size, lastFull: meta.last_full || null }
+}
+
 let started = false
 export function startMirrorSync() {
   if (started || typeof window === 'undefined') return

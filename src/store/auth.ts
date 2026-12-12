@@ -26,6 +26,18 @@ function storedSessionUser(): any | null {
   return null
 }
 
+// Compte connecté sans session Supabase (connexion par nom) : repris seulement
+// SANS connexion et sur l'appareil où le mode hors ligne est activé
+function offlineLastUser(): any | null {
+  try {
+    if (localStorage.getItem('ba9alino_offline_mode') !== 'on' || navigator.onLine !== false) return null
+    const u = JSON.parse(localStorage.getItem('ba9alino_last_user') || 'null')
+    return u?.id ? u : null
+  } catch {
+    return null
+  }
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   loading: true,
@@ -66,6 +78,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true })
     // Oublier filtres / recherches / positions mémorisés des pages
     clearPageStates()
+    // Déconnexion volontaire : ne plus reprendre ce compte hors ligne
+    try { localStorage.removeItem('ba9alino_last_user') } catch {}
     try {
       await supabase.auth.signOut()
       set({ user: null, loading: false })
@@ -85,9 +99,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       // Sans connexion, le jeton expiré ne peut pas être renouvelé : on garde
       // l'utilisateur de la session enregistrée sur l'appareil (la caisse
       // continue de fonctionner ; le jeton sera renouvelé au retour du réseau).
-      set({ user: storedSessionUser(), loading: false })
+      set({ user: storedSessionUser() || offlineLastUser(), loading: false })
     } catch (error: any) {
-      set({ user: storedSessionUser(), error: error.message, loading: false })
+      set({ user: storedSessionUser() || offlineLastUser(), error: error.message, loading: false })
     }
   },
 }))

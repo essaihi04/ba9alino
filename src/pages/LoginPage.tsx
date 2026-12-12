@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clearPageStates } from '../lib/pageState'
 import { LogIn } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
 import { useSuperAdminStore } from '../store/superAdmin'
 import { setCurrentOrg, clearCurrentOrg } from '../lib/withOrg'
-import { setActiveProfile } from '../lib/activeProfile'
+import { setActiveProfile, getActiveProfile, routeProfile, PROFILE_HOME } from '../lib/activeProfile'
+import { isOfflineModeOn } from '../lib/offline/mode'
 import { supabase } from '../lib/supabase'
 
 // Résultat normalisé d'un login, quel que soit le chemin (auth service ou RPC).
@@ -22,6 +23,21 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const navigate = useNavigate()
 
+  // Sans connexion, sur l'appareil où le mode hors ligne est activé, la
+  // connexion au serveur est impossible : on reprend le compte déjà ouvert
+  // (l'application de bureau s'ouvre toujours sur cette page).
+  useEffect(() => {
+    try {
+      if (!isOfflineModeOn() || navigator.onLine !== false) return
+      const profile = getActiveProfile()
+      if (!profile || profile === 'superadmin' || !localStorage.getItem('organization_id')) return
+      const saved = localStorage.getItem('last_route') || ''
+      const savedPath = saved.split('?')[0]
+      navigate(saved && routeProfile(savedPath) === profile ? saved : PROFILE_HOME[profile], { replace: true })
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Routage commun après authentification réussie (tous chemins confondus) :
   // état auth + contexte organisation + profil actif + redirection par rôle.
   const finalizeLogin = async (row: LoginRow, normalizedName: string) => {
@@ -33,10 +49,10 @@ export default function LoginPage() {
 
     console.log('Login result:', { role, displayName, id, orgId: row.orgId })
 
-    useAuthStore.setState({
-      user: { id, email: `${displayName}@local`, user_metadata: { role, name: displayName } },
-      loading: false,
-    })
+    const loggedUser = { id, email: `${displayName}@local`, user_metadata: { role, name: displayName } }
+    useAuthStore.setState({ user: loggedUser, loading: false })
+    // Dernier utilisateur : repris sans connexion sur l'appareil en mode hors ligne
+    try { localStorage.setItem('ba9alino_last_user', JSON.stringify(loggedUser)) } catch {}
 
     // Contexte organisation (multi-tenant) : JWT si dispo, sinon RPC de résolution.
     try {
