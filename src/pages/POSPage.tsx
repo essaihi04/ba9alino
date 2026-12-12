@@ -3536,107 +3536,85 @@ ${stockErr?.message || stockErr}`)
       const remaining = (totalWithTva - (confirmedInvoice.paid_amount || 0))
       const debtAmount = remaining > 0 ? remaining : 0
 
+      // Mise en page du ticket 80 mm (zone imprimable réelle ≈ 72 mm) : tout
+      // tient dans le cadre, sur une seule ligne (pas de retour à la ligne),
+      // tableau à la manière du bon papier : الكمية | الوحدة | السلعة | السعر | المجموع.
+      const esc = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      const num = (v: any) => Number(v || 0).toFixed(2)
+      const qty = (v: any) => String(Number(Number(v || 0).toFixed(3)))
+      const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'
+      const cell = `border: 1px solid #000; padding: 3px 2px; ${one}`
+      const row = (label: string, value: string, extra = '') => `
+            <div style="display: flex; justify-content: space-between; gap: 2mm; ${extra}">
+              <div style="${one} flex: 0 0 auto;">${label}</div>
+              <div style="${one} flex: 1 1 auto; text-align: left; direction: ltr; unicode-bidi: plaintext;">${value}</div>
+            </div>`
+      const lines = confirmedInvoice.lines.filter(l => !l.deleted)
+
       printContent = `
-        <div style="direction: rtl; font-family: monospace; color: #000; width: 80mm; max-width: 80mm; box-sizing: border-box; margin: 0 auto; padding: 3mm; font-size: 16px; line-height: 1.35; font-weight: bold;">
-          <div style="text-align: center; margin-bottom: 6px;">
-            <div style="font-size: 23px; font-weight: bold;">${companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'}</div>
-            <div style="font-size: 18px; font-weight: bold;">${docTitle}</div>
-            ${companyInfo.address_ar ? `<div style=\"font-size: 14px;\">${companyInfo.address_ar}</div>` : ''}
-            ${companyInfo.phone ? `<div style=\"font-size: 14px;\">${companyInfo.phone}</div>` : ''}
+        <div style="direction: rtl; font-family: Arial, Tahoma, sans-serif; color: #000; width: 72mm; max-width: 72mm; box-sizing: border-box; margin: 0 auto; padding: 1mm 0; font-size: 13px; line-height: 1.3; font-weight: bold; overflow: hidden;">
+          <div style="text-align: center; margin-bottom: 4px;">
+            <div style="font-size: 20px; ${one}">${esc(companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO')}</div>
+            <div style="font-size: 16px; ${one}">${docTitle}</div>
+            ${companyInfo.address_ar ? `<div style="font-size: 11px; ${one}">${esc(companyInfo.address_ar)}</div>` : ''}
+            ${companyInfo.phone ? `<div style="font-size: 12px; ${one}">${esc(companyInfo.phone)}</div>` : ''}
           </div>
 
-          <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 6px 0; margin: 6px 0;">
-            <div style="display: flex; justify-content: space-between;">
-              <div style="font-weight: bold;">رقم الطلب :</div>
-              <div style="font-weight: bold;">${confirmedInvoice.invoice_number}</div>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <div>التاريخ :</div>
-              <div>${ticketDateStr} - ${ticketTimeStr}</div>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <div>caisse :</div>
-              <div>${warehouseName || ''}</div>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <div>البائع :</div>
-              <div>${cashierName || ''}</div>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <div>الزبون :</div>
-              <div style="max-width: 46mm; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${confirmedInvoice.client_name || ''}</div>
-            </div>
+          <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 4px 0; margin: 4px 0; font-size: 12px;">
+            ${row('رقم الطلب :', esc(confirmedInvoice.invoice_number))}
+            ${row('التاريخ :', `${ticketDateStr} - ${ticketTimeStr}`)}
+            ${row('caisse :', esc(warehouseName || ''))}
+            ${row('البائع :', `<span style="direction: rtl;">${esc(cashierName || '')}</span>`)}
+            ${row('الزبون :', `<span style="direction: rtl;">${esc(confirmedInvoice.client_name || '')}</span>`)}
           </div>
 
-          <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; border: 1px solid #000;">
+          <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11.5px; border: 1px solid #000;">
             <colgroup>
-              <col style="width: 12%;" />
-              <col style="width: 12%;" />
-              <col style="width: 16%;" />
+              <col style="width: 11%;" />
+              <col style="width: 13%;" />
               <col style="width: 38%;" />
+              <col style="width: 16%;" />
               <col style="width: 22%;" />
             </colgroup>
             <thead>
-              <tr style="background: #f9f9f9;">
-                <th style="text-align: right; padding: 4px 2px; border: 1px solid #000;">الكمية</th>
-                <th style="text-align: right; padding: 4px 2px; border: 1px solid #000;">الوحدة</th>
-                <th style="text-align: right; padding: 4px 2px; border: 1px solid #000;">الثمن</th>
-                <th style="text-align: right; padding: 4px 2px; border: 1px solid #000;">الاسم</th>
-                <th style="text-align: left; padding: 4px 2px; border: 1px solid #000;">المجموع</th>
+              <tr>
+                <th style="${cell} text-align: center;">الكمية</th>
+                <th style="${cell} text-align: center;">الوحدة</th>
+                <th style="${cell} text-align: center;">السلعة</th>
+                <th style="${cell} text-align: center;">السعر</th>
+                <th style="${cell} text-align: center;">المجموع</th>
               </tr>
             </thead>
             <tbody>
-              ${confirmedInvoice.lines.filter(l => !l.deleted).map(line => `
+              ${lines.map(line => `
                 <tr>
-                  <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${line.quantity}</td>
-                  <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${unitLabel((line as any).unit_type)}</td>
-                  <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${(line.unit_price || 0).toFixed(2)}</td>
-                  <td style=\"padding: 4px 2px; text-align: right; word-break: break-word; border: 1px solid #000;\">${line.product_name_ar}</td>
-                  <td style=\"padding: 4px 2px; text-align: left; word-break: break-word; border: 1px solid #000;\">${(line.total || 0).toFixed(2)}</td>
+                  <td style="${cell} text-align: center;">${qty(line.quantity)}</td>
+                  <td style="${cell} text-align: center; font-size: 10px;">${esc(unitLabel((line as any).unit_type))}</td>
+                  <td style="${cell} text-align: right; font-size: ${String(line.product_name_ar || '').length > 30 ? 9 : String(line.product_name_ar || '').length > 20 ? 10 : 11.5}px;">${esc(line.product_name_ar)}</td>
+                  <td style="${cell} text-align: center;">${num(line.unit_price)}</td>
+                  <td style="${cell} text-align: center;">${num(line.total)}</td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
 
-          <div style="border-top: 1px dashed #000; margin-top: 6px; padding-top: 6px;">
-            <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 21px;">
-              <div>المجموع</div>
-              <div>${Number(totalWithTva || 0).toFixed(2)} DH</div>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-top: 6px;">
-              <div>مجموع المواد</div>
-              <div>${totalQty}</div>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-top: 4px;">
-              <div>الوزن الإجمالي (كليو)</div>
-              <div>0.000</div>
-            </div>
+          <div style="margin-top: 5px;">
+            ${row('المجموع :', `${num(totalWithTva)}`, 'font-size: 19px;')}
+            ${Number(confirmedInvoice.discount_amount || 0) > 0 ? row('مبلغ الخصم :', num(confirmedInvoice.discount_amount)) : ''}
+            ${row('مجموع المواد :', qty(totalQty), 'margin-top: 3px;')}
           </div>
 
-          <div style="margin-top: 6px;">
-            <div style="font-weight: bold; margin-bottom: 4px;">الدفع :</div>
-            <div style="display: flex; justify-content: space-between; font-weight: bold;">
-              <div style="width: 35mm;">الدفع</div>
-              <div style="width: 35mm; text-align: left;">${Number(confirmedInvoice.paid_amount || 0).toFixed(2)}</div>
-            </div>
-            <div style="display: flex; justify-content: space-between; font-weight: bold; margin-top: 2px;">
-              <div style="width: 35mm;">الدين</div>
-              <div style="width: 35mm; text-align: left;">${debtAmount.toFixed(2)}</div>
-            </div>
+          <div style="margin-top: 4px; border-top: 1px dashed #000; padding-top: 4px;">
+            ${row('الدفع :', num(confirmedInvoice.paid_amount))}
+            ${row('الدين :', num(debtAmount))}
           </div>
 
-          <div style="margin-top: 6px; border-top: 1px dashed #000; padding-top: 6px;">
-            <div style="display: flex; justify-content: space-between;">
-              <div style="width: 35mm;">حساب قديم</div>
-              <div style="width: 35mm; text-align: left;">0.00</div>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <div style="width: 35mm;">مجموع الديون</div>
-              <div style="width: 35mm; text-align: left;">${debtAmount.toFixed(2)}</div>
-            </div>
+          <div style="margin-top: 4px; border-top: 1px dashed #000; padding-top: 4px;">
+            ${row('حساب قديم :', '0.00')}
+            ${row('مجموع الديون :', num(debtAmount))}
           </div>
 
-          <div style="text-align: center; margin-top: 10px; border-top: 1px dashed #000; padding-top: 8px; font-size: 14px;">
+          <div style="text-align: center; margin-top: 6px; border-top: 1px dashed #000; padding-top: 5px; font-size: 12px;">
             شكرا لثقتكم بنا
           </div>
         </div>
@@ -3655,7 +3633,7 @@ ${stockErr?.message || stockErr}`)
           <style>
             @media print {
               body { margin: 0; }
-              @page { ${type === 'invoice' ? 'margin: 10mm;' : 'size: 80mm auto; margin: 0;'} }
+              @page { ${type === 'invoice' ? 'margin: 10mm;' : 'size: 80mm auto; margin: 0 4mm;'} }
             }
           </style>
         </head>
