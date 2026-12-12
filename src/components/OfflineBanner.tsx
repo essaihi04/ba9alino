@@ -11,7 +11,7 @@ import {
   dismissFailedWrites,
   type QueuedWrite,
 } from '../lib/offline/writeQueue'
-import { getMirrorMeta, MIRROR_EVENT } from '../lib/offline/mirror'
+import { getMirrorMeta, getMirrorProgress, refreshMirror, MIRROR_EVENT, type MirrorProgress } from '../lib/offline/mirror'
 
 // Bandeau global du mode hors ligne : connexion, modifications gardées sur
 // l'appareil en attente d'envoi, modifications refusées par le serveur.
@@ -23,11 +23,19 @@ export default function OfflineBanner() {
   const [syncing, setSyncing] = useState(false)
   const [open, setOpen] = useState(false)
   const [copyAt, setCopyAt] = useState<string | null>(null)
+  const [prog, setProg] = useState<MirrorProgress>(getMirrorProgress())
+  const [showDone, setShowDone] = useState(false)
 
   const refresh = async () => {
     setPending(await getPendingWrites())
     setFailed(await getFailedWrites())
     setSyncing(isWriteSyncRunning())
+    const p = getMirrorProgress()
+    setProg(p)
+    if (!p.running && p.finishedAt && Date.now() - Date.parse(p.finishedAt) < 2000) {
+      setShowDone(true)
+      window.setTimeout(() => setShowDone(false), 8000)
+    }
     try {
       const meta = await getMirrorMeta()
       const times = Object.values(meta.tables || {}).map(t => Date.parse(t)).filter(Boolean)
@@ -54,12 +62,38 @@ export default function OfflineBanner() {
     }
   }, [])
 
-  if (!offline && !servedFromCopy && pending.length === 0 && failed.length === 0) return null
+  // En ligne : avancement de la copie locale (pour savoir quand on peut
+  // travailler sans connexion)
+  const copyPill = !offline && (prog.running || showDone) ? (
+    <div dir="rtl" className="fixed top-2 left-1/2 -translate-x-1/2 z-[199] print:hidden">
+      {prog.running ? (
+        <div className="bg-amber-500 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5 flex items-center gap-2">
+          <RefreshCw size={14} className="animate-spin" />
+          جاري تحضير النسخة المحلية للعمل بدون اتصال… {prog.done}/{prog.total}
+          <span className="w-16 h-1.5 bg-white/40 rounded-full overflow-hidden">
+            <span className="block h-full bg-white" style={{ width: `${Math.round((prog.done / Math.max(1, prog.total)) * 100)}%` }} />
+          </span>
+        </div>
+      ) : prog.failed.length === 0 ? (
+        <div className="bg-green-600 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5">
+          ✓ النسخة المحلية جاهزة — يمكن العمل بدون اتصال
+        </div>
+      ) : (
+        <button type="button" onClick={() => refreshMirror(true)} className="bg-red-600 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5">
+          ⚠ النسخة المحلية غير مكتملة ({prog.failed.length}) — إعادة المحاولة
+        </button>
+      )}
+    </div>
+  ) : null
+
+  if (!offline && !servedFromCopy && pending.length === 0 && failed.length === 0) return copyPill
 
   const tone = failed.length > 0 || offline || servedFromCopy ? 'bg-red-600' : 'bg-amber-600'
   const label = offline ? 'بدون اتصال' : servedFromCopy && pending.length === 0 ? 'الخادم غير متاح' : syncing ? 'جاري الإرسال' : 'متصل'
 
   return (
+    <>
+    {copyPill}
     <div dir="rtl" className={`fixed top-0 inset-x-0 z-[200] text-white text-xs sm:text-sm shadow-lg print:hidden ${tone}`}>
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 font-bold">
         {offline ? <WifiOff size={16} /> : syncing ? <RefreshCw size={16} className="animate-spin" /> : <UploadCloud size={16} />}
@@ -121,6 +155,7 @@ export default function OfflineBanner() {
         </div>
       )}
     </div>
+    </>
   )
 }
 

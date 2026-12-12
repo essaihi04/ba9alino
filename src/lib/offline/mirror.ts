@@ -25,7 +25,8 @@ const REFRESH_EVERY_MS = 30 * 60 * 1000
 const PAGE = 1000
 export const MIRROR_EVENT = 'ba9alino-mirror-changed'
 
-const org = () => { try { return localStorage.getItem('organization_id') || '' } catch { return '' } }
+// Même espace que la copie « page par page » (offlineFetch) : 'none' sans organisation
+const org = () => { try { return localStorage.getItem('organization_id') || 'none' } catch { return 'none' } }
 const tableKey = (o: string, t: string) => `mirror:${o}:${t}`
 const metaKey = (o: string) => `mirror:${o}:meta`
 
@@ -106,6 +107,14 @@ export async function mirrorTableTime(table: string): Promise<number> {
 // ---- Téléchargement ------------------------------------------------------------
 let running = false
 export const isMirrorRunning = () => running
+// Avancement du téléchargement (affiché dans le bandeau)
+export type MirrorProgress = { running: boolean; done: number; total: number; finishedAt: string | null; failed: string[] }
+let progress: MirrorProgress = { running: false, done: 0, total: MIRROR_TABLES.length, finishedAt: null, failed: [] }
+export const getMirrorProgress = () => progress
+const setProgress = (p: Partial<MirrorProgress>) => {
+  progress = { ...progress, ...p }
+  try { window.dispatchEvent(new CustomEvent(MIRROR_EVENT, { detail: progress })) } catch {}
+}
 
 export async function refreshMirror(force = false): Promise<{ ok: number; failed: string[] } | null> {
   if (running || typeof navigator !== 'undefined' && navigator.onLine === false) return null
@@ -115,16 +124,19 @@ export async function refreshMirror(force = false): Promise<{ ok: number; failed
   if (!force && meta.last_full && Date.now() - Date.parse(meta.last_full) < REFRESH_EVERY_MS) return null
 
   running = true
-  try { window.dispatchEvent(new CustomEvent(MIRROR_EVENT)) } catch {}
+  setProgress({ running: true, done: 0, total: MIRROR_TABLES.length, finishedAt: null, failed: [] })
   const failed: string[] = []
   let ok = 0
+  let cut = false
   try {
     const { supabase } = await import('../supabase')
-    const token = (await supabase.auth.getSession()).data.session?.access_token
-    if (!token) return null
     const base = (import.meta.env.VITE_SUPABASE_URL as string).replace(/\/$/, '')
     const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string
-    const headers = { apikey: anon, Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    // Même autorisation que l'application : session si elle existe, sinon clé
+    // publique (connexions commercial / par nom, sans session Supabase)
+    let token: string | null = null
+    try { token = (await supabase.auth.getSession()).data.session?.access_token || null } catch {}
+    const headers = { apikey: anon, Authorization: `Bearer ${token || anon}`, Accept: 'application/json' }
 
     for (const t of MIRROR_TABLES) {
       if (org() !== o) break // changement de compte pendant le téléchargement
@@ -144,18 +156,21 @@ export async function refreshMirror(force = false): Promise<{ ok: number; failed
         memo.set(tableKey(o, t), all)
         meta.tables[t] = new Date().toISOString()
         ok++
+        await idbSet(metaKey(o), meta)
       } catch (e: any) {
-        if (e?.name === 'TypeError') { failed.push(t); break } // connexion coupée
+        if (e?.name === 'TypeError') { failed.push(t); cut = true; break } // connexion coupée
         failed.push(t)
       }
+      setProgress({ done: ok + failed.length, failed: [...failed] })
     }
-    if (failed.length === 0) meta.last_full = new Date().toISOString()
+    // Coupure : on réessaie au prochain passage ; sinon prochaine copie dans 30 min
+    if (!cut) meta.last_full = new Date().toISOString()
     meta.last_error = failed.length ? `tables non copiées : ${failed.join(', ')}` : null
     await idbSet(metaKey(o), meta)
     return { ok, failed }
   } finally {
     running = false
-    try { window.dispatchEvent(new CustomEvent(MIRROR_EVENT)) } catch {}
+    setProgress({ running: false, finishedAt: new Date().toISOString() })
   }
 }
 
