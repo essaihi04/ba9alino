@@ -4,6 +4,7 @@ import { X, ChevronRight, ChevronLeft, Calendar, User, Phone, Gift, Loader2 } fr
 import { supabase } from '../lib/supabase'
 import { invoicePaid, isBillableInvoice, fetchOrderBalance } from '../lib/invoiceBalance'
 import { unitLabel } from '../utils/units'
+import { CLIENT_LINK_LABEL, CLIENT_LINK_SOURCE } from '../lib/clientLink'
 
 // Panneau latéral de consultation d'un bon (vente ou commande) par-dessus la
 // liste : on regarde un bon, on passe au suivant (flèches ← →) et on ferme
@@ -134,7 +135,7 @@ async function loadInvoice(id: string): Promise<BonData> {
 async function loadOrder(id: string): Promise<BonData> {
   const { data: ord, error } = await supabase
     .from('orders')
-    .select('id, order_number, order_date, created_at, status, payment_status, payment_method, total_amount, subtotal, discount_amount, notes, phone, employee_id, created_by, client:clients(company_name_ar, contact_person_phone)')
+    .select('id, order_number, order_date, created_at, status, payment_status, payment_method, total_amount, subtotal, discount_amount, notes, phone, employee_id, created_by, source, client:clients(company_name_ar, contact_person_phone)')
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
@@ -166,7 +167,7 @@ async function loadOrder(id: string): Promise<BonData> {
     date: o.order_date || o.created_at,
     clientName: o.client?.company_name_ar || 'عميل',
     clientPhone: o.client?.contact_person_phone || o.phone || '',
-    seller: (sellerRes as any)?.data?.name || '',
+    seller: (sellerRes as any)?.data?.name || (o.source === CLIENT_LINK_SOURCE ? CLIENT_LINK_LABEL : ''),
     status: ORDER_STATUS[o.status] || o.status || '',
     paymentMethod: methodLabel(o.payment_method),
     lines,

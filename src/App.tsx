@@ -95,6 +95,24 @@ const EmployeeProductsPage = lazyPage(() => import('./pages/employee/EmployeePro
 const EmployeeClientsPage = lazyPage(() => import('./pages/employee/EmployeeClientsPage'))
 const SuperAdminDashboardPage = lazyPage(() => import('./pages/superadmin/SuperAdminDashboardPage'))
 const SuperAdminCreateOrgPage = lazyPage(() => import('./pages/superadmin/SuperAdminCreateOrgPage'))
+const ClientOrderLinkPage = lazyPage(() => import('./pages/public/ClientOrderLinkPage'))
+
+// Lien de commande envoyé au client (https://ba9alino.ma/c/<token>) : page
+// publique, servie seule (sans connexion, copie hors ligne ni bandeaux de l'app).
+const IS_CLIENT_LINK = typeof window !== 'undefined' && window.location.pathname.startsWith('/c/')
+
+function ClientLinkApp() {
+  return (
+    <Router>
+      <Suspense fallback={<PageLoading />}>
+        <Routes>
+          <Route path="/c/:token" element={<ClientOrderLinkPage />} />
+          <Route path="*" element={<ClientOrderLinkPage />} />
+        </Routes>
+      </Suspense>
+    </Router>
+  )
+}
 
 const LAST_ROUTE_KEY = 'last_route'
 
@@ -168,6 +186,10 @@ function WindowScrollMemory() {
 }
 
 function App() {
+  return IS_CLIENT_LINK ? <ClientLinkApp /> : <MainApp />
+}
+
+function MainApp() {
   const { checkAuth } = useAuthStore()
 
   useEffect(() => {

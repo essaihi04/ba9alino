@@ -12,6 +12,7 @@ import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, recordMatches, searchMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
+import { CLIENT_LINK_LABEL, CLIENT_LINK_SOURCE } from '../lib/clientLink'
 import { printPickingTicket as printPickingTicketShared, PickingDoc, TICKET_PAGE_STYLE, TICKET_BOX_STYLE } from '../lib/pickingTicket'
 import { markUnpaid, isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
 
@@ -2021,7 +2022,7 @@ export default function OrdersPage() {
       return list.map((o, idx): PickingDoc => ({
         number: o.order_number || '',
         clientName: o.client?.company_name_ar || o.client?.company_name_en || 'زبون',
-        sellerName: o.employee?.name || '',
+        sellerName: o.employee?.name || ((o as any).source === CLIENT_LINK_SOURCE ? CLIENT_LINK_LABEL : ''),
         amount: Number(o.final_amount || o.total_amount) || 0,
         phone: o.client?.contact_person_phone || null,
         address: [o.client?.address, o.client?.city].filter(Boolean).join(' - ') || null,
@@ -2584,7 +2585,11 @@ export default function OrdersPage() {
                     </td>
                     <td className="px-2 py-2">
                       <div>
-                        <p className="text-sm font-medium">{order.employee?.name || 'admin'}</p>
+                        {(order as any).source === CLIENT_LINK_SOURCE && !order.employee?.name ? (
+                          <span className="inline-block text-[11px] font-bold bg-green-100 text-green-700 rounded-full px-2 py-0.5 whitespace-nowrap">{CLIENT_LINK_LABEL}</span>
+                        ) : (
+                          <p className="text-sm font-medium">{order.employee?.name || 'admin'}</p>
+                        )}
                       </div>
                     </td>
                     <td className="px-2 py-2">

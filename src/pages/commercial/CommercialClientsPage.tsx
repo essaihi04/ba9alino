@@ -7,6 +7,7 @@ import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, Users } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import SubmitButton from '../../components/SubmitButton'
+import ClientLinkButton from '../../components/ClientLinkButton'
 import { searchMatches } from '../../utils/searchNormalize'
 import { compressImage } from '../../lib/imageCompress'
 
@@ -305,6 +306,9 @@ export default function CommercialClientsPage() {
                 >
                   تعديل البيانات
                 </button>
+                <div className="col-span-2 flex justify-center">
+                  <ClientLinkButton client={client} />
+                </div>
               </div>
             </div>
           ))

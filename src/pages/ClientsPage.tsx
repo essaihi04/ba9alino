@@ -4,6 +4,7 @@ import { Plus, Search, Edit2, Trash2, Eye } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import ClientLinkButton from '../components/ClientLinkButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
 
@@ -218,6 +219,7 @@ export default function ClientsPage() {
                         <button className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition">
                           <Eye size={18} />
                         </button>
+                        <ClientLinkButton client={client} compact />
                         <button 
                           onClick={() => handleEditClient(client)}
                           className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition"

@@ -3,6 +3,7 @@ import { usePageState } from '../lib/pageState'
 import { supabase } from '../lib/supabase'
 import { Clock, CheckCircle, XCircle, Eye, User, Package, DollarSign, Calendar } from 'lucide-react'
 import { getTierShortLabel } from '../utils/categoryLabels'
+import { CLIENT_LINK_LABEL, CLIENT_LINK_SOURCE } from '../lib/clientLink'
 
 interface Order {
   id: string
@@ -12,6 +13,7 @@ interface Order {
   status: 'pending' | 'confirmed' | 'rejected' | 'completed'
   total_amount: number
   created_by?: string
+  source?: string | null
   created_at: string
   clients?: {
     company_name_ar: string
@@ -256,7 +258,11 @@ export default function CommercialOrdersManagementPage() {
                         <div className="flex items-center gap-2">
                           <User size={16} className="text-gray-400" />
                           <div>
-                            <p className="font-medium text-gray-800">{order.employees?.name || 'غير محدد'}</p>
+                            {order.source === CLIENT_LINK_SOURCE && !order.employees?.name ? (
+                              <span className="inline-block text-xs font-bold bg-green-100 text-green-700 rounded-full px-2 py-0.5">{CLIENT_LINK_LABEL}</span>
+                            ) : (
+                              <p className="font-medium text-gray-800">{order.employees?.name || 'غير محدد'}</p>
+                            )}
                             <p className="text-xs text-gray-500">{order.employees?.phone}</p>
                           </div>
                         </div>
@@ -340,7 +346,7 @@ export default function CommercialOrdersManagementPage() {
                     معلومات التاجر
                   </h3>
                   <div className="space-y-2 text-sm">
-                    <p><span className="text-gray-600">الاسم:</span> <span className="font-medium">{selectedOrder.employees?.name}</span></p>
+                    <p><span className="text-gray-600">الاسم:</span> <span className="font-medium">{selectedOrder.employees?.name || (selectedOrder.source === CLIENT_LINK_SOURCE ? CLIENT_LINK_LABEL : '')}</span></p>
                     <p><span className="text-gray-600">الهاتف:</span> <span className="font-medium">{selectedOrder.employees?.phone}</span></p>
                   </div>
                 </div>
