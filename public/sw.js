@@ -10,6 +10,8 @@
  */
 const SHELL_CACHE = 'ba9alino-shell-v2'
 const ASSET_CACHE = 'ba9alino-assets-v2'
+// Photos des produits (partagé avec l'application, qui les télécharge d'avance)
+const IMAGE_CACHE = 'ba9alino-images-v1'
 const NAV_TIMEOUT_MS = 8000
 
 self.addEventListener('install', (event) => {
@@ -19,7 +21,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set([SHELL_CACHE, ASSET_CACHE])
+    const keep = new Set([SHELL_CACHE, ASSET_CACHE, IMAGE_CACHE])
     // Les données gardées par l'application (ba9alino-data-*) ne sont jamais effacées ici
     for (const k of await caches.keys()) if (!keep.has(k) && !k.startsWith('ba9alino-data')) await caches.delete(k)
     await self.clients.claim()
@@ -71,6 +73,24 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
   const p = url.pathname
+  // Photos (produits, magasin) : depuis l'appareil, sinon serveur puis gardées
+  if (p.startsWith('/storage/v1/object/public/')) {
+    event.respondWith((async () => {
+      const cached = await caches.match(req, { ignoreVary: true, ignoreSearch: false })
+      if (cached) return cached
+      try {
+        const res = await fetch(req)
+        if (res.ok) {
+          const images = await caches.open(IMAGE_CACHE)
+          images.put(req, res.clone()).catch(() => {})
+        }
+        return res
+      } catch (e) {
+        return new Response('', { status: 504 })
+      }
+    })())
+    return
+  }
   if (p.startsWith('/rest/') || p.startsWith('/auth/') || p.startsWith('/storage/') || p === '/sw.js') return
 
   // Pages de l'application (la page d'accueil « / » est la vitrine : pas gérée)

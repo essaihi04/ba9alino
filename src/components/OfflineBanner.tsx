@@ -76,9 +76,13 @@ const up = () => { setOffline(false); setServedFromCopy(null) }
       {prog.running ? (
         <div className="bg-amber-500 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5 flex items-center gap-2">
           <RefreshCw size={14} className="animate-spin" />
-          جاري تحضير النسخة المحلية للعمل بدون اتصال… {prog.done}/{prog.total}
+          {prog.phase === 'images'
+            ? <>جاري تحميل صور المنتجات… {prog.imagesDone}/{prog.imagesTotal}</>
+            : <>جاري تحضير النسخة المحلية للعمل بدون اتصال… {prog.done}/{prog.total}</>}
           <span className="w-16 h-1.5 bg-white/40 rounded-full overflow-hidden">
-            <span className="block h-full bg-white" style={{ width: `${Math.round((prog.done / Math.max(1, prog.total)) * 100)}%` }} />
+            <span className="block h-full bg-white" style={{ width: `${prog.phase === 'images'
+              ? Math.round((prog.imagesDone / Math.max(1, prog.imagesTotal)) * 100)
+              : Math.round((prog.done / Math.max(1, prog.total)) * 100)}%` }} />
           </span>
         </div>
       ) : showDone && prog.failed.length > 0 ? (

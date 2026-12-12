@@ -30,7 +30,7 @@ const org = () => { try { return localStorage.getItem('organization_id') || 'non
 const tableKey = (o: string, t: string) => `mirror:${o}:${t}`
 const metaKey = (o: string) => `mirror:${o}:meta`
 
-type Meta = { tables: Record<string, string>; last_full?: string; last_error?: string | null }
+type Meta = { tables: Record<string, string>; last_full?: string; last_error?: string | null; images_at?: string }
 
 const memo = new Map<string, Row[]>()
 type Row = Record<string, any>
@@ -108,8 +108,11 @@ export async function mirrorTableTime(table: string): Promise<number> {
 let running = false
 export const isMirrorRunning = () => running
 // Avancement du téléchargement (affiché dans le bandeau)
-export type MirrorProgress = { running: boolean; done: number; total: number; finishedAt: string | null; failed: string[] }
-let progress: MirrorProgress = { running: false, done: 0, total: MIRROR_TABLES.length, finishedAt: null, failed: [] }
+export type MirrorProgress = {
+  running: boolean; done: number; total: number; finishedAt: string | null; failed: string[]
+  phase: 'tables' | 'images'; imagesDone: number; imagesTotal: number
+}
+let progress: MirrorProgress = { running: false, done: 0, total: MIRROR_TABLES.length, finishedAt: null, failed: [], phase: 'tables', imagesDone: 0, imagesTotal: 0 }
 export const getMirrorProgress = () => progress
 const setProgress = (p: Partial<MirrorProgress>) => {
   progress = { ...progress, ...p }
@@ -121,10 +124,11 @@ export async function refreshMirror(force = false): Promise<{ ok: number; failed
   const o = org()
   if (!o) return null
   const meta = await getMirrorMeta()
-  if (!force && meta.last_full && Date.now() - Date.parse(meta.last_full) < REFRESH_EVERY_MS) return null
+  // Photos jamais téléchargées (appareil préparé avant leur ajout) : on y va tout de suite
+  if (!force && meta.last_full && meta.images_at && Date.now() - Date.parse(meta.last_full) < REFRESH_EVERY_MS) return null
 
   running = true
-  setProgress({ running: true, done: 0, total: MIRROR_TABLES.length, finishedAt: null, failed: [] })
+  setProgress({ running: true, done: 0, total: MIRROR_TABLES.length, finishedAt: null, failed: [], phase: 'tables', imagesDone: 0, imagesTotal: 0 })
   const failed: string[] = []
   let ok = 0
   let cut = false
@@ -163,6 +167,11 @@ export async function refreshMirror(force = false): Promise<{ ok: number; failed
       }
       setProgress({ done: ok + failed.length, failed: [...failed] })
     }
+    // Photos des produits gardées sur l'appareil (seulement celles qui manquent)
+    if (!cut) {
+      cut = !(await precacheProductImages())
+      if (!cut) meta.images_at = new Date().toISOString()
+    }
     // Coupure : on réessaie au prochain passage ; sinon prochaine copie dans 30 min
     if (!cut) meta.last_full = new Date().toISOString()
     meta.last_error = failed.length ? `tables non copiées : ${failed.join(', ')}` : null
@@ -172,6 +181,43 @@ export async function refreshMirror(force = false): Promise<{ ok: number; failed
     running = false
     setProgress({ running: false, finishedAt: new Date().toISOString() })
   }
+}
+
+// ---- Photos des produits --------------------------------------------------------
+export const IMAGE_CACHE = 'ba9alino-images-v1'
+
+async function precacheProductImages(): Promise<boolean> {
+  if (typeof caches === 'undefined') return true
+  const products = (await loadTable('products')) || []
+  const variants = (await loadTable('product_variants')) || []
+  const urls = new Set<string>()
+  for (const r of [...products, ...variants]) {
+    const u = r?.image_url
+    if (typeof u === 'string' && u.includes('/storage/v1/object/public/')) urls.add(u)
+  }
+  const cache = await caches.open(IMAGE_CACHE)
+  const missing: string[] = []
+  for (const u of urls) if (!(await cache.match(u))) missing.push(u)
+  setProgress({ phase: 'images', imagesDone: 0, imagesTotal: missing.length })
+  let done = 0
+  // 3 à la fois : rapide sans saturer une connexion lente
+  const queue = [...missing]
+  let cut = false
+  const worker = async () => {
+    while (queue.length && !cut) {
+      const u = queue.shift()!
+      try {
+        const res = await fetch(u)
+        if (res.ok) await cache.put(u, res)
+      } catch {
+        cut = true
+      }
+      done++
+      if (done % 5 === 0 || done === missing.length) setProgress({ imagesDone: done })
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  return !cut
 }
 
 let started = false
