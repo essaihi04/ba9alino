@@ -122,7 +122,7 @@ export default function InvoicesPage() {
           address: inv.client_address,
           items: items.map(it => ({
             product_id: it?.product_id,
-            name: it?.product_name_ar || it?.name_ar || it?.description || '',
+            name: it?.product_name_ar || it?.product_name || it?.name_ar || it?.description || 'منتج',
             quantity: Number(it?.quantity) || 0,
             unit_type: it?.unit_type,
           })),
