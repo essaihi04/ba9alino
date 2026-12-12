@@ -1,9 +1,15 @@
 import { createClient } from '@supabase/supabase-js'
+import { offlineFetch } from './offline/offlineFetch'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// offlineFetch : les dernières données lues sont gardées sur l'appareil pour
+// consulter toutes les pages sans connexion (les modifications ne sont pas
+// concernées)
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  global: { fetch: offlineFetch },
+})
 export { createClient }
 
 // Type definitions

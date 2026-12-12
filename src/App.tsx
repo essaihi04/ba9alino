@@ -4,6 +4,8 @@ import { useScrollMemory } from './lib/pageState'
 import { recordPageVisit } from './lib/pageUsage'
 import { useAuthStore } from './store/auth'
 import { startOfflineSync } from './lib/offline/salesQueue'
+import { startWriteSync } from './lib/offline/writeQueue'
+import OfflineBanner from './components/OfflineBanner'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
 import LoginPage from './pages/LoginPage'
@@ -173,6 +175,7 @@ function App() {
   // Ventes de caisse faites hors ligne : envoyées dès que la connexion revient
   useEffect(() => {
     startOfflineSync()
+    startWriteSync()
   }, [])
 
   return (
@@ -181,6 +184,7 @@ function App() {
       <WindowScrollMemory />
       <PageUsageTracker />
       <AutoInputPad />
+      <OfflineBanner />
       <Suspense fallback={<PageLoading />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />

@@ -20,7 +20,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keep = new Set([SHELL_CACHE, ASSET_CACHE])
-    for (const k of await caches.keys()) if (!keep.has(k)) await caches.delete(k)
+    // Les données gardées par l'application (ba9alino-data-*) ne sont jamais effacées ici
+    for (const k of await caches.keys()) if (!keep.has(k) && !k.startsWith('ba9alino-data')) await caches.delete(k)
     await self.clients.claim()
   })())
 })
