@@ -14,7 +14,7 @@ export const MIRROR_TABLES = [
   'clients', 'orders', 'order_items', 'invoices', 'invoice_items', 'payments', 'returns', 'return_events',
   'purchases', 'purchase_items', 'purchase_payments', 'suppliers', 'supplier_payments',
   'warehouses', 'warehouse_stock', 'stock', 'stock_movements', 'stock_transfers', 'stock_transfer_items',
-  'cash_sessions', 'cash_session_reports', 'expenses', 'employees', 'employee_transactions',
+  'cash_sessions', 'expenses', 'employees', 'employee_transactions',
   'seller_commission_rates', 'company_info', 'visits',
 ]
 const MIRROR_SET = new Set(MIRROR_TABLES)
