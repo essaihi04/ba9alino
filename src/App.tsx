@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavig
 import { useScrollMemory } from './lib/pageState'
 import { recordPageVisit } from './lib/pageUsage'
 import { useAuthStore } from './store/auth'
+import { startOfflineSync } from './lib/offline/salesQueue'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
 import LoginPage from './pages/LoginPage'
@@ -168,6 +169,11 @@ function App() {
   useEffect(() => {
     checkAuth()
   }, [checkAuth])
+
+  // Ventes de caisse faites hors ligne : envoyées dès que la connexion revient
+  useEffect(() => {
+    startOfflineSync()
+  }, [])
 
   return (
     <Router>

@@ -11,6 +11,21 @@ interface AuthState {
   checkAuth: () => Promise<void>
 }
 
+// Utilisateur de la session Supabase enregistrée (localStorage), utilisé
+// uniquement quand le serveur est injoignable
+function storedSessionUser(): any | null {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || ''
+      if (!/^sb-.*-auth-token$/.test(k)) continue
+      const parsed = JSON.parse(localStorage.getItem(k) || 'null')
+      const user = parsed?.user || parsed?.currentSession?.user
+      if (user?.id) return user
+    }
+  } catch {}
+  return null
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   loading: true,
@@ -63,9 +78,16 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true })
     try {
       const { data: { session } } = await supabase.auth.getSession()
-      set({ user: session?.user || null, loading: false })
+      if (session?.user) {
+        set({ user: session.user, loading: false })
+        return
+      }
+      // Sans connexion, le jeton expiré ne peut pas être renouvelé : on garde
+      // l'utilisateur de la session enregistrée sur l'appareil (la caisse
+      // continue de fonctionner ; le jeton sera renouvelé au retour du réseau).
+      set({ user: storedSessionUser(), loading: false })
     } catch (error: any) {
-      set({ error: error.message, loading: false })
+      set({ user: storedSessionUser(), error: error.message, loading: false })
     }
   },
 }))

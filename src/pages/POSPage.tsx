@@ -3,6 +3,10 @@ import QuickLinks from '../components/QuickLinks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { syncReferenceStock } from '../lib/stockMovements'
+import { idbGet, idbSet } from '../lib/offline/idb'
+import { isBrowserOffline, isNetworkError } from '../lib/offline/network'
+import { queueOfflineSale } from '../lib/offline/salesQueue'
+import OfflineStatusBadge from '../components/OfflineStatusBadge'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
@@ -357,6 +361,14 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
 
   const [cashSession, setCashSession] = useState<CashSession | null>(null)
+  // Dernière session de caisse ouverte, gardée sur le PC (caisse hors ligne)
+  const OFFLINE_CASH_SESSION_KEY = 'pos_offline_cash_session'
+  useEffect(() => {
+    if (!cashSession?.id) return
+    try { localStorage.setItem(OFFLINE_CASH_SESSION_KEY, JSON.stringify(cashSession)) } catch {}
+  }, [cashSession])
+  // Clé des données de la caisse gardées sur le PC (par organisation)
+  const offlineDataKey = (name: string) => `pos:${name}:${getCurrentOrgId() || 'unknown'}`
   const [cashSessionSummary, setCashSessionSummary] = useState({
     totalSales: 0,
     totalCash: 0,
@@ -612,8 +624,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       if (error) throw error
       setWarehouses((data || []) as Warehouse[])
+      idbSet(offlineDataKey('warehouses'), data || [])
     } catch (error) {
       console.error('Error loading warehouses:', error)
+      const cached = await idbGet<any[]>(offlineDataKey('warehouses'))
+      if (Array.isArray(cached)) setWarehouses(cached as Warehouse[])
     }
   }
 
@@ -649,6 +664,17 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       setCashSession(data as CashSession)
     } catch (error) {
       console.error('Error loading cash session:', error)
+      // Sans connexion : reprendre la session gardée sur le PC
+      if (isNetworkError(error) || isBrowserOffline()) {
+        try {
+          const savedSessionId = localStorage.getItem(CASH_SESSION_KEY)
+          const cached = JSON.parse(localStorage.getItem(OFFLINE_CASH_SESSION_KEY) || 'null')
+          if (cached?.id && (!savedSessionId || cached.id === savedSessionId) && !cached.closed_at) {
+            setCashSession(cached as CashSession)
+            return
+          }
+        } catch {}
+      }
       // Check if there's any open session for this employee
       await checkForOpenSession()
     }
@@ -1041,6 +1067,19 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         } catch (cacheError) {
           console.warn('POS products cache parse error, ignoring cache:', cacheError)
         }
+        // Copie gardée sur le PC (survit à la fermeture) : affichée tout de suite
+        // si l'onglet n'a rien en mémoire ; seule source sans connexion.
+        try {
+          if (!sessionStorage.getItem(cacheKey)) {
+            const persisted = await idbGet<any>(cacheKey)
+            if (persisted && Array.isArray(persisted.products) && persisted.products.length > 0) {
+              setProducts(persisted.products)
+              setPackagingVariantsByPrimaryId(persisted.packagingByPrimaryId || {})
+              setPackagingVariantsFlat(persisted.packagingFlat || [])
+              if (isBrowserOffline()) return
+            }
+          }
+        } catch {}
       }
 
       // Helper: batch .in() queries in PARALLEL — keep batch small to avoid URL length limit
@@ -1287,10 +1326,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       } catch (cacheWriteError) {
         console.warn('POS products cache write error:', cacheWriteError)
       }
+      idbSet(cacheKey, { ts: Date.now(), products: nextProducts, packagingByPrimaryId, packagingFlat })
       console.timeEnd('⏱️ POS loadProducts total')
     } catch (error) {
       console.error('Error loading products:', error)
-      setProducts([])
+      // Sans connexion : catalogue gardé sur le PC (sinon la caisse restait vide)
+      try {
+        const warehouseForStock = cashSession?.warehouse_id || localStorage.getItem(WAREHOUSE_KEY)
+        const cacheKey = `${PRODUCTS_CACHE_KEY_PREFIX}:${getCurrentOrgId() || 'unknown'}:${warehouseForStock || 'all'}`
+        const persisted = await idbGet<any>(cacheKey)
+        if (persisted && Array.isArray(persisted.products)) {
+          setProducts(persisted.products)
+          setPackagingVariantsByPrimaryId(persisted.packagingByPrimaryId || {})
+          setPackagingVariantsFlat(persisted.packagingFlat || [])
+          return
+        }
+      } catch {}
+      setProducts((prev: any[]) => (prev.length > 0 ? prev : []))
     }
   }
 
@@ -1325,9 +1377,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       if (error) throw error
       setCategories((data || []) as Category[])
+      idbSet(offlineDataKey('categories'), data || [])
     } catch (error) {
       console.error('Error loading categories:', error)
-      setCategories([])
+      const cached = await idbGet<any[]>(offlineDataKey('categories'))
+      setCategories(Array.isArray(cached) ? (cached as Category[]) : [])
     }
   }
 
@@ -1347,15 +1401,19 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       if (error) {
         console.warn('Error loading clients:', error)
+        const cached = await idbGet<any[]>(offlineDataKey('clients'))
+        if (Array.isArray(cached) && cached.length > 0) setClients((prev: any[]) => (prev.length > 0 ? prev : cached))
       } else {
         console.log(`${data?.length || 0} clients chargés`)
         setClients(data || [])
         try { sessionStorage.setItem(clientsCacheKey, JSON.stringify(data || [])) } catch {}
+        idbSet(offlineDataKey('clients'), data || [])
       }
     } catch (error) {
       console.error('❌ Exception loading clients:', error)
-      // Set empty clients array to prevent crashes
-      setClients([])
+      // Sans connexion : clients gardés sur le PC
+      const cached = await idbGet<any[]>(offlineDataKey('clients'))
+      setClients(Array.isArray(cached) ? cached : [])
     }
   }
 
@@ -2873,6 +2931,118 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   }
 
   // Traiter la vente après confirmation TVA
+  // ======================= VENTE SANS CONNEXION =======================
+  // Vente NOUVELLE (pas une commande, pas une reprise de facture) enregistrée
+  // sur le PC puis envoyée au serveur au retour de la connexion (même numéro
+  // de facture et de paiement : aucun doublon possible).
+  const isNewSaleForOffline = (inv: Invoice | null) => {
+    if (!inv || inv.order_id) return false
+    const rawId = String(inv.id || '')
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)
+    return !(rawId && !rawId.startsWith('temp_') && !rawId.startsWith('draft-') && isUuid)
+  }
+
+  const recordSaleOffline = async (refs: { saleId: string; invoiceNumber: string; paymentNumber: string }) => {
+    if (!currentInvoice || !cashSession) return false
+    const totalHT = Number(currentInvoice.total_amount || 0)
+    const totalDue = Math.round(calculateWithTVA(totalHT) * 100) / 100
+    const isDebtSale = paymentMethod === 'debt'
+    const paid = isDebtSale
+      ? Math.min(Math.max(0, Number(paidAmount) || 0), totalDue)
+      : totalDue
+    const status = paid >= totalDue - 0.0001 ? 'paid' : 'sent'
+    const d = new Date()
+    const localDay = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    let generalClientId: string | null = null
+    try { generalClientId = localStorage.getItem('pos_general_client_id') } catch {}
+    const clientId = selectedClient?.id || currentInvoice.client_id || generalClientId || null
+    const clientName = selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name || 'عميل عام'
+    const normalizedMethod = paymentMethod === 'cash' ? 'cash' : paymentMethod === 'check' ? 'check' : 'credit'
+
+    const invoiceRow: Record<string, any> = {
+      invoice_number: refs.invoiceNumber,
+      order_id: null,
+      order_number: null,
+      client_name: clientName,
+      invoice_date: localDay,
+      due_date: d.toISOString(),
+      subtotal: currentInvoice.subtotal,
+      total_amount: totalDue,
+      ...(enableTVA ? { tax_rate: tvaRate, tax_amount: Math.round((totalDue - totalHT) * 100) / 100 } : {}),
+      discount_percent: currentInvoice.discount_percent || 0,
+      discount_amount: currentInvoice.discount_amount || 0,
+      paid_amount: paid,
+      ...(paymentMethod === 'check' ? { payment_method: 'check' } : {}),
+      ...(isDebtSale && paymentDetails.debt_due_date ? { debt_due_date: paymentDetails.debt_due_date } : {}),
+      cash_session_id: cashSession.id,
+      employee_id: orderEmployeeId || cashSession.employee_id,
+      warehouse_id: cashSession.warehouse_id,
+      status,
+      items: currentInvoice.lines?.filter(line => !line.deleted).map(line => ({
+        product_id: line.product_id,
+        primary_variant_id: (line as any).primary_variant_id,
+        unit_type: (line as any).unit_type || 'unit',
+        pricing_tier: (line as any).pricing_tier || null,
+        product_name: line.product_name_ar,
+        quantity: line.quantity,
+        unit_price: line.unit_price,
+        total: line.total,
+        discount_percent: line.discount_percent || 0,
+        is_gift: !!line.is_gift,
+        original_unit_price: line.original_unit_price || line.unit_price
+      })),
+    }
+    const payment = paid > 0 ? {
+      payment_number: refs.paymentNumber,
+      amount: paid,
+      payment_method: isDebtSale ? 'cash' : normalizedMethod,
+      payment_date: d.toISOString(),
+      status: 'completed',
+      order_id: null,
+      cash_session_id: cashSession.id,
+      collected_by: cashSession.employee_id,
+    } : null
+
+    const ok = await queueOfflineSale({
+      id: refs.saleId,
+      created_at: d.toISOString(),
+      invoice: invoiceRow,
+      client_id: clientId,
+      total: totalDue,
+      paid,
+      status,
+      payment,
+      warehouse_id: cashSession.warehouse_id || null,
+    })
+    if (!ok) {
+      alert('❌ تعذر حفظ البيع على هذا الجهاز')
+      return false
+    }
+
+    // Même suite qu'une vente en ligne : ticket / facture puis nouvelle vente
+    setConfirmedInvoice({
+      ...currentInvoice,
+      id: `offline-${refs.saleId}`,
+      invoice_number: refs.invoiceNumber,
+      paid_amount: paid,
+      remaining_amount: Math.max(0, totalDue - paid),
+      total_with_tva: calculateWithTVA(totalHT),
+      tva_amount: calculateTVA(totalHT),
+      enable_tva: enableTVA,
+      tva_rate: tvaRate,
+      payment_method: paid > 0 ? normalizedMethod : 'credit',
+    } as any)
+    setShowConfirmationModal(false)
+    setShowInvoiceModal(true)
+    setShowPrintTypeModal(true)
+    setCurrentInvoice(null)
+    setInvoiceNumber('')
+    setSelectedClient(null)
+    setPaidAmount(0)
+    setOrderEmployeeId(null)
+    return true
+  }
+
   const processSaleAfterTVA = async () => {
     if (!currentInvoice) return
 
@@ -2884,6 +3054,28 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
     if (processingSale) return
     setProcessingSale(true)
+    // Références fixées AVANT tout envoi : si la connexion coupe en cours de
+    // route, la vente mise en attente garde les mêmes numéros (pas de doublon).
+    const offlineRefs = {
+      saleId: (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : `${Date.now()}-${Math.floor(Math.random() * 1e9)}`,
+      invoiceNumber: String(currentInvoice.invoice_number || `INV-${Date.now()}`),
+      paymentNumber: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    }
+    const canQueueOffline = isNewSaleForOffline(currentInvoice)
+    // Vente entièrement enregistrée sur le serveur (facture, paiement, stock)
+    let savedOnServer = false
+    if (isBrowserOffline()) {
+      try {
+        if (!canQueueOffline) {
+          alert('⚠️ لا يوجد اتصال. بيع الطلبيات أو تعديل فاتورة سابقة يحتاج إلى الاتصال بالخادم.')
+          return
+        }
+        await recordSaleOffline(offlineRefs)
+      } finally {
+        setProcessingSale(false)
+      }
+      return
+    }
     try {
       // Déterminer le client
       // Client choisi, sinon celui de la commande / facture reprise. Avant :
@@ -2899,6 +3091,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         
         if (generalClient) {
           clientId = generalClient.id
+          try { localStorage.setItem('pos_general_client_id', String(generalClient.id)) } catch {}
         } else {
           const { data: newClient } = await supabase
             .from('clients')
@@ -2913,7 +3106,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       }
 
       // Créer la facture directement (sans créer de commande pour les ventes en caisse)
-      let invoiceNumber = currentInvoice.invoice_number
+      let invoiceNumber = offlineRefs.invoiceNumber
       const resolvedClientName = selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name || 'عميل عام'
 
       // ---- Ce qui est DÉJÀ payé (reprise de facture / acompte de commande) ----
@@ -3135,6 +3328,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       if (!isEditingExistingInvoice && invoiceError && (invoiceError as any).code === '23505') {
         invoiceNumber = `INV-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+        offlineRefs.invoiceNumber = invoiceNumber
 
         const retry = await supabase
           .from('invoices')
@@ -3233,7 +3427,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           .insert({
             invoice_id: invoice.id,
             client_id: clientId,
-            payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            payment_number: offlineRefs.paymentNumber,
             amount: newPaymentAmount,
             // Avance versée sur une vente à crédit = espèces encaissées
             payment_method: paymentMethod === 'debt' ? 'cash' : normalizedPaymentMethod,
@@ -3368,8 +3562,27 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         })
       } catch (stockErr: any) {
         console.error('[STOCK] sync failed', stockErr)
-        alert(`⚠️ تم حفظ البيع لكن لم يتم تحديث المخزون:
+        if (canQueueOffline && isNetworkError(stockErr)) {
+          // Connexion coupée après l'enregistrement : la sortie de stock sera
+          // faite à l'envoi automatique (la facture et le paiement ne seront
+          // pas recréés : mêmes numéros).
+          const totalForQueue = totalDue
+          const paidForQueue = Number(currentInvoice.paid_amount || 0)
+          await queueOfflineSale({
+            id: offlineRefs.saleId,
+            created_at: new Date().toISOString(),
+            invoice: { ...buildInvoiceInsert(invoiceNumber, true) },
+            client_id: clientId || null,
+            total: totalForQueue,
+            paid: paidForQueue,
+            status: derivedInvoiceStatus,
+            payment: null,
+            warehouse_id: stockWarehouseId,
+          })
+        } else {
+          alert(`⚠️ تم حفظ البيع لكن لم يتم تحديث المخزون:
 ${stockErr?.message || stockErr}`)
+        }
       }
 
       // Invalidate product cache so UI reflects new stock values
@@ -3393,6 +3606,7 @@ ${stockErr?.message || stockErr}`)
         payment_method: currentInvoice.paid_amount > 0 ? normalizedPaymentMethod : 'credit'
       }
 
+      savedOnServer = true
       // Afficher la facture et la popup d'impression
       setConfirmedInvoice(finalInvoice)
       setShowConfirmationModal(false)
@@ -3433,6 +3647,12 @@ ${stockErr?.message || stockErr}`)
       // fermeture du modal d'impression, après impression du ticket/facture.
     } catch (error) {
       console.error('Error:', error)
+      // Connexion perdue pendant la vente : elle est gardée sur le PC et
+      // terminée automatiquement au retour du réseau (sans doublon)
+      if (canQueueOffline && !savedOnServer && isNetworkError(error)) {
+        const queued = await recordSaleOffline(offlineRefs)
+        if (queued) return
+      }
       alert('❌ حدث خطأ')
     } finally {
       setProcessingSale(false)
@@ -3940,6 +4160,10 @@ ${stockErr?.message || stockErr}`)
         {/* Raccourcis (admin) : produits, achats, dettes… les pages ouvertes le
             plus souvent depuis la caisse, sans repasser par l'accueil. Le ticket
             en cours est sauvegardé automatiquement. */}
+        {/* Connexion et ventes en attente d'envoi (caisse hors ligne) */}
+        <div className="flex justify-end mb-1">
+          <OfflineStatusBadge />
+        </div>
         {!isEmployeeMode && <QuickLinks compact className="mb-2 pb-1" />}
 
         {/* Catégories */}
