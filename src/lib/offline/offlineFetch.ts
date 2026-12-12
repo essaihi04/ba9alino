@@ -134,17 +134,15 @@ const req = input instanceof Request ? input : null
   }
 }
 
-// Réponse sans serveur : la plus récente entre la copie de cette lecture
-// précise et la copie complète des tables (modifications en attente incluses)
+// Réponse sans serveur : d'abord la copie complète des tables (elle recalcule
+// les liaisons — nom du client d'une commande, paiements d'une facture… — et
+// inclut les modifications faites hors ligne) ; à défaut, la copie de cette
+// lecture précise.
 async function offlineAnswer(key: Request, url: string, method: string, init?: RequestInit, req: Request | null = null): Promise<Response | null> {
-  const cached = await peekCache(key)
   let mirrorRes: Response | null = null
   try {
     const { parseRestUrl } = await import('./writeQueue')
-    const table = parseRestUrl(url).name
-    const mirrorAt = await mirrorTableTime(table)
-    const cachedAt = cached ? Date.parse(cached.headers.get('x-ba9alino-cached-at') || '') || 0 : 0
-    if (mirrorAt && mirrorAt >= cachedAt) {
+    if (await mirrorTableTime(parseRestUrl(url).name)) {
       mirrorRes = await queryMirror(url, method, headerOf(init, req, 'Accept'), headerOf(init, req, 'Prefer'))
     }
   } catch {}
@@ -154,11 +152,6 @@ async function offlineAnswer(key: Request, url: string, method: string, init?: R
   }
   return (await fromCache(key)) || (await fromPending(url, init, req)) ||
     (await queryMirror(url, method, headerOf(init, req, 'Accept'), headerOf(init, req, 'Prefer')).catch(() => null))
-}
-
-async function peekCache(key: Request): Promise<Response | null> {
-  if (!hasCacheApi()) return null
-  try { return (await caches.match(key, { cacheName: DATA_CACHE } as any)) || null } catch { return null }
 }
 
 function notifyServed(cachedAt: string | null) {
