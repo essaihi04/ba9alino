@@ -3552,7 +3552,7 @@ ${stockErr?.message || stockErr}`)
       const lines = confirmedInvoice.lines.filter(l => !l.deleted)
 
       printContent = `
-        <div style="direction: rtl; font-family: Arial, Tahoma, sans-serif; color: #000; width: 72mm; max-width: 72mm; box-sizing: border-box; margin: 0 auto; padding: 1mm 0; font-size: 13px; line-height: 1.3; font-weight: bold; overflow: hidden;">
+        <div style="direction: rtl; font-family: Arial, Tahoma, sans-serif; color: #000; width: 100%; max-width: 100%; box-sizing: border-box; margin: 0; padding: 1mm 1.5mm; font-size: 14px; line-height: 1.3; font-weight: bold; overflow: hidden;">
           <div style="text-align: center; margin-bottom: 4px;">
             <div style="font-size: 20px; ${one}">${esc(companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO')}</div>
             <div style="font-size: 16px; ${one}">${docTitle}</div>
@@ -3568,7 +3568,7 @@ ${stockErr?.message || stockErr}`)
             ${row('الزبون :', `<span style="direction: rtl;">${esc(confirmedInvoice.client_name || '')}</span>`)}
           </div>
 
-          <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11.5px; border: 1px solid #000;">
+          <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; border: 1px solid #000;">
             <colgroup>
               <col style="width: 11%;" />
               <col style="width: 13%;" />
@@ -3633,8 +3633,9 @@ ${stockErr?.message || stockErr}`)
           <style>
             @media print {
               body { margin: 0; }
-              @page { ${type === 'invoice' ? 'margin: 10mm;' : 'size: 80mm auto; margin: 0 4mm;'} }
+              @page { ${type === 'invoice' ? 'margin: 10mm;' : 'size: 80mm auto; margin: 0;'} }
             }
+            ${type === 'invoice' ? '' : 'html, body { width: 100%; margin: 0; padding: 0; }'}
           </style>
         </head>
         <body>
