@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { closeTopLayer, goBack } from '../../lib/navigation'
 import { useScrollMemory } from '../../lib/pageState'
 import { clearActiveProfile } from '../../lib/activeProfile'
+import { OfflineModeToggle } from '../OfflineModeControls'
 import { Home, ShoppingCart, Users, BarChart3, Plus, Gift, MapPin, DollarSign, LogOut, Camera, Package } from 'lucide-react'
 
 interface CommercialLayoutProps {
@@ -81,6 +82,7 @@ export default function CommercialLayout({
           </div>
           <div className="flex items-center gap-2">
             {headerRight}
+            {!showBack && <OfflineModeToggle light />}
             {!showBack && (
               <button
                 onClick={handleLogout}

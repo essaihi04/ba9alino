@@ -6,7 +6,9 @@ import { syncReferenceStock } from '../lib/stockMovements'
 import { idbGet, idbSet } from '../lib/offline/idb'
 import { isBrowserOffline, isNetworkError } from '../lib/offline/network'
 import { queueOfflineSale } from '../lib/offline/salesQueue'
+import { isOfflineModeOn } from '../lib/offline/mode'
 import OfflineStatusBadge from '../components/OfflineStatusBadge'
+import { OfflineModeToggle } from '../components/OfflineModeControls'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
@@ -364,7 +366,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // Dernière session de caisse ouverte, gardée sur le PC (caisse hors ligne)
   const OFFLINE_CASH_SESSION_KEY = 'pos_offline_cash_session'
   useEffect(() => {
-    if (!cashSession?.id) return
+    if (!cashSession?.id || !isOfflineModeOn()) return
     try { localStorage.setItem(OFFLINE_CASH_SESSION_KEY, JSON.stringify(cashSession)) } catch {}
   }, [cashSession])
   // Clé des données de la caisse gardées sur le PC (par organisation)
@@ -2944,6 +2946,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
   const recordSaleOffline = async (refs: { saleId: string; invoiceNumber: string; paymentNumber: string }) => {
     if (!currentInvoice || !cashSession) return false
+    if (!isOfflineModeOn()) {
+      alert('⚠️ لا يوجد اتصال، والعمل بدون اتصال غير مفعل على هذا الجهاز.')
+      return false
+    }
     const totalHT = Number(currentInvoice.total_amount || 0)
     const totalDue = Math.round(calculateWithTVA(totalHT) * 100) / 100
     const isDebtSale = paymentMethod === 'debt'
@@ -4161,7 +4167,8 @@ ${stockErr?.message || stockErr}`)
             plus souvent depuis la caisse, sans repasser par l'accueil. Le ticket
             en cours est sauvegardé automatiquement. */}
         {/* Connexion et ventes en attente d'envoi (caisse hors ligne) */}
-        <div className="flex justify-end mb-1">
+        <div className="flex justify-end items-center gap-1 mb-1">
+          <OfflineModeToggle />
           <OfflineStatusBadge />
         </div>
         {!isEmployeeMode && <QuickLinks compact className="mb-2 pb-1" />}

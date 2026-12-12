@@ -2,7 +2,10 @@
 // Mo possibles, contrairement à sessionStorage perdu à la fermeture).
 // Sert à garder les données de la caisse et la file des ventes hors ligne.
 
+import { isOfflineModeOn } from './mode'
+
 const DB_NAME = 'ba9alino_offline'
+const QUEUE_KEYS = new Set(['write_queue', 'write_queue_failed', 'pos_offline_sales', 'pos_offline_sales_done'])
 const STORE = 'kv'
 
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -42,6 +45,9 @@ export async function idbGet<T = any>(key: string): Promise<T | undefined> {
 }
 
 export async function idbSet(key: string, value: any): Promise<boolean> {
+  // Mode hors ligne non activé sur cet appareil : rien n'y est gardé. Les files
+  // d'attente restent modifiables (retirer ce qui est déjà envoyé au serveur).
+  if (!isOfflineModeOn() && !QUEUE_KEYS.has(key)) return false
   try {
     const db = await openDb()
     await new Promise<void>((resolve, reject) => {
@@ -56,6 +62,12 @@ export async function idbSet(key: string, value: any): Promise<boolean> {
     console.warn('[offline] écriture locale impossible', key, e)
     return false
   }
+}
+
+// Ferme la base (avant de l'effacer)
+export async function idbClose() {
+  try { if (dbPromise) (await dbPromise).close() } catch {}
+  dbPromise = null
 }
 
 export async function idbDelete(key: string): Promise<void> {

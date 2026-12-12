@@ -6,6 +6,7 @@
 
 import { idbGet, idbSet } from './idb'
 import { runLocalQuery } from './localQuery'
+import { isOfflineModeOn } from './mode'
 import { getPendingWrites, parseRestUrl, filtersOf, rowMatches, type QueuedWrite } from './writeQueue'
 
 // Tables copiées (les comptes, mots de passe et superadmin ne le sont pas)
@@ -120,6 +121,7 @@ const setProgress = (p: Partial<MirrorProgress>) => {
 }
 
 export async function refreshMirror(force = false): Promise<{ ok: number; failed: string[] } | null> {
+  if (!isOfflineModeOn()) return null
   if (running || typeof navigator !== 'undefined' && navigator.onLine === false) return null
   const o = org()
   if (!o) return null
@@ -225,7 +227,7 @@ export function startMirrorSync() {
   if (started || typeof window === 'undefined') return
   started = true
   // Stockage protégé : le navigateur n'efface pas la copie s'il manque de place
-  try { (navigator as any).storage?.persist?.() } catch {}
+  if (isOfflineModeOn()) { try { (navigator as any).storage?.persist?.() } catch {} }
   const run = () => { refreshMirror().catch(() => {}) }
   // Après le chargement de la page (ne ralentit pas l'ouverture)
   setTimeout(run, 15_000)

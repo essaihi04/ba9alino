@@ -80,7 +80,9 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached
       try {
         const res = await fetch(req)
-        if (res.ok) {
+        // Gardées seulement si le mode hors ligne est activé sur cet appareil
+        // (l'application crée alors ce cache ; il est effacé à la désactivation)
+        if (res.ok && await caches.has(IMAGE_CACHE)) {
           const images = await caches.open(IMAGE_CACHE)
           images.put(req, res.clone()).catch(() => {})
         }

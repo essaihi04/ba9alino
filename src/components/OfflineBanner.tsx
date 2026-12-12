@@ -12,6 +12,7 @@ import {
   type QueuedWrite,
 } from '../lib/offline/writeQueue'
 import { getMirrorMeta, getMirrorProgress, refreshMirror, MIRROR_EVENT, type MirrorProgress } from '../lib/offline/mirror'
+import { isOfflineModeOn, OFFLINE_MODE_EVENT } from '../lib/offline/mode'
 
 // Bandeau global du mode hors ligne : connexion, modifications gardées sur
 // l'appareil en attente d'envoi, modifications refusées par le serveur.
@@ -57,7 +58,9 @@ const up = () => { setOffline(false); setServedFromCopy(null) }
     window.addEventListener(OFFLINE_SERVED_EVENT, served)
     window.addEventListener(WRITE_QUEUE_EVENT, refresh)
     window.addEventListener(MIRROR_EVENT, refresh)
+    window.addEventListener(OFFLINE_MODE_EVENT, refresh)
     return () => {
+      window.removeEventListener(OFFLINE_MODE_EVENT, refresh)
       window.clearTimeout(t1)
       window.clearTimeout(t2)
       window.removeEventListener(MIRROR_EVENT, refresh)
@@ -71,7 +74,8 @@ const up = () => { setOffline(false); setServedFromCopy(null) }
   // En ligne : avancement de la copie locale (pour savoir quand on peut
   // travailler sans connexion)
   const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-  const copyPill = !offline && (prog.running || showDone || showStatus) ? (
+  const modeOn = isOfflineModeOn()
+  const copyPill = modeOn && !offline && (prog.running || showDone || showStatus) ? (
     <div dir="rtl" className="fixed top-2 left-1/2 -translate-x-1/2 z-[199] print:hidden">
       {prog.running ? (
         <div className="bg-amber-500 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5 flex items-center gap-2">
@@ -115,10 +119,12 @@ const up = () => { setOffline(false); setServedFromCopy(null) }
         <span>{label}</span>
         {(offline || servedFromCopy) && (
           <span className="font-normal">
+            {!modeOn ? 'العمل بدون اتصال غير مفعل على هذا الجهاز: التعديلات تحتاج إلى الاتصال.' : <>
             العمل على هذا الجهاز: التعديلات تُحفظ هنا وتُرسل تلقائيا عند عودة الاتصال.
             {copyAt
               ? ` النسخة المحلية: ${new Date(copyAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
               : ' (النسخة المحلية الكاملة غير جاهزة بعد)'}
+            </>}
           </span>
         )}
         {pending.length > 0 && (

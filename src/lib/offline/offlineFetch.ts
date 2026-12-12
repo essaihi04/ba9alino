@@ -10,6 +10,7 @@
 
 import { DATA_CACHE, enqueueWrite, hasPendingWritesSync, isQueueableWrite, pendingRowsFor, syncWriteQueue } from './writeQueue'
 import { mirrorTableTime, queryMirror } from './mirror'
+import { isOfflineModeOn } from './mode'
 const MAX_ENTRIES = 4000
 export const OFFLINE_WRITE_BLOCKED_EVENT = 'ba9alino-offline-write-blocked'
 export const OFFLINE_SERVED_EVENT = 'ba9alino-offline-served'
@@ -78,7 +79,9 @@ async function fromCache(key: Request): Promise<Response | null> {
 }
 
 export const offlineFetch: typeof fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const req = input instanceof Request ? input : null
+  // Mode hors ligne non activé sur cet appareil : réseau seul, rien n'est gardé
+  if (!isOfflineModeOn()) return fetch(input as any, init)
+const req = input instanceof Request ? input : null
   const url = req ? req.url : String(input)
   const method = String(init?.method || req?.method || 'GET').toUpperCase()
   const isRead = (method === 'GET' || method === 'HEAD') && url.includes('/rest/v1/')

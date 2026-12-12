@@ -16,6 +16,7 @@ import { saveInvoicePaid } from '../invoiceBalance'
 import { normalizeUnitType, saleBaseFactor } from '../../utils/units'
 import { idbGet, idbSet } from './idb'
 import { isNetworkError } from './network'
+import { isOfflineModeOn } from './mode'
 
 export type OfflineSale = {
   id: string                 // identifiant local
@@ -52,7 +53,8 @@ async function saveQueue(q: OfflineSale[]) {
 }
 
 export async function queueOfflineSale(sale: Omit<OfflineSale, 'attempts' | 'last_error'>): Promise<boolean> {
-  const q = await getOfflineSales()
+  if (!isOfflineModeOn()) return false
+const q = await getOfflineSales()
   if (q.some(s => s.id === sale.id)) return true
   q.push({ ...sale, attempts: 0, last_error: null })
   await saveQueue(q)

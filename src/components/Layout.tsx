@@ -6,6 +6,7 @@ import { clearActiveProfile } from '../lib/activeProfile'
 import { goBack } from '../lib/navigation'
 import { ADMIN_MENU } from '../lib/adminMenu'
 import QuickLinks from './QuickLinks'
+import { OfflineModeToggle } from './OfflineModeControls'
 import { useScrollMemory } from '../lib/pageState'
 
 interface LayoutProps {
@@ -66,6 +67,7 @@ export default function Layout({ children }: LayoutProps) {
               >
                 <Settings size={18} className="text-gray-600" />
               </button>
+              <OfflineModeToggle />
               <button
                 onClick={handleLogout}
                 className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors text-red-500"

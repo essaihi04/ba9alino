@@ -7,6 +7,7 @@ import { startOfflineSync } from './lib/offline/salesQueue'
 import { startWriteSync } from './lib/offline/writeQueue'
 import { startMirrorSync } from './lib/offline/mirror'
 import OfflineBanner from './components/OfflineBanner'
+import { OfflineModePrompt } from './components/OfflineModeControls'
 import { getActiveProfile, routeProfile, PROFILE_HOME } from './lib/activeProfile'
 import AutoInputPad from './components/AutoInputPad'
 import LoginPage from './pages/LoginPage'
@@ -187,6 +188,7 @@ function App() {
       <PageUsageTracker />
       <AutoInputPad />
       <OfflineBanner />
+      <OfflineModePrompt />
       <Suspense fallback={<PageLoading />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
