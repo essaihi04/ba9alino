@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useBackHandler } from '../lib/navigation'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
+import ReturnFormModal from '../components/ReturnFormModal'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -128,6 +129,7 @@ export default function InvoicesPage() {
   const [panelInvoiceId, setPanelInvoiceId] = usePageState<string | null>('panelInvoiceId', null)
   // Rapport de période : s'ouvre quand on choisit une date ou une période
   const [showPeriodReport, setShowPeriodReport] = useState(false)
+  const [returnInvoiceId, setReturnInvoiceId] = useState<string | null>(null)
   const periodTouchedRef = useRef(false)
   useEffect(() => {
     if (!periodTouchedRef.current) { periodTouchedRef.current = true; return }
@@ -1423,6 +1425,14 @@ export default function InvoicesPage() {
                 >
                   <Eye size={16} /> الصفحة الكاملة / طباعة
                 </button>
+                {panelInvoice && !['draft', 'cancelled'].includes(String(panelInvoice.status)) && (
+                  <button
+                    onClick={() => setReturnInvoiceId(panelInvoiceId)}
+                    className="flex items-center gap-1 bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <Undo2 size={16} /> إرجاع
+                  </button>
+                )}
                 {panelInvoice && remaining(panelInvoice) > 0 && (
                   <button
                     onClick={() => {
@@ -1442,6 +1452,18 @@ export default function InvoicesPage() {
           />
         )
       })()}
+      {returnInvoiceId && (
+        <ReturnFormModal
+          invoiceId={returnInvoiceId}
+          source="admin"
+          onClose={() => setReturnInvoiceId(null)}
+          onDone={(res) => {
+            setReturnInvoiceId(null)
+            alert(`✅ تم تسجيل الإرجاع ${res.returnNumber}`)
+            loadInvoices()
+          }}
+        />
+      )}
     </div>
   )
 }

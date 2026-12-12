@@ -1,6 +1,6 @@
 import {
   FileText, ShoppingCart, Package, Box, Users, BarChart3, Boxes, Banknote, DollarSign,
-  ArrowRight, CreditCard, Building, TrendingDown, UserCheck, Warehouse, Key,
+  ArrowRight, CreditCard, Building, TrendingDown, UserCheck, Warehouse, Key, Undo2,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -17,6 +17,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
   { label: 'كايس', path: '/pos', icon: ShoppingCart, color: 'text-green-600' },
   { label: 'المبيعات', path: '/invoices', icon: FileText, color: 'text-blue-600' },
   { label: 'الطلبات', path: '/orders', icon: FileText, color: 'text-indigo-600' },
+  { label: 'المرتجعات', path: '/returns', icon: Undo2, color: 'text-orange-600' },
   { label: 'الديون', path: '/credits', icon: DollarSign, color: 'text-red-600' },
   { label: 'أرصدة لمزود', path: '/supplier-credits', icon: CreditCard, color: 'text-purple-600' },
   { label: 'المصاريف', path: '/expenses', icon: TrendingDown, color: 'text-red-600' },

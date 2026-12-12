@@ -318,17 +318,19 @@ export async function markUnpaid(target: { orderId?: string | null; invoiceId?: 
 
   // Paiements de la commande
   if (orderId) {
+    // Les parts de retours (المرتجعات) ne sont pas des paiements : on les garde
     const { error } = await supabase.from('payments').update({ status: 'cancelled' })
       .eq('order_id', orderId).eq('status', 'completed')
+      .or('payment_source.is.null,payment_source.neq.return')
     if (error) throw error
   }
   for (const invId of invoiceIds) {
-    const { data: pays, error } = await supabase.from('payments').select('id, order_id, status').eq('invoice_id', invId)
+    const { data: pays, error } = await supabase.from('payments').select('id, order_id, status, payment_source').eq('invoice_id', invId)
     if (error) throw error
     const { data: inv } = await supabase.from('invoices').select('id, order_id, total_amount').eq('id', invId).maybeSingle()
     const invOrder = (inv as any)?.order_id || orderId
     const foreign = (pays || []).filter((p: any) => invOrder && p.order_id && p.order_id !== invOrder).map((p: any) => p.id)
-    const own = (pays || []).filter((p: any) => !foreign.includes(p.id) && p.status === 'completed').map((p: any) => p.id)
+    const own = (pays || []).filter((p: any) => !foreign.includes(p.id) && p.status === 'completed' && p.payment_source !== 'return').map((p: any) => p.id)
     if (foreign.length) {
       const r = await supabase.from('payments').update({ invoice_id: null }).in('id', foreign)
       if (r.error) throw r.error

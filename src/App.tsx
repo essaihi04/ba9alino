@@ -48,6 +48,7 @@ const CreditsPage = lazyPage(() => import('./pages/CreditsPage'))
 const ClientsPage = lazyPage(() => import('./pages/ClientsPage'))
 const OrdersPage = lazyPage(() => import('./pages/OrdersPage'))
 const InvoicesPage = lazyPage(() => import('./pages/InvoicesPage'))
+const ReturnsPage = lazyPage(() => import('./pages/ReturnsPage'))
 const InvoicePage = lazyPage(() => import('./pages/InvoicePage'))
 const DeliveryNotePage = lazyPage(() => import('./pages/DeliveryNotePage'))
 const DeliveryNotesPage = lazyPage(() => import('./pages/DeliveryNotesPage'))
@@ -366,6 +367,16 @@ function App() {
             <ProtectedRoute>
               <Layout>
                 <OrdersPage />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/returns"
+          element={
+            <ProtectedRoute>
+              <Layout>
+                <ReturnsPage />
               </Layout>
             </ProtectedRoute>
           }
