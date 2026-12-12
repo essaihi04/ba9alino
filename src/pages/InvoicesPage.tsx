@@ -12,6 +12,7 @@ import SalesPeriodReport from '../components/SalesPeriodReport'
 import ListSearchInput from '../components/ListSearchInput'
 import { recordMatches, searchMatches } from '../utils/searchNormalize'
 import { getTierShortLabel } from '../utils/categoryLabels'
+import { printPickingTicket, PickingDoc } from '../lib/pickingTicket'
 
 interface Invoice {
   id: string
@@ -96,6 +97,39 @@ export default function InvoicesPage() {
   const navigate = useNavigate()
   const inputPad = useInputPad()
   const [invoices, setInvoices] = useState<Invoice[]>([])
+  // Ventes cochées (pour le bon de rassemblement)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const toggleSelected = (id: string) =>
+    setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+  const printSelectedPicking = (productsOnly: boolean) => {
+    const list = invoices.filter(inv => selectedIds.includes(inv.id) && !['cancelled', 'draft'].includes(String(inv.status)))
+    if (list.length === 0) { alert('لا توجد مبيعات صالحة للتجميع'); return }
+    printPickingTicket(async () => {
+      const missing = list.filter(inv => !Array.isArray(inv.items) && !itemsById[inv.id]).map(inv => inv.id)
+      const fetched: Record<string, any[]> = {}
+      for (let i = 0; i < missing.length; i += 100) {
+        const { data } = await supabase.from('invoices').select('id, items').in('id', missing.slice(i, i + 100))
+        for (const r of (data || []) as any[]) fetched[String(r.id)] = Array.isArray(r.items) ? r.items : []
+      }
+      return list.map((inv): PickingDoc => {
+        const items = (Array.isArray(inv.items) ? inv.items : itemsById[inv.id] || fetched[inv.id] || []) as any[]
+        return {
+          number: inv.invoice_number || inv.id.slice(0, 8),
+          clientName: inv.client_name || inv.clients?.company_name_ar || inv.clients?.company_name_en || inv.company_name_ar || 'عميل عام',
+          sellerName: inv.employee?.name || '',
+          amount: Number(inv.total_amount) || 0,
+          phone: inv.client_phone,
+          address: inv.client_address,
+          items: items.map(it => ({
+            product_id: it?.product_id,
+            name: it?.product_name_ar || it?.name_ar || it?.description || '',
+            quantity: Number(it?.quantity) || 0,
+            unit_type: it?.unit_type,
+          })),
+        }
+      })
+    }, { productsOnly, kindLabel: 'المبيعات' })
+  }
   // Détail des produits (items) chargé à la demande, par facture
   const [itemsById, setItemsById] = useState<Record<string, any[]>>({})
   const itemsRequestedRef = useRef<Set<string>>(new Set())
@@ -857,6 +891,36 @@ export default function InvoicesPage() {
         </div>
       </div>
 
+      {/* Ventes cochées : bon de rassemblement */}
+      {selectedIds.length > 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 mb-3 flex flex-wrap items-center gap-2">
+          <span className="font-bold text-emerald-900 ml-2">{selectedIds.length} مبيعات محددة</span>
+          <button
+            onClick={() => printSelectedPicking(true)}
+            className="bg-emerald-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-emerald-800"
+            title="بون قصير: التاريخ والمنتجات مجمّعة مع مجموع كل منتج"
+          >
+            <Package className="w-4 h-4" />
+            بون التجميع ({selectedIds.length})
+          </button>
+          <button
+            onClick={() => printSelectedPicking(false)}
+            className="bg-white text-emerald-800 border border-emerald-300 px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-emerald-100"
+            title="بون مفصّل: كل منتج مع تفاصيل الزبناء ولائحة التوصيل"
+          >
+            <Package className="w-4 h-4" />
+            بون مفصّل
+          </button>
+          <button
+            onClick={() => setSelectedIds([])}
+            className="bg-gray-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-600"
+          >
+            <X className="w-4 h-4" />
+            إلغاء التحديد
+          </button>
+        </div>
+      )}
+
       {/* Tableau des factures */}
       <div className="bg-white rounded-xl shadow-lg">
         {loading ? (
@@ -871,8 +935,9 @@ export default function InvoicesPage() {
           <div className="overflow-x-auto w-full pb-2">
             <table className="w-full table-fixed text-xs">
               <colgroup>
+                <col style={{ width: '3%' }} />
                 <col style={{ width: '10%' }} />
-                <col style={{ width: '14%' }} />
+                <col style={{ width: '11%' }} />
                 <col style={{ width: '8%' }} />
                 <col style={{ width: '10%' }} />
                 <col style={{ width: '10%' }} />
@@ -886,6 +951,18 @@ export default function InvoicesPage() {
               </colgroup>
               <thead className="bg-gradient-to-r from-blue-600 to-blue-700" style={{ color: '#000000' }}>
                 <tr>
+                  <th className="px-1 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 cursor-pointer"
+                      title="تحديد كل مبيعات الصفحة"
+                      checked={pagedInvoices.length > 0 && pagedInvoices.every(inv => selectedIds.includes(inv.id))}
+                      onChange={(e) => {
+                        const ids = pagedInvoices.map(inv => inv.id)
+                        setSelectedIds(prev => e.target.checked ? Array.from(new Set([...prev, ...ids])) : prev.filter(id => !ids.includes(id)))
+                      }}
+                    />
+                  </th>
                   <th className="px-2 py-3 text-right font-bold" style={{ color: '#000000' }}>رقم الفاتورة</th>
                   <th className="px-2 py-3 text-right font-bold" style={{ color: '#000000' }}>العميل</th>
                   <th className="px-2 py-3 text-right font-bold" style={{ color: '#000000' }}>التاريخ</th>
@@ -911,6 +988,14 @@ export default function InvoicesPage() {
                     }}
                     className={`border-b hover:bg-blue-50 transition-colors cursor-pointer ${panelInvoiceId === invoice.id ? 'bg-blue-100' : ''}`}
                   >
+                    <td className="px-1 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 cursor-pointer"
+                        checked={selectedIds.includes(invoice.id)}
+                        onChange={() => toggleSelected(invoice.id)}
+                      />
+                    </td>
                     <td className="px-2 py-3">
                       <span className="font-bold text-gray-800 truncate block">
                         #{invoice.invoice_number || invoice.id.slice(0, 8)}
