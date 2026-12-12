@@ -25,6 +25,8 @@ export default function OfflineBanner() {
   const [copyAt, setCopyAt] = useState<string | null>(null)
   const [prog, setProg] = useState<MirrorProgress>(getMirrorProgress())
   const [showDone, setShowDone] = useState(false)
+  // État de la copie rappelé quelques secondes à l'ouverture de l'application
+  const [showStatus, setShowStatus] = useState(false)
 
   const refresh = async () => {
     setPending(await getPendingWrites())
@@ -45,7 +47,9 @@ export default function OfflineBanner() {
 
   useEffect(() => {
     refresh()
-    const up = () => { setOffline(false); setServedFromCopy(null) }
+    const t1 = window.setTimeout(() => setShowStatus(true), 2500)
+    const t2 = window.setTimeout(() => setShowStatus(false), 9500)
+const up = () => { setOffline(false); setServedFromCopy(null) }
     const down = () => setOffline(true)
     const served = (e: any) => setServedFromCopy(e?.detail?.cachedAt || new Date().toISOString())
     window.addEventListener('online', up)
@@ -54,6 +58,8 @@ export default function OfflineBanner() {
     window.addEventListener(WRITE_QUEUE_EVENT, refresh)
     window.addEventListener(MIRROR_EVENT, refresh)
     return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
       window.removeEventListener(MIRROR_EVENT, refresh)
       window.removeEventListener('online', up)
       window.removeEventListener('offline', down)
@@ -64,7 +70,8 @@ export default function OfflineBanner() {
 
   // En ligne : avancement de la copie locale (pour savoir quand on peut
   // travailler sans connexion)
-  const copyPill = !offline && (prog.running || showDone) ? (
+  const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const copyPill = !offline && (prog.running || showDone || showStatus) ? (
     <div dir="rtl" className="fixed top-2 left-1/2 -translate-x-1/2 z-[199] print:hidden">
       {prog.running ? (
         <div className="bg-amber-500 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5 flex items-center gap-2">
@@ -74,13 +81,17 @@ export default function OfflineBanner() {
             <span className="block h-full bg-white" style={{ width: `${Math.round((prog.done / Math.max(1, prog.total)) * 100)}%` }} />
           </span>
         </div>
-      ) : prog.failed.length === 0 ? (
+      ) : showDone && prog.failed.length > 0 ? (
+        <button type="button" onClick={() => refreshMirror(true)} className="bg-red-600 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5">
+          ⚠ النسخة المحلية غير مكتملة ({prog.failed.length}) — إعادة المحاولة
+        </button>
+      ) : copyAt ? (
         <div className="bg-green-600 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5">
-          ✓ النسخة المحلية جاهزة — يمكن العمل بدون اتصال
+          ✓ النسخة المحلية جاهزة ({fmt(copyAt)}) — يمكن العمل بدون اتصال
         </div>
       ) : (
         <button type="button" onClick={() => refreshMirror(true)} className="bg-red-600 text-white text-xs font-bold rounded-full shadow-lg px-3 py-1.5">
-          ⚠ النسخة المحلية غير مكتملة ({prog.failed.length}) — إعادة المحاولة
+          ⏳ النسخة المحلية غير جاهزة بعد — اضغط للتحميل الآن
         </button>
       )}
     </div>
