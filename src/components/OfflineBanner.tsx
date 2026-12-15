@@ -105,27 +105,24 @@ const up = () => { setOffline(false); setServedFromCopy(null) }
     </div>
   ) : null
 
-  if (!offline && !servedFromCopy && pending.length === 0 && failed.length === 0) return copyPill
+  // Hors ligne avec le mode activé, tout fonctionne : rien à afficher. Seules les
+  // modifications en attente ou refusées (ou un appareil sans mode hors ligne)
+  // sont signalées, par une pastille en bas qui ne cache pas les boutons du haut.
+  const noCopyWarning = !modeOn && (offline || !!servedFromCopy)
+  if (!noCopyWarning && pending.length === 0 && failed.length === 0) return copyPill
 
-  const tone = failed.length > 0 || offline || servedFromCopy ? 'bg-red-600' : 'bg-amber-600'
+  const tone = failed.length > 0 || noCopyWarning ? 'bg-red-600' : 'bg-amber-600'
   const label = offline ? 'بدون اتصال' : servedFromCopy && pending.length === 0 ? 'الخادم غير متاح' : syncing ? 'جاري الإرسال' : 'متصل'
 
   return (
     <>
     {copyPill}
-    <div dir="rtl" className={`fixed top-0 inset-x-0 z-[200] text-white text-xs sm:text-sm shadow-lg print:hidden ${tone}`}>
+    <div dir="rtl" className={`fixed bottom-20 left-3 z-[200] max-w-[min(28rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl text-white text-xs shadow-lg print:hidden ${tone}`}>
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 font-bold">
         {offline ? <WifiOff size={16} /> : syncing ? <RefreshCw size={16} className="animate-spin" /> : <UploadCloud size={16} />}
         <span>{label}</span>
-        {(offline || servedFromCopy) && (
-          <span className="font-normal">
-            {!modeOn ? 'العمل بدون اتصال غير مفعل على هذا الجهاز: التعديلات تحتاج إلى الاتصال.' : <>
-            العمل على هذا الجهاز: التعديلات تُحفظ هنا وتُرسل تلقائيا عند عودة الاتصال.
-            {copyAt
-              ? ` النسخة المحلية: ${new Date(copyAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
-              : ' (النسخة المحلية الكاملة غير جاهزة بعد)'}
-            </>}
-          </span>
+        {noCopyWarning && (
+          <span className="font-normal">العمل بدون اتصال غير مفعل على هذا الجهاز: التعديلات تحتاج إلى الاتصال.</span>
         )}
         {pending.length > 0 && (
           <button type="button" onClick={() => setOpen(o => !o)} className="bg-white/20 rounded px-2 py-0.5 underline">
