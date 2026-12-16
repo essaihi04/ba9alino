@@ -1,4 +1,8 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { Fragment, useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import PaymentMetaFields from '../components/PaymentMetaFields'
+import GlobalPaymentModal, { GlobalPaymentLink } from '../components/GlobalPaymentModal'
+import { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 import { useBackHandler } from '../lib/navigation'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
@@ -136,6 +140,9 @@ export default function OrdersPage() {
     payment_method: 'cash',
     payment_date: new Date().toISOString().split('T')[0]
   })
+  const [paymentPayer, setPaymentPayer] = useState('')
+  const [globalClient, setGlobalClient] = useState<{ id: string; name: string } | null>(null)
+  const [historyOrderId, setHistoryOrderId] = useState<string | null>(null)
   const [chequeData, setChequeData] = useState({
     bank_name: '',
     cheque_number: '',
@@ -250,6 +257,7 @@ export default function OrdersPage() {
               const orderTotal = order.final_amount || order.total_amount
               const remaining = await getOrderRemainingAmount(order.id, orderTotal)
               setRemainingAmount(remaining)
+              setPaymentPayer('')
               setPaymentData({
                 amount: '',
                 payment_method: 'cash',
@@ -1611,6 +1619,7 @@ export default function OrdersPage() {
     }
     setShowStatusModal(false)
     setRemainingAmount(remaining)
+    setPaymentPayer('')
     setPaymentData({
       amount: manualPayStatus === 'paid' ? remaining.toFixed(2) : '',
       payment_method: 'cash',
@@ -1742,7 +1751,8 @@ export default function OrdersPage() {
         amount: paymentAmount,
         payment_method: paymentData.payment_method,
         payment_date: paymentData.payment_date,
-        status: 'completed'
+        status: 'completed',
+        ...paymentMetaColumns(paymentPayer),
       }
 
       if (paymentData.payment_method === 'check') {
@@ -1751,15 +1761,13 @@ export default function OrdersPage() {
         paymentPayload.check_deposit_date = chequeData.deposit_date || null
       }
 
-      let { error: paymentInsertError } = await supabase
-        .from('payments')
-        .insert(paymentPayload)
+      let { error: paymentInsertError } = await insertPaymentRow('payments', paymentPayload)
 
       if (paymentInsertError && paymentData.payment_method === 'check') {
         // Colonnes de détail du chèque absentes sur certaines installations
         const { check_bank, check_deposit_date, ...minimal } = paymentPayload
         void check_bank; void check_deposit_date
-        ;({ error: paymentInsertError } = await supabase.from('payments').insert(minimal))
+        ;({ error: paymentInsertError } = await insertPaymentRow('payments', minimal))
       }
 
       if (paymentInsertError) {
@@ -2554,8 +2562,8 @@ export default function OrdersPage() {
                 </tr>
               ) : (
                 paginatedOrders.map((order) => (
+                  <Fragment key={order.id}>
                   <tr
-                    key={order.id}
                     onClick={(e) => {
                       // Clic sur la ligne = consulter la commande (pas sur la case / les boutons)
                       if ((e.target as HTMLElement).closest('button, a, input, select, label')) return
@@ -2621,6 +2629,11 @@ export default function OrdersPage() {
                          order.payment_status === 'paid' ? 'مدفوع' :
                          order.payment_status === 'refunded' ? 'مسترد' : order.payment_status}
                       </span>
+                      <PaymentHistoryButton
+                        className="mr-1 align-middle"
+                        open={historyOrderId === order.id}
+                        onClick={() => setHistoryOrderId(id => id === order.id ? null : order.id)}
+                      />
                     </td>
                     <td className="px-2 py-2">
                       <span className="px-1.5 py-0.5 text-xs rounded-full bg-gray-100 text-gray-800">
@@ -2634,6 +2647,10 @@ export default function OrdersPage() {
                       </span>
                     </td>
                   </tr>
+                  {historyOrderId === order.id && (
+                    <PaymentHistoryRow colSpan={11} kind="order" id={order.id} />
+                  )}
+                  </Fragment>
                 ))
               )}
             </tbody>
@@ -2786,12 +2803,28 @@ export default function OrdersPage() {
         </div>
       )}
 
+      {globalClient && (
+        <GlobalPaymentModal
+          id={globalClient.id}
+          name={globalClient.name}
+          onClose={() => setGlobalClient(null)}
+          onSaved={() => fetchOrders(true)}
+        />
+      )}
+
       {/* Payment Modal */}
       {showPaymentModal && selectedOrder && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <h2 className="text-xl font-bold mb-4">إضافة دفعة للطلب #{selectedOrder.order_number}</h2>
             <form onSubmit={(e) => { e.preventDefault(); addPayment(); }} className="space-y-4">
+              {selectedOrder.client_id && (
+                <GlobalPaymentLink onClick={() => {
+                  setShowPaymentModal(false)
+                  setGlobalClient({ id: selectedOrder.client_id!, name: selectedOrder.client?.company_name_ar || '' })
+                }} />
+              )}
+
               <div>
                 <label className="block text-sm font-medium mb-1">المبلغ (MAD)</label>
                 <button
@@ -2858,6 +2891,12 @@ export default function OrdersPage() {
                   required
                 />
               </div>
+
+              <PaymentMetaFields
+                showDate={false}
+                value={{ date: paymentData.payment_date, payer: paymentPayer }}
+                onChange={(m) => setPaymentPayer(m.payer)}
+              />
 
               {paymentData.payment_method === 'check' && (
                 <>

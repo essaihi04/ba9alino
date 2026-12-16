@@ -1,3 +1,4 @@
+import PaymentHistory from './PaymentHistory'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useBackHandler } from '../lib/navigation'
 import { X, ChevronRight, ChevronLeft, Calendar, User, Phone, Gift, Loader2 } from 'lucide-react'
@@ -22,14 +23,6 @@ interface BonLine {
   discountPercent: number
 }
 
-interface BonPayment {
-  id: string
-  date: string
-  amount: number
-  method: string
-  status: string
-}
-
 interface BonData {
   number: string
   date: string | null
@@ -44,7 +37,6 @@ interface BonData {
   total: number
   paid: number
   remaining: number
-  payments: BonPayment[]
   notes: string
   linkedLabel: string
 }
@@ -108,9 +100,6 @@ async function loadInvoice(id: string): Promise<BonData> {
   }))
   const total = num(i.total_amount)
   const paid = isBillableInvoice(i) ? invoicePaid(i) : num(i.paid_amount)
-  const payments: BonPayment[] = ((i.payments || []) as any[])
-    .map((p) => ({ id: p.id, date: p.payment_date, amount: num(p.amount), method: p.payment_method, status: p.status }))
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
   const statusLabel = i.status === 'draft' ? 'مسودة' : paid >= total - 0.009 ? 'مدفوعة' : paid > 0.009 ? 'مدفوعة جزئيا' : 'غير مدفوعة'
   return {
     number: i.invoice_number || String(i.id).slice(0, 8),
@@ -126,7 +115,6 @@ async function loadInvoice(id: string): Promise<BonData> {
     total,
     paid,
     remaining: Math.max(0, total - paid),
-    payments,
     notes: i.notes || '',
     linkedLabel: i.order_number ? `الطلب ${i.order_number}` : '',
   }
@@ -143,9 +131,8 @@ async function loadOrder(id: string): Promise<BonData> {
   const o: any = ord
   // orders n'a pas de clé étrangère vers employees : nom du vendeur lu à part
   const sellerId = o.employee_id || o.created_by || null
-  const [{ data: items }, { data: pays }, balance, sellerRes] = await Promise.all([
+  const [{ data: items }, balance, sellerRes] = await Promise.all([
     supabase.from('order_items').select('product_name_ar, quantity, unit_price, line_total, total_price, unit_type, products(name_ar)').eq('order_id', id),
-    supabase.from('payments').select('id, amount, payment_date, payment_method, status').eq('order_id', id),
     fetchOrderBalance(o).catch(() => null),
     sellerId
       ? supabase.from('employees').select('name').eq('id', sellerId).maybeSingle()
@@ -176,9 +163,6 @@ async function loadOrder(id: string): Promise<BonData> {
     total,
     paid,
     remaining: balance ? num((balance as any).remaining) : Math.max(0, total - paid),
-    payments: ((pays || []) as any[])
-      .map((p) => ({ id: p.id, date: p.payment_date, amount: num(p.amount), method: p.payment_method, status: p.status }))
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
     notes: o.notes || '',
     linkedLabel: '',
   }
@@ -336,18 +320,15 @@ export default function BonSidePanel({ kind, id, onClose, onPrev, onNext, positi
               </div>
 
               {/* Paiements */}
-              {data.payments.length > 0 && (
-                <div className="mt-4">
-                  <h3 className="text-xs font-bold text-gray-600 mb-1">الدفعات</h3>
-                  <div className="space-y-1">
-                    {data.payments.map((p) => (
-                      <div key={p.id} className={`flex justify-between text-xs px-2 py-1 rounded ${p.status === 'cancelled' ? 'bg-gray-50 text-gray-400 line-through' : 'bg-green-50 text-green-800'}`}>
-                        <span>{formatDate(p.date)} · {methodLabel(p.method)}</span>
-                        <span className="font-semibold">{money(p.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              {id && (
+                <PaymentHistory
+                  key={`${kind}-${id}`}
+                  className="mt-4"
+                  kind={kind}
+                  id={id}
+                  paid={data.paid}
+                  defaultOpen
+                />
               )}
 
               {data.notes && <p className="mt-4 text-xs text-gray-600 bg-yellow-50 p-2 rounded">{data.notes}</p>}

@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter, Search, DollarSign, X } from 'lucide-react'
+import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter, Search, DollarSign, Wallet, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { goBack } from '../lib/navigation'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, paymentStateOf, newPaymentNumber } from '../lib/invoiceBalance'
 import { searchMatches } from '../utils/searchNormalize'
 import { getTierShortLabel } from '../utils/categoryLabels'
+import { emptyPaymentMeta, insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import PaymentMetaFields from '../components/PaymentMetaFields'
+import GlobalPaymentModal from '../components/GlobalPaymentModal'
+import PaymentHistory, { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 
 interface Client {
   id: string
@@ -117,6 +121,9 @@ export default function ClientTrackingPage() {
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
+  const [paymentMeta, setPaymentMeta] = useState(emptyPaymentMeta)
+  const [globalClient, setGlobalClient] = useState<{ id: string; name: string } | null>(null)
+  const [historyInvoiceId, setHistoryInvoiceId] = useState<string | null>(null)
   const [paymentLoading, setPaymentLoading] = useState(false)
 
   useEffect(() => {
@@ -357,7 +364,25 @@ export default function ClientTrackingPage() {
             <ArrowLeft size={16} />
           </button>
         </div>
+        {clientId && (
+          <button
+            type="button"
+            onClick={() => setGlobalClient({ id: clientId, name: client.company_name_ar })}
+            className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-bold text-sm"
+          >
+            <Wallet size={16} /> دفعة إجمالية
+          </button>
+        )}
       </div>
+
+      {globalClient && (
+        <GlobalPaymentModal
+          id={globalClient.id}
+          name={globalClient.name}
+          onClose={() => setGlobalClient(null)}
+          onSaved={() => fetchClientData()}
+        />
+      )}
 
       {/* Client Info */}
       <div className="bg-white border border-gray-200 rounded p-2">
@@ -518,6 +543,8 @@ export default function ClientTrackingPage() {
         )}
       </div>
 
+      {clientId && <PaymentHistory key={clientId} kind="client" id={clientId} />}
+
       {/* Invoices Table */}
       <div className="bg-white border border-gray-200 rounded overflow-hidden">
         <div className="overflow-x-auto">
@@ -547,7 +574,8 @@ export default function ClientTrackingPage() {
                   const remainingAmount = Number((order as any).remaining_amount ?? Math.max(0, orderTotal - paidAmount))
                   
                   return (
-                    <tr key={order.id} className="hover:bg-gray-50">
+                    <Fragment key={order.id}>
+                    <tr className="hover:bg-gray-50">
                       <td className="px-2 py-1.5">
                         <p className="font-medium">{order.order_number}</p>
                       </td>
@@ -593,6 +621,7 @@ export default function ClientTrackingPage() {
                             <button
                               onClick={() => {
                                 setPaymentInvoice(order)
+                                setPaymentMeta(emptyPaymentMeta())
                                 setPaymentAmount('')
                                 setPaymentMethod('cash')
                                 setShowPaymentModal(true)
@@ -603,9 +632,17 @@ export default function ClientTrackingPage() {
                               <DollarSign size={14} />
                             </button>
                           )}
+                          <PaymentHistoryButton
+                            open={historyInvoiceId === order.id}
+                            onClick={() => setHistoryInvoiceId(id => id === order.id ? null : order.id)}
+                          />
                         </div>
                       </td>
                     </tr>
+                    {historyInvoiceId === order.id && (
+                      <PaymentHistoryRow colSpan={7} kind="invoice" id={order.id} paid={paidAmount} />
+                    )}
+                    </Fragment>
                   )
                 })
               )}
@@ -661,10 +698,16 @@ export default function ClientTrackingPage() {
                 </select>
               </div>
 
+              <PaymentMetaFields value={paymentMeta} onChange={setPaymentMeta} />
+
               <button
                 onClick={async () => {
                   if (!paymentAmount || Number(paymentAmount) <= 0) {
                     alert('يرجى إدخال مبلغ صحيح')
+                    return
+                  }
+                  if (!paymentMeta.date) {
+                    alert('يرجى تحديد تاريخ الدفع')
                     return
                   }
                   setPaymentLoading(true)
@@ -681,17 +724,16 @@ export default function ClientTrackingPage() {
                     }
 
                     // Insert payment
-                    const { error: paymentError } = await supabase
-                      .from('payments')
-                      .insert({
+                    const { error: paymentError } = await insertPaymentRow('payments', {
                         payment_number: newPaymentNumber(),
                         invoice_id: invoiceId,
                         order_id: before.order_id || null,
                         client_id: clientId,
                         amount: amount,
                         payment_method: paymentMethod,
-                        payment_date: new Date().toISOString(),
-                        status: 'completed'
+                        payment_date: paymentMeta.date,
+                        status: 'completed',
+                        ...paymentMetaColumns(paymentMeta.payer),
                       })
 
                     if (paymentError) throw paymentError

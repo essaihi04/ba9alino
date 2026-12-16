@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from 'react'
 import QuickLinks from '../components/QuickLinks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import PaymentMetaFields from '../components/PaymentMetaFields'
 import { syncReferenceStock } from '../lib/stockMovements'
 import { idbGet, idbSet } from '../lib/offline/idb'
 import { isBrowserOffline, isNetworkError } from '../lib/offline/network'
@@ -319,6 +321,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'check' | 'debt'>('cash')
   // Le mode de paiement doit être choisi à chaque vente (rien n'est pré-sélectionné)
   const [paymentChosen, setPaymentChosen] = useState(false)
+  // Personne qui paie (facultatif), gardée dans l'historique des paiements
+  const [paymentPayer, setPaymentPayer] = useState('')
   const [paymentDetails, setPaymentDetails] = useState({
     bank_name_ar: '',
     check_number: '',
@@ -3007,6 +3011,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       order_id: null,
       cash_session_id: cashSession.id,
       collected_by: cashSession.employee_id,
+      ...paymentMetaColumns(paymentPayer),
     } : null
 
     const ok = await queueOfflineSale({
@@ -3428,9 +3433,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // N'encaisser que le montant NOUVEAU (différence avec le déjà payé).
       if (newPaymentAmount > 0 && invoice?.id) {
 
-        const { error: paymentError } = await supabase
-          .from('payments')
-          .insert({
+        const { error: paymentError } = await insertPaymentRow('payments', {
             invoice_id: invoice.id,
             client_id: clientId,
             payment_number: offlineRefs.paymentNumber,
@@ -3442,6 +3445,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             order_id: currentInvoice.order_id || null,
             cash_session_id: cashSession.id,
             collected_by: cashSession.employee_id,
+            ...paymentMetaColumns(paymentPayer),
           })
 
         if (paymentError) throw paymentError
@@ -5589,7 +5593,7 @@ ${stockErr?.message || stockErr}`)
                     setCurrentInvoice({ ...currentInvoice, status: 'credit', paid_amount: 0 })
                     setPaidAmount(0)
                   }
-                  setPaymentChosen(!!editDebtDefault)
+                  setPaymentPayer(''); setPaymentChosen(!!editDebtDefault)
                   setShowPaymentTypeModal(true)
                 }}
                 className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 px-4 rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
@@ -5898,7 +5902,7 @@ ${stockErr?.message || stockErr}`)
       {/* Popup نوع الأداء */}
       {showPaymentTypeModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[70]" onClick={() => setShowPaymentTypeModal(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-[420px] max-w-[92vw] p-6" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-2xl shadow-2xl w-[420px] max-w-[92vw] max-h-[95vh] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-6">
               <span className="inline-block bg-gray-200 text-gray-800 font-bold px-4 py-2 rounded-md">
                 نوع الأداء
@@ -6081,6 +6085,16 @@ ${stockErr?.message || stockErr}`)
                     className="w-full p-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none"
                   />
                 </div>
+              </div>
+            )}
+
+            {paymentChosen && (paymentMethod !== 'debt' || Number(paidAmount) > 0) && (
+              <div className="mb-4">
+                <PaymentMetaFields
+                  showDate={false}
+                  value={{ date: '', payer: paymentPayer }}
+                  onChange={(m) => setPaymentPayer(m.payer)}
+                />
               </div>
             )}
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, Plus, Eye, Edit2, Trash2, Phone, Mail, MapPin, Building, DollarSign, Truck, Percent } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -6,6 +6,8 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { parsePurchaseConfig, type DiscountTier, type SupplierPurchaseConfig } from '../utils/purchaseDiscount'
 import { searchMatches } from '../utils/searchNormalize'
+import GlobalPaymentModal from '../components/GlobalPaymentModal'
+import PaymentHistory, { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 
 interface Supplier {
   id: string
@@ -64,12 +66,7 @@ export default function SuppliersPage() {
     transport_rate: '' as string,
     discount_tiers: [] as DiscountTier[]
   })
-  const [paymentForm, setPaymentForm] = useState({
-    amount: '',
-    payment_date: new Date().toISOString().split('T')[0],
-    payment_method: 'cash' as const,
-    notes: ''
-  })
+  const [historySupplierId, setHistorySupplierId] = useState<string | null>(null)
 
   useEffect(() => {
     fetchSuppliers()
@@ -169,41 +166,6 @@ export default function SuppliersPage() {
     } catch (error) {
       console.error('Error deleting supplier:', error)
       alert('Erreur lors de la suppression du fournisseur')
-    }
-  }
-
-  const handlePayment = async () => {
-    if (!selectedSupplier || !paymentForm.amount) {
-      alert('يرجى إدخال مبلغ الدفع')
-      return
-    }
-
-    try {
-      const { error } = await supabase
-        .from('supplier_payments')
-        .insert({
-          supplier_id: selectedSupplier.id,
-          amount: parseFloat(paymentForm.amount),
-          payment_date: paymentForm.payment_date,
-          payment_method: paymentForm.payment_method,
-          notes: paymentForm.notes
-        })
-
-      if (error) throw error
-
-      setShowPaymentModal(false)
-      setSelectedSupplier(null)
-      setPaymentForm({
-        amount: '',
-        payment_date: new Date().toISOString().split('T')[0],
-        payment_method: 'cash',
-        notes: ''
-      })
-      
-      alert('✅ تم تسجيل الدفع بنجاح')
-    } catch (error) {
-      console.error('Error recording payment:', error)
-      alert('❌ حدث خطأ أثناء تسجيل الدفع')
     }
   }
 
@@ -418,7 +380,8 @@ export default function SuppliersPage() {
                 </tr>
               ) : (
                 filteredSuppliers.map((supplier) => (
-                  <tr key={supplier.id} className="hover:bg-gray-50">
+                  <Fragment key={supplier.id}>
+                  <tr className="hover:bg-gray-50">
                     <td className="px-4 py-4">
                       <div>
                         <p className="font-medium">{supplier.name_ar}</p>
@@ -475,7 +438,7 @@ export default function SuppliersPage() {
                             setShowPaymentModal(true)
                           }}
                           className="text-green-600 hover:text-green-800"
-                          title="تسجيل دفع"
+                          title="دفعة إجمالية للمورد"
                         >
                           <DollarSign className="w-4 h-4" />
                         </button>
@@ -493,9 +456,17 @@ export default function SuppliersPage() {
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                        <PaymentHistoryButton
+                          open={historySupplierId === supplier.id}
+                          onClick={() => setHistorySupplierId(id => id === supplier.id ? null : supplier.id)}
+                        />
                       </div>
                     </td>
                   </tr>
+                  {historySupplierId === supplier.id && (
+                    <PaymentHistoryRow colSpan={6} kind="supplier" id={supplier.id} />
+                  )}
+                  </Fragment>
                 ))
               )}
             </tbody>
@@ -508,6 +479,7 @@ export default function SuppliersPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
             <h2 className="text-xl font-bold mb-4">تفاصيل المورد</h2>
+            <PaymentHistory className="mb-4" kind="supplier" id={selectedSupplier.id} />
             <div className="grid grid-cols-2 gap-6">
               <div>
                 <h3 className="font-semibold mb-2">معلومات أساسية</h3>
@@ -811,95 +783,16 @@ export default function SuppliersPage() {
         </div>
       )}
 
-      {/* Payment Modal */}
+      {/* Paiement réparti sur nos dettes chez ce fournisseur (la plus ancienne d'abord) */}
       {showPaymentModal && selectedSupplier && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <h2 className="text-xl font-bold mb-4">تسجيل دفع للمورد</h2>
-            <div className="mb-4">
-              <p className="text-sm text-gray-600">المورد: <span className="font-bold">{selectedSupplier.name_ar}</span></p>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">المبلغ *</label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    inputPad.open({
-                      title: 'المبلغ *',
-                      mode: 'decimal',
-                      dir: 'ltr',
-                      initialValue: paymentForm.amount || '0',
-                      min: 0.01,
-                      onConfirm: (v) => setPaymentForm({...paymentForm, amount: v}),
-                    })
-                  }
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 text-left"
-                >
-                  {paymentForm.amount || '0.00'}
-                </button>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">تاريخ الدفع *</label>
-                <input
-                  type="date"
-                  required
-                  value={paymentForm.payment_date}
-                  onChange={(e) => setPaymentForm({...paymentForm, payment_date: e.target.value})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">طريقة الدفع *</label>
-                <select
-                  value={paymentForm.payment_method}
-                  onChange={(e) => setPaymentForm({...paymentForm, payment_method: e.target.value as any})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                >
-                  <option value="cash">نقدي</option>
-                  <option value="transfer">تحويل بنكي</option>
-                  <option value="check">شيك</option>
-                  <option value="card">بطاقة</option>
-                  <option value="other">أخرى</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">ملاحظات</label>
-                <textarea
-                  value={paymentForm.notes}
-                  onChange={(e) => setPaymentForm({...paymentForm, notes: e.target.value})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                  rows={3}
-                  placeholder="ملاحظات اختيارية..."
-                />
-              </div>
-            </div>
-            <div className="flex gap-4 justify-end mt-6">
-              <button
-                onClick={() => {
-                  setShowPaymentModal(false)
-                  setSelectedSupplier(null)
-                  setPaymentForm({
-                    amount: '',
-                    payment_date: new Date().toISOString().split('T')[0],
-                    payment_method: 'cash',
-                    notes: ''
-                  })
-                }}
-                className="px-4 py-2 border rounded-lg hover:bg-gray-50"
-              >
-                إلغاء
-              </button>
-              <button
-                onClick={handlePayment}
-                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700"
-              >
-                تسجيل الدفع
-              </button>
-            </div>
-          </div>
-        </div>
+        <GlobalPaymentModal
+          kind="supplier"
+          id={selectedSupplier.id}
+          name={selectedSupplier.name_ar}
+          onClose={() => { setShowPaymentModal(false); setSelectedSupplier(null) }}
+        />
       )}
+
       {inputPad.Modal}
     </div>
   )

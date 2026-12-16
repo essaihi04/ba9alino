@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import { useBackHandler } from '../lib/navigation'
 import { usePageState } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
@@ -6,7 +6,10 @@ import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, C
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { searchMatches } from '../utils/searchNormalize'
-import { invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, saveInvoicePaid, hasChequePayment } from '../lib/invoiceBalance'
+import type { GlobalPaymentResult } from '../lib/globalPayment'
+import GlobalPaymentModal from '../components/GlobalPaymentModal'
+import PaymentHistory, { PaymentHistoryButton, PaymentHistoryList, PaymentHistoryRow } from '../components/PaymentHistory'
+import { invoicePaid, invoiceRemaining, isBillableInvoice, saveInvoicePaid, hasChequePayment } from '../lib/invoiceBalance'
 
 const toInputDateValue = (value?: string | null) => {
   if (!value) return ''
@@ -75,10 +78,9 @@ export default function CreditsPage() {
   const [selectedChequeInvoice, setSelectedChequeInvoice] = useState<InvoiceWithPayments | null>(null)
 
   // Enregistrement d'une dette (paiement réparti sur les factures les plus anciennes)
-  const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [paymentClient, setPaymentClient] = useState<ClientCredit | null>(null)
-  const [paymentAmount, setPaymentAmount] = useState('')
-  const [isSubmittingPayment, setIsSubmittingPayment] = useState(false)
+  // Client dont l'historique des paiements est déroulé dans la liste
+  const [historyClientId, setHistoryClientId] = useState<string | null>(null)
 
   // Filtres de la liste des factures dans le détail client
   const [invStatusFilter, setInvStatusFilter] = usePageState<'all' | 'paid' | 'partial' | 'unpaid'>('invStatusFilter', 'all')
@@ -288,151 +290,19 @@ export default function CreditsPage() {
     unpaid: { border: 'border-red-400 bg-red-50', badge: 'bg-red-100 text-red-700', label: 'غير مدفوع' },
   }
 
-  // Insère un enregistrement de paiement. Essaie plusieurs payloads (du plus
-  // complet au plus minimal) pour s'adapter au schéma déployé. Renvoie le
-  // message d'erreur si TOUTES les tentatives échouent, sinon null.
-  const insertPayment = async (
-    invoiceId: string,
-    clientId: string | null,
-    amount: number,
-    dateIso: string
-  ): Promise<string | null> => {
-    const base: any = {
-      invoice_id: invoiceId,
-      client_id: clientId,
-      amount,
-      payment_method: 'cash',
-      payment_date: dateIso,
-      status: 'completed',
-    }
-    // Espèces encaissées au comptoir : rattacher le paiement à la session de
-    // caisse ouverte sur cet appareil (sinon il manquait à la clôture de caisse).
-    let openCashSessionId: string | null = null
-    try { openCashSessionId = localStorage.getItem('pos_cash_session_id') || null } catch { openCashSessionId = null }
-    const attempts: any[] = [
-      ...(openCashSessionId
-        ? [{ ...base, cash_session_id: openCashSessionId, payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`, notes: 'دفعة من متابعة الديون' }]
-        : []),
-      { ...base, payment_number: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`, notes: 'دفعة من متابعة الديون' },
-      base,
-      { invoice_id: invoiceId, client_id: clientId, amount, payment_method: 'cash', payment_date: dateIso },
-      { invoice_id: invoiceId, amount, payment_date: dateIso },
-    ]
-    let lastError = ''
-    for (const payload of attempts) {
-      const { error } = await supabase.from('payments').insert(payload)
-      if (!error) return null
-      lastError = `${error.code || ''} ${error.message || ''}`.trim()
-      console.error('Payment insert attempt failed:', error)
-    }
-    return lastError || 'unknown error'
-  }
-
-  // Enregistre un paiement et le répartit sur les factures les plus anciennes
-  // d'abord (FIFO). Ex: 1500 DH sur 5 factures de 1000 -> facture 1 soldée,
-  // facture 2 partielle (500 restant), les autres inchangées.
-  const handleRecordPayment = async () => {
-    if (!paymentClient) return
-    const amount = parseFloat(paymentAmount)
-    if (!amount || amount <= 0) {
-      alert('يرجى إدخال مبلغ صحيح')
-      return
-    }
-    if (amount > paymentClient.remaining + 0.01) {
-      alert(`المبلغ أكبر من إجمالي الدين (${paymentClient.remaining.toFixed(2)} MAD)`)
-      return
-    }
-
-    setIsSubmittingPayment(true)
-    try {
-      // Récupérer les factures non soldées, des plus anciennes aux plus récentes
-      const { data: invs, error } = await supabase
-        .from('invoices')
-        .select('*, payments(amount, status, order_id)')
-        .eq('client_id', paymentClient.client_id)
-        .order('created_at', { ascending: true })
-
-      if (error) throw error
-
-      // Solde calculé par la règle commune (invoiceBalance) ; brouillons et
-      // factures annulées ne sont pas des dettes.
-      const unpaid = (invs || []).filter(inv => {
-        const method = inv.payment_method
-        return isBillableInvoice(inv) && invoiceRemaining(inv) > 0.009 && method !== 'check' && method !== 'cheque'
-      })
-
-      const clientId = paymentClient.client_id
-      let leftover = amount
-      const todayIso = new Date().toISOString()
-      let paymentRecordFailures = 0
-      let firstPaymentError = ''
-      let stillUnpaidCount = 0
-
-      for (const inv of unpaid) {
-        const total = invoiceTotal(inv)
-        const alreadyPaid = invoicePaid(inv)
-        const invRemaining = invoiceRemaining(inv)
-        const applied = leftover > 0.009 ? Math.min(invRemaining, leftover) : 0
-        const newPaid = alreadyPaid + applied
-        const newRemaining = Math.max(0, total - newPaid)
-
-        if (newRemaining > 0.009) stillUnpaidCount += 1
-
-        if (applied <= 0.009) continue
-
-        // 1) Enregistrer D'ABORD le paiement. S'il échoue, on ne touche pas à la
-        // facture : avant, la dette diminuait sans aucune trace dans `payments`.
-        const payErr = await insertPayment(inv.id, clientId, applied, todayIso)
-        if (payErr) {
-          paymentRecordFailures += 1
-          if (!firstPaymentError) firstPaymentError = payErr
-          stillUnpaidCount += newRemaining > 0.009 ? 0 : 1 // la facture reste impayée
-          continue
-        }
-
-        // 2) Puis mettre à jour la facture (tous les champs de solde + statut)
-        // et le statut de paiement de sa commande.
-        const { error: updErr } = await saveInvoicePaid(inv.id, total, newPaid, inv.status, inv.order_id)
-        if (updErr) throw updErr
-
-        leftover -= applied
-      }
-
-      const appliedTotal = amount - leftover
-
-      // Mise à jour en place du résumé du client (montant payé, restant, nb factures)
-      setSelectedClient(prev => {
-        if (!prev || prev.client_id !== clientId) return prev
-        return {
-          ...prev,
-          total_paid: prev.total_paid + appliedTotal,
-          remaining: Math.max(0, prev.remaining - appliedTotal),
-          invoices_count: stillUnpaidCount,
-        }
-      })
-
-      // Rafraîchir les listes
-      await loadCredits()
-      await loadAllInvoices()
-      if (selectedClient && selectedClient.client_id === clientId) {
-        await loadClientInvoices(clientId)
-      }
-
-      setShowPaymentModal(false)
-      setPaymentAmount('')
-      setPaymentClient(null)
-
-      if (paymentRecordFailures > 0) {
-        alert(`⚠️ تم تسجيل ${appliedTotal.toFixed(2)} MAD فقط. تعذّر حفظ ${paymentRecordFailures} دفعة، ولم تُخصم من الدين.\nالسبب: ${firstPaymentError}`)
-      } else {
-        alert(`✅ تم تسجيل دفعة ${appliedTotal.toFixed(2)} MAD وتوزيعها على الفواتير بنجاح`)
-      }
-    } catch (e) {
-      console.error('Error recording payment:', e)
-      alert(`❌ حدث خطأ أثناء تسجيل الدفعة: ${e instanceof Error ? e.message : ''}`)
-    } finally {
-      setIsSubmittingPayment(false)
-    }
+  // Après un paiement global (réparti sur les dettes, voir lib/globalPayment) :
+  // résumé du client mis à jour tout de suite, puis listes relues.
+  const handleGlobalPaymentSaved = async (r: GlobalPaymentResult) => {
+    const clientId = paymentClient?.client_id
+    setSelectedClient(prev => !prev || prev.client_id !== clientId ? prev : {
+      ...prev,
+      total_paid: prev.total_paid + r.applied,
+      remaining: Math.max(0, prev.remaining - r.applied),
+      invoices_count: Math.max(0, prev.invoices_count - r.settled),
+    })
+    await loadCredits()
+    await loadAllInvoices()
+    if (clientId && selectedClient?.client_id === clientId) await loadClientInvoices(clientId)
   }
 
   const getPaymentTypeDisplay = (paymentMethod: string | null | undefined) => {
@@ -465,9 +335,7 @@ export default function CreditsPage() {
     }
   }
 
-  // « العودة » : fermer d'abord la fenêtre de paiement, puis la fiche client
   useBackHandler(!!selectedClient, () => setSelectedClient(null))
-  useBackHandler(showPaymentModal, () => setShowPaymentModal(false), 5)
 
   const handleClientClick = (client: ClientCredit) => {
     setSelectedClient(client)
@@ -491,9 +359,11 @@ export default function CreditsPage() {
   }
 
   const openPaymentModal = (client: ClientCredit) => {
+    if (!client.client_id) {
+      alert('هذه الديون غير مرتبطة بعميل مسجل')
+      return
+    }
     setPaymentClient(client)
-    setPaymentAmount('')
-    setShowPaymentModal(true)
   }
 
   // Ouvre le bon dans le panneau latéral (par-dessus la fiche client) au lieu
@@ -952,8 +822,8 @@ export default function CreditsPage() {
                 </tr>
               ) : (
                 filteredCredits.map((client) => (
+                  <Fragment key={client.client_id}>
                   <tr
-                    key={client.client_id}
                     className="border-b hover:bg-red-50 transition-colors"
                   >
                     <td className="px-2 py-1.5">
@@ -1006,10 +876,10 @@ export default function CreditsPage() {
                       <div className="flex gap-1">
                         <button
                           onClick={() => openPaymentModal(client)}
-                          className="bg-green-100 hover:bg-green-200 text-green-700 p-1.5 rounded transition-colors"
-                          title="تسجيل دفعة"
+                          className="bg-green-600 hover:bg-green-700 text-white px-2 py-1.5 rounded transition-colors inline-flex items-center gap-1 text-xs font-bold whitespace-nowrap"
+                          title="دفعة إجمالية توزع على كل الديون"
                         >
-                          <Wallet size={14} />
+                          <Wallet size={14} /> دفعة إجمالية
                         </button>
                         <button
                           onClick={() => handleClientClick(client)}
@@ -1025,9 +895,19 @@ export default function CreditsPage() {
                         >
                           <ArrowRight size={14} />
                         </button>
+                        {client.client_id && (
+                          <PaymentHistoryButton
+                            open={historyClientId === client.client_id}
+                            onClick={() => setHistoryClientId(id => id === client.client_id ? null : client.client_id)}
+                          />
+                        )}
                       </div>
                     </td>
                   </tr>
+                  {client.client_id && historyClientId === client.client_id && (
+                    <PaymentHistoryRow colSpan={9} kind="client" id={client.client_id} />
+                  )}
+                  </Fragment>
                 ))
               )}
             </tbody>
@@ -1291,9 +1171,13 @@ export default function CreditsPage() {
                 className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-bold text-sm transition-colors"
               >
                 <Wallet size={16} />
-                تسجيل دفعة
+                دفعة إجمالية
               </button>
             </div>
+
+            {selectedClient.client_id && (
+              <PaymentHistory key={selectedClient.client_id} kind="client" id={selectedClient.client_id} className="mb-3" />
+            )}
 
             {/* Filtres de la liste */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
@@ -1463,7 +1347,7 @@ export default function CreditsPage() {
                     onClick={() => { setPanelInvoiceId(null); openPaymentModal(selectedClient) }}
                     className="flex items-center gap-1 bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
                   >
-                    <Wallet size={16} /> تسجيل دفعة
+                    <Wallet size={16} /> دفعة إجمالية
                   </button>
                 )}
                 <button
@@ -1478,66 +1362,14 @@ export default function CreditsPage() {
         )
       })()}
 
-      {/* Modal d'enregistrement d'une dette (paiement réparti FIFO) */}
-      {showPaymentModal && paymentClient && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4" onClick={() => !isSubmittingPayment && setShowPaymentModal(false)}>
-          <div className="bg-white rounded-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-bold flex items-center gap-2">
-                <Wallet className="text-green-600" />
-                تسجيل دفعة
-              </h3>
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                disabled={isSubmittingPayment}
-                className="text-gray-500 hover:text-gray-700 disabled:opacity-50"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="mb-4 p-4 bg-gray-50 rounded-lg space-y-1">
-              <p className="text-sm text-gray-600">العميل: <span className="font-bold text-gray-800">{paymentClient.client_name}</span></p>
-              <p className="text-sm text-gray-600">إجمالي الدين المتبقي: <span className="font-bold text-red-600">{paymentClient.remaining.toFixed(2)} MAD</span></p>
-              <p className="text-sm text-gray-600">عدد الفواتير غير المسددة: <span className="font-bold">{paymentClient.invoices_count}</span></p>
-            </div>
-
-            <div className="mb-4">
-              <label className="block text-sm font-bold text-gray-700 mb-1">المبلغ المدفوع (MAD)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                autoFocus
-                value={paymentAmount}
-                onChange={(e) => setPaymentAmount(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !isSubmittingPayment) handleRecordPayment() }}
-                placeholder="0.00"
-                className="w-full p-3 border border-gray-300 rounded-lg text-lg font-bold focus:border-green-500 focus:outline-none"
-              />
-              <p className="text-xs text-gray-500 mt-1">
-                سيتم توزيع المبلغ على الفواتير الأقدم أولاً (الأقدم تُسدّد بالكامل قبل التالية).
-              </p>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={handleRecordPayment}
-                disabled={isSubmittingPayment}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white px-2 py-1.5 rounded-lg font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {isSubmittingPayment ? 'جاري الحفظ...' : (<><CheckCircle size={18} /> تأكيد الدفع</>)}
-              </button>
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                disabled={isSubmittingPayment}
-                className="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-3 rounded-lg font-bold transition-colors disabled:opacity-60"
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Paiement global, réparti sur les dettes du client (la plus ancienne d'abord) */}
+      {paymentClient?.client_id && (
+        <GlobalPaymentModal
+          id={paymentClient.client_id}
+          name={paymentClient.client_name}
+          onClose={() => setPaymentClient(null)}
+          onSaved={handleGlobalPaymentSaved}
+        />
       )}
 
       {/* Modal pour modifier le statut du chèque */}
@@ -1662,49 +1494,7 @@ export default function CreditsPage() {
               )
             })()}
 
-            {selectedInvoice.payments && selectedInvoice.payments.length > 0 ? (
-              <div className="space-y-3">
-                <h4 className="font-semibold text-gray-700 mb-3">عمليات الدفع المسجلة:</h4>
-                {selectedInvoice.payments.map((payment, index) => (
-                  <div key={payment.id} className="border border-gray-200 rounded-lg p-3 hover:bg-gray-50">
-                    <div className="flex justify-between items-center">
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-semibold">الدفعة #{index + 1}</span>
-                          {getPaymentTypeDisplay(payment.payment_method)}
-                        </div>
-                        <p className="text-sm text-gray-600">
-                          {new Date(payment.payment_date).toLocaleDateString('ar-DZ', {
-                            year: 'numeric',
-                            month: 'long',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}
-                        </p>
-                      </div>
-                      <div className="text-left">
-                        <p className="font-bold text-lg text-green-600">
-                          {payment.amount.toFixed(2)} MAD
-                        </p>
-                        <span className={`text-xs px-2 py-1 rounded-full ${
-                          payment.status === 'completed' 
-                            ? 'bg-green-100 text-green-700' 
-                            : 'bg-yellow-100 text-yellow-700'
-                        }`}>
-                          {payment.status === 'completed' ? 'مكتمل' : 'قيد المعالجة'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8 text-gray-500">
-                <Clock size={48} className="mx-auto mb-3 text-gray-300" />
-                <p>لا توجد عمليات دفع مسجلة لهذه الفاتورة</p>
-              </div>
-            )}
+            <PaymentHistoryList kind="invoice" id={selectedInvoice.id} paid={Number(selectedInvoice.paid_amount || 0)} />
 
             <div className="mt-6 flex justify-end">
               <button

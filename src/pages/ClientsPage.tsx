@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
-import { Plus, Search, Edit2, Trash2, Eye } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Eye, Wallet } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import ClientLinkButton from '../components/ClientLinkButton'
+import GlobalPaymentModal from '../components/GlobalPaymentModal'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
 
@@ -27,6 +28,7 @@ export default function ClientsPage() {
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [showModal, setShowModal] = useState(false)
+  const [globalClient, setGlobalClient] = useState<{ id: string; name: string } | null>(null)
   const [editingClient, setEditingClient] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     company_name_ar: '',
@@ -219,6 +221,14 @@ export default function ClientsPage() {
                         <button className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition">
                           <Eye size={18} />
                         </button>
+                        <button
+                          type="button"
+                          title="الديون والدفعات"
+                          onClick={() => setGlobalClient({ id: client.id, name: client.company_name_ar })}
+                          className="p-2 text-green-700 hover:bg-green-50 rounded-lg transition"
+                        >
+                          <Wallet size={18} />
+                        </button>
                         <ClientLinkButton client={client} compact />
                         <button 
                           onClick={() => handleEditClient(client)}
@@ -241,6 +251,14 @@ export default function ClientsPage() {
           </div>
         )}
       </div>
+
+      {globalClient && (
+        <GlobalPaymentModal
+          id={globalClient.id}
+          name={globalClient.name}
+          onClose={() => setGlobalClient(null)}
+        />
+      )}
 
       {/* Add Client Modal */}
       {showModal && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useBackHandler } from '../lib/navigation'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
@@ -12,6 +12,10 @@ import SalesPeriodReport from '../components/SalesPeriodReport'
 import ListSearchInput from '../components/ListSearchInput'
 import { recordMatches, searchMatches } from '../utils/searchNormalize'
 import { getTierShortLabel } from '../utils/categoryLabels'
+import { emptyPaymentMeta, insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import PaymentMetaFields from '../components/PaymentMetaFields'
+import GlobalPaymentModal, { GlobalPaymentLink } from '../components/GlobalPaymentModal'
+import { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 import { printPickingTicket, PickingDoc } from '../lib/pickingTicket'
 
 interface Invoice {
@@ -197,6 +201,9 @@ export default function InvoicesPage() {
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
+  const [paymentMeta, setPaymentMeta] = useState(emptyPaymentMeta)
+  const [globalClient, setGlobalClient] = useState<{ id: string; name: string } | null>(null)
+  const [historyInvoiceId, setHistoryInvoiceId] = useState<string | null>(null)
   const [paymentLoading, setPaymentLoading] = useState(false)
 
   useEffect(() => {
@@ -979,8 +986,8 @@ export default function InvoicesPage() {
               </thead>
               <tbody>
                 {pagedInvoices.map((invoice) => (
+                  <Fragment key={invoice.id}>
                   <tr
-                    key={invoice.id}
                     onClick={(e) => {
                       // Clic sur la ligne = consulter le bon (pas sur les boutons)
                       if ((e.target as HTMLElement).closest('button, a, input, select, label')) return
@@ -1063,6 +1070,7 @@ export default function InvoicesPage() {
                           <button
                             onClick={() => {
                               setPaymentInvoice(invoice)
+                              setPaymentMeta(emptyPaymentMeta())
                               setPaymentAmount('')
                               setPaymentMethod('cash')
                               setShowPaymentModal(true)
@@ -1099,9 +1107,17 @@ export default function InvoicesPage() {
                             <Undo2 size={16} />
                           </button>
                         )}
+                        <PaymentHistoryButton
+                          open={historyInvoiceId === invoice.id}
+                          onClick={() => setHistoryInvoiceId(id => id === invoice.id ? null : invoice.id)}
+                        />
                       </div>
                     </td>
                   </tr>
+                  {historyInvoiceId === invoice.id && (
+                    <PaymentHistoryRow colSpan={13} kind="invoice" id={invoice.id} paid={invoice.paid_amount} />
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -1370,6 +1386,15 @@ export default function InvoicesPage() {
       )}
       {inputPad.Modal}
 
+      {globalClient && (
+        <GlobalPaymentModal
+          id={globalClient.id}
+          name={globalClient.name}
+          onClose={() => setGlobalClient(null)}
+          onSaved={() => loadInvoices()}
+        />
+      )}
+
       {/* Modal إضافة دفعة */}
       {showPaymentModal && paymentInvoice && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={() => setShowPaymentModal(false)}>
@@ -1392,6 +1417,13 @@ export default function InvoicesPage() {
                 <p className="text-gray-600">المدفوع: <span className="font-bold text-green-600">{(paymentInvoice.paid_amount || 0).toFixed(2)} MAD</span></p>
                 <p className="text-red-600 font-bold">المتبقي: {remaining(paymentInvoice).toFixed(2)} MAD</p>
               </div>
+
+              {paymentInvoice.client_id && (
+                <GlobalPaymentLink onClick={() => {
+                  setShowPaymentModal(false)
+                  setGlobalClient({ id: paymentInvoice.client_id!, name: paymentInvoice.client_name || paymentInvoice.clients?.company_name_ar || '' })
+                }} />
+              )}
 
               <div>
                 <label className="block text-sm font-bold text-gray-700 mb-1">المبلغ المدفوع *</label>
@@ -1419,10 +1451,16 @@ export default function InvoicesPage() {
                 </select>
               </div>
 
+              <PaymentMetaFields value={paymentMeta} onChange={setPaymentMeta} />
+
               <button
                 onClick={async () => {
                   if (!paymentAmount || Number(paymentAmount) <= 0) {
                     alert('يرجى إدخال مبلغ صحيح')
+                    return
+                  }
+                  if (!paymentMeta.date) {
+                    alert('يرجى تحديد تاريخ الدفع')
                     return
                   }
                   setPaymentLoading(true)
@@ -1438,17 +1476,16 @@ export default function InvoicesPage() {
                       return
                     }
 
-                    const { error: paymentError } = await supabase
-                      .from('payments')
-                      .insert({
+                    const { error: paymentError } = await insertPaymentRow('payments', {
                         payment_number: newPaymentNumber(),
                         invoice_id: invoiceId,
                         order_id: before.order_id || null,
                         client_id: paymentInvoice.client_id,
                         amount: amount,
                         payment_method: paymentMethod,
-                        payment_date: new Date().toISOString(),
-                        status: 'completed'
+                        payment_date: paymentMeta.date,
+                        status: 'completed',
+                        ...paymentMetaColumns(paymentMeta.payer),
                       })
 
                     if (paymentError) throw paymentError
@@ -1522,6 +1559,7 @@ export default function InvoicesPage() {
                   <button
                     onClick={() => {
                       setPaymentInvoice(panelInvoice)
+                      setPaymentMeta(emptyPaymentMeta())
                       setPaymentAmount('')
                       setPaymentMethod('cash')
                       setPanelInvoiceId(null)

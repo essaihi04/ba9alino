@@ -4,6 +4,8 @@ import { Edit3, Printer, ArrowLeft, Save, Download, DollarSign, FileText, Clock,
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import { supabase } from '../lib/supabase'
+import { emptyPaymentMeta, insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import PaymentMetaFields from '../components/PaymentMetaFields'
 import { invoicePaid, saveInvoicePaid, syncOrderPaymentStatus, newPaymentNumber } from '../lib/invoiceBalance'
 import SubmitButton from '../components/SubmitButton'
 import { goBack } from '../lib/navigation'
@@ -126,6 +128,7 @@ export default function InvoicePage() {
   // États pour la popup نوع الأداء
   const [showPaymentTypeModal, setShowPaymentTypeModal] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'check' | 'credit'>('cash')
+  const [paymentMeta, setPaymentMeta] = useState(emptyPaymentMeta)
   const [paymentDetails, setPaymentDetails] = useState({
     bank_name_ar: '',
     check_number: '',
@@ -1003,7 +1006,7 @@ export default function InvoicePage() {
             client_id: clientId,
             amount: newPaymentAmount,
             payment_method: paymentMethodDB,
-            payment_date: new Date().toISOString().split('T')[0],
+            payment_date: paymentMeta.date || emptyPaymentMeta().date,
             status: 'completed'
           }
 
@@ -1014,7 +1017,8 @@ export default function InvoicePage() {
             paymentDataToInsert.check_deposit_date = paymentDetails.check_date
           }
 
-          await supabase.from('payments').insert(paymentDataToInsert)
+          const { error: payErr } = await insertPaymentRow('payments', { ...paymentDataToInsert, ...paymentMetaColumns(paymentMeta.payer) })
+          if (payErr) console.warn('Payment insert failed from invoice confirmation:', payErr)
         } catch (e) {
           console.warn('Could not insert payment from invoice confirmation:', e)
         }
@@ -1173,6 +1177,7 @@ export default function InvoicePage() {
                 <button
                   onClick={() => {
                     setPaymentMethod('cash')
+                    setPaymentMeta(emptyPaymentMeta())
                     setShowPaymentTypeModal(true)
                   }}
                   className="flex items-center space-x-1 bg-green-600 text-white px-2 py-1 rounded text-xs hover:bg-green-700"
@@ -1576,6 +1581,12 @@ export default function InvoicePage() {
                     className="w-full p-3 border-2 border-gray-200 rounded-lg focus:border-blue-500 focus:outline-none"
                   />
                 </div>
+              </div>
+            )}
+
+            {paymentMethod !== 'credit' && (
+              <div className="mb-6">
+                <PaymentMetaFields value={paymentMeta} onChange={setPaymentMeta} />
               </div>
             )}
 

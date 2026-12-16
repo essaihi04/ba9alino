@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { Fragment, useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -6,6 +6,10 @@ import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, n
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
+import { emptyPaymentMeta, insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import PaymentMetaFields from '../components/PaymentMetaFields'
+import GlobalPaymentModal, { GlobalPaymentLink } from '../components/GlobalPaymentModal'
+import { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 
 interface Invoice {
   id: string
@@ -59,6 +63,9 @@ export default function PaymentsPage() {
   const [transferBank, setTransferBank] = useState('')
   const [transferReference, setTransferReference] = useState('')
   const [transferDate, setTransferDate] = useState('')
+  const [paymentMeta, setPaymentMeta] = useState(emptyPaymentMeta)
+  const [globalClient, setGlobalClient] = useState<{ id: string; name: string } | null>(null)
+  const [historyInvoiceId, setHistoryInvoiceId] = useState<string | null>(null)
   
   // Liste des banques marocaines
   const banks = [
@@ -220,6 +227,10 @@ export default function PaymentsPage() {
       alert('المبلغ يتجاوز الباقي المستحق')
       return
     }
+    if (!paymentMeta.date) {
+      alert('يرجى تحديد تاريخ الدفع')
+      return
+    }
     if (saving) return
     setSaving(true)
     try {
@@ -280,8 +291,9 @@ export default function PaymentsPage() {
         client_id: selectedInvoice.client_id,
         amount: amount,
         payment_method: normalizedPaymentMethod,
-        payment_date: new Date().toISOString().split('T')[0],
-        status: 'completed'
+        payment_date: paymentMeta.date,
+        status: 'completed',
+        ...paymentMetaColumns(paymentMeta.payer),
       }
 
       // Ajouter les informations du chèque si la méthode est chèque
@@ -298,7 +310,7 @@ export default function PaymentsPage() {
         paymentData.transfer_date = transferDate
       }
 
-      let { error: paymentError } = await supabase.from('payments').insert(paymentData)
+      let { error: paymentError } = await insertPaymentRow('payments', paymentData)
       if (paymentError) {
         // Colonnes de détail absentes sur certaines installations : réessayer sans
         console.warn('Payment insert with details failed, retrying minimal:', paymentError)
@@ -311,9 +323,10 @@ export default function PaymentsPage() {
           payment_method: paymentData.payment_method,
           payment_date: paymentData.payment_date,
           status: 'completed',
+          ...paymentMetaColumns(paymentMeta.payer),
           ...(paymentMethod === 'check' && checkNumber ? { check_number: checkNumber } : {}),
         }
-        ;({ error: paymentError } = await supabase.from('payments').insert(minimal))
+        ;({ error: paymentError } = await insertPaymentRow('payments', minimal))
       }
       if (paymentError) throw paymentError
 
@@ -579,8 +592,8 @@ export default function PaymentsPage() {
               </thead>
               <tbody>
                 {filteredInvoices.map((invoice) => (
+                  <Fragment key={invoice.id}>
                   <tr
-                    key={invoice.id}
                     className="border-b hover:bg-green-50 transition-colors"
                   >
                     <td className="px-6 py-4">
@@ -620,11 +633,13 @@ export default function PaymentsPage() {
                       {getStatusBadge(invoice.remaining_amount || 0, invoice.paid_amount || 0)}
                     </td>
                     <td className="px-6 py-4">
+                      <div className="flex items-center gap-2">
                       {(invoice.remaining_amount || 0) > 0 && (
                         <button
                           onClick={() => {
                             setSelectedInvoice(invoice)
                             setPaymentAmount((invoice.remaining_amount || 0).toString())
+                            setPaymentMeta(emptyPaymentMeta())
                             setShowPaymentModal(true)
                           }}
                           className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-bold transition-colors"
@@ -632,8 +647,17 @@ export default function PaymentsPage() {
                           تسديد
                         </button>
                       )}
+                        <PaymentHistoryButton
+                          open={historyInvoiceId === invoice.id}
+                          onClick={() => setHistoryInvoiceId(id => id === invoice.id ? null : invoice.id)}
+                        />
+                      </div>
                     </td>
                   </tr>
+                  {historyInvoiceId === invoice.id && (
+                    <PaymentHistoryRow colSpan={9} kind="invoice" id={invoice.id} paid={invoice.paid_amount} />
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -642,11 +666,29 @@ export default function PaymentsPage() {
       </div>
 
       {/* Modal تسديد الدفعة */}
+      {globalClient && (
+        <GlobalPaymentModal
+          id={globalClient.id}
+          name={globalClient.name}
+          onClose={() => setGlobalClient(null)}
+          onSaved={() => loadInvoices()}
+        />
+      )}
+
       {showPaymentModal && selectedInvoice && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => setShowPaymentModal(false)}>
-          <div className="bg-white rounded-xl p-6 w-96" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl p-6 w-96 max-w-[95vw] max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-xl font-bold mb-4">تسديد دفعة</h3>
-            
+
+            <div className="mb-4">
+              {selectedInvoice.client_id && (
+                <GlobalPaymentLink onClick={() => {
+                  setShowPaymentModal(false)
+                  setGlobalClient({ id: selectedInvoice.client_id!, name: selectedInvoice.client_name || selectedInvoice.company_name_ar || '' })
+                }} />
+              )}
+            </div>
+
             <div className="mb-4">
               <p className="text-gray-600">فاتورة: {selectedInvoice.invoice_number}</p>
               <p className="text-gray-600">العميل: {selectedInvoice.client_name || selectedInvoice.company_name_ar || 'عميل عام'}</p>
@@ -688,6 +730,8 @@ export default function PaymentsPage() {
                   <option value="check">شيك</option>
                 </select>
               </div>
+
+              <PaymentMetaFields value={paymentMeta} onChange={setPaymentMeta} />
 
               {/* Champs supplémentaires pour le chèque */}
               {paymentMethod === 'check' && (

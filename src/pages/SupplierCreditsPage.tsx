@@ -1,8 +1,10 @@
-import { useEffect, useState, useMemo } from 'react'
+import { Fragment, useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, CreditCard, DollarSign, AlertCircle, CheckCircle, Clock, Plus, Eye, FileText } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { searchMatches } from '../utils/searchNormalize'
+import GlobalPaymentModal from '../components/GlobalPaymentModal'
+import PaymentHistory, { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 
 interface Supplier {
   id: string
@@ -31,6 +33,8 @@ interface Purchase {
   payment_status?: 'pending' | 'paid' | 'partial'
   paid_amount?: number
   remaining_amount?: number
+  recorded_by_name?: string | null
+  purchase_payments?: { payment_date: string | null }[]
 }
 
 interface SupplierPayment {
@@ -66,12 +70,7 @@ export default function SupplierCreditsPage() {
   const [showDetailsModal, setShowDetailsModal] = useState(false)
   const [showChequePaymentModal, setShowChequePaymentModal] = useState(false)
   const [selectedChequePurchase, setSelectedChequePurchase] = useState<Purchase | null>(null)
-  const [paymentForm, setPaymentForm] = useState({
-    amount: '',
-    payment_date: new Date().toISOString().split('T')[0],
-    payment_method: 'cash' as const,
-    notes: ''
-  })
+  const [historySupplierId, setHistorySupplierId] = useState<string | null>(null)
 
   useEffect(() => {
     loadData()
@@ -90,7 +89,7 @@ export default function SupplierCreditsPage() {
       // Load purchases
       const { data: purchasesData } = await supabase
         .from('purchases')
-        .select('*')
+        .select('*, purchase_payments(payment_date)')
         .eq('status', 'received')
         .order('purchase_date', { ascending: false })
         .order('created_at', { ascending: false, nullsFirst: false })
@@ -141,9 +140,11 @@ export default function SupplierCreditsPage() {
         }
       }
 
-      const lastPayment = supplierPayments.sort((a, b) =>
-        new Date(b.payment_date).getTime() - new Date(a.payment_date).getTime()
-      )[0]
+      // Dernier paiement : général ou fait sur un achat
+      const lastPaymentDate = [
+        ...supplierPayments.map(p => p.payment_date),
+        ...supplierPurchases.flatMap(p => (p.purchase_payments || []).map(x => x.payment_date)),
+      ].filter(Boolean).map(d => String(d).slice(0, 10)).sort().pop()
 
       return {
         supplier,
@@ -154,7 +155,7 @@ export default function SupplierCreditsPage() {
         remainingAmount,
         status,
         purchaseCount: supplierPurchases.length,
-        lastPaymentDate: lastPayment?.payment_date
+        lastPaymentDate
       }
     }).filter(credit => credit.totalDebt > 0 || credit.totalPaid > 0)
   }, [suppliers, purchases, payments])
@@ -196,42 +197,6 @@ export default function SupplierCreditsPage() {
             لا يوجد دين
           </span>
         )
-    }
-  }
-
-  const handlePayment = async () => {
-    if (!selectedSupplier || !paymentForm.amount) {
-      alert('يرجى إدخال مبلغ الدفع')
-      return
-    }
-
-    try {
-      const { error } = await supabase
-        .from('supplier_payments')
-        .insert({
-          supplier_id: selectedSupplier.id,
-          amount: parseFloat(paymentForm.amount),
-          payment_date: paymentForm.payment_date,
-          payment_method: paymentForm.payment_method,
-          notes: paymentForm.notes
-        })
-
-      if (error) throw error
-
-      setShowPaymentModal(false)
-      setSelectedSupplier(null)
-      setPaymentForm({
-        amount: '',
-        payment_date: new Date().toISOString().split('T')[0],
-        payment_method: 'cash',
-        notes: ''
-      })
-      
-      await loadData()
-      alert('✅ تم تسجيل الدفع بنجاح')
-    } catch (error) {
-      console.error('Error recording payment:', error)
-      alert('❌ حدث خطأ أثناء تسجيل الدفع')
     }
   }
 
@@ -397,7 +362,8 @@ export default function SupplierCreditsPage() {
                 </tr>
               ) : (
                 filteredCredits.map((credit) => (
-                  <tr key={credit.supplier.id} className="hover:bg-gray-50">
+                  <Fragment key={credit.supplier.id}>
+                  <tr className="hover:bg-gray-50">
                     <td className="px-4 py-4">
                       <div>
                         <p className="font-medium">{credit.supplier.name_ar}</p>
@@ -453,15 +419,23 @@ export default function SupplierCreditsPage() {
                               setSelectedSupplier(credit.supplier)
                               setShowPaymentModal(true)
                             }}
-                            className="text-green-600 hover:text-green-800"
-                            title="تسجيل دفع"
+                            className="bg-green-600 hover:bg-green-700 text-white px-2 py-1.5 rounded inline-flex items-center gap-1 text-xs font-bold whitespace-nowrap"
+                            title="دفعة إجمالية توزع على كل الديون"
                           >
-                            <DollarSign className="w-4 h-4" />
+                            <DollarSign className="w-4 h-4" /> دفعة إجمالية
                           </button>
                         )}
+                        <PaymentHistoryButton
+                          open={historySupplierId === credit.supplier.id}
+                          onClick={() => setHistorySupplierId(id => id === credit.supplier.id ? null : credit.supplier.id)}
+                        />
                       </div>
                     </td>
                   </tr>
+                  {historySupplierId === credit.supplier.id && (
+                    <PaymentHistoryRow colSpan={7} kind="supplier" id={credit.supplier.id} paid={credit.totalPaid} />
+                  )}
+                  </Fragment>
                 ))
               )}
             </tbody>
@@ -603,87 +577,15 @@ export default function SupplierCreditsPage() {
         </div>
       </div>
 
-      {/* Payment Modal */}
+      {/* Paiement réparti sur nos dettes chez ce fournisseur (la plus ancienne d'abord) */}
       {showPaymentModal && selectedSupplier && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <h2 className="text-xl font-bold mb-4">تسجيل دفع للمورد</h2>
-            <div className="mb-4">
-              <p className="text-sm text-gray-600">المورد: <span className="font-bold">{selectedSupplier.name_ar}</span></p>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">المبلغ *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={paymentForm.amount}
-                  onChange={(e) => setPaymentForm({...paymentForm, amount: e.target.value})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                  placeholder="0.00"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">تاريخ الدفع *</label>
-                <input
-                  type="date"
-                  required
-                  value={paymentForm.payment_date}
-                  onChange={(e) => setPaymentForm({...paymentForm, payment_date: e.target.value})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">طريقة الدفع *</label>
-                <select
-                  value={paymentForm.payment_method}
-                  onChange={(e) => setPaymentForm({...paymentForm, payment_method: e.target.value as any})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                >
-                  <option value="cash">نقدي</option>
-                  <option value="transfer">تحويل بنكي</option>
-                  <option value="check">شيك</option>
-                  <option value="card">بطاقة</option>
-                  <option value="other">أخرى</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">ملاحظات</label>
-                <textarea
-                  value={paymentForm.notes}
-                  onChange={(e) => setPaymentForm({...paymentForm, notes: e.target.value})}
-                  className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                  rows={3}
-                  placeholder="ملاحظات اختيارية..."
-                />
-              </div>
-            </div>
-            <div className="flex gap-4 justify-end mt-6">
-              <button
-                onClick={() => {
-                  setShowPaymentModal(false)
-                  setSelectedSupplier(null)
-                  setPaymentForm({
-                    amount: '',
-                    payment_date: new Date().toISOString().split('T')[0],
-                    payment_method: 'cash',
-                    notes: ''
-                  })
-                }}
-                className="px-4 py-2 border rounded-lg hover:bg-gray-50"
-              >
-                إلغاء
-              </button>
-              <button
-                onClick={handlePayment}
-                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700"
-              >
-                تسجيل الدفع
-              </button>
-            </div>
-          </div>
-        </div>
+        <GlobalPaymentModal
+          kind="supplier"
+          id={selectedSupplier.id}
+          name={selectedSupplier.name_ar}
+          onClose={() => { setShowPaymentModal(false); setSelectedSupplier(null) }}
+          onSaved={() => loadData()}
+        />
       )}
 
       {/* Cheque Payment Status Update Modal */}
@@ -821,6 +723,48 @@ export default function SupplierCreditsPage() {
                   ) : null
                 })()}
               </div>
+              {/* Chaque dette : date, qui l'a enregistrée, payé et reste */}
+              <div>
+                <h3 className="font-semibold mb-2">تفاصيل الديون</h3>
+                <div className="border rounded-lg overflow-auto max-h-72">
+                  <table className="w-full text-xs">
+                    <thead className="bg-gray-100 sticky top-0">
+                      <tr>
+                        {['التاريخ', 'الشراء', 'سجله', 'الإجمالي', 'المدفوع', 'المتبقي'].map(h => (
+                          <th key={h} className="px-2 py-1.5 text-right font-bold whitespace-nowrap">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {purchases.filter(p => p.supplier_id === selectedSupplier.id).map(p => {
+                        const total = Number(p.total_amount) || 0
+                        const paid = Math.min(Math.max(Number(p.paid_amount) || 0, 0), total)
+                        const rest = total - paid
+                        return (
+                          <tr key={p.id} className="border-t">
+                            <td className="px-2 py-1.5 whitespace-nowrap">{p.purchase_date ? new Date(p.purchase_date).toLocaleDateString('fr-FR') : '—'}</td>
+                            <td className="px-2 py-1.5 whitespace-nowrap font-medium">#{p.purchase_number}</td>
+                            <td className="px-2 py-1.5">{p.recorded_by_name || '—'}</td>
+                            <td className="px-2 py-1.5 whitespace-nowrap">{total.toFixed(2)}</td>
+                            <td className="px-2 py-1.5 whitespace-nowrap text-green-700">{paid.toFixed(2)}</td>
+                            <td className={`px-2 py-1.5 whitespace-nowrap font-bold ${rest > 0.009 ? 'text-red-600' : 'text-green-700'}`}>{rest > 0.009 ? rest.toFixed(2) : 'مسدد'}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {payments.some(p => p.supplier_id === selectedSupplier.id) && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    الدفعات العامة للمورد ({payments.filter(p => p.supplier_id === selectedSupplier.id).reduce((s, p) => s + (Number(p.amount) || 0), 0).toFixed(2)} MAD) تُخصم من مجموع الدين وليست موزعة في هذا الجدول.
+                  </p>
+                )}
+              </div>
+              <PaymentHistory
+                kind="supplier"
+                id={selectedSupplier.id}
+                paid={supplierCredits.find(c => c.supplier.id === selectedSupplier.id)?.totalPaid}
+              />
             </div>
             <div className="flex justify-end mt-6">
               <button

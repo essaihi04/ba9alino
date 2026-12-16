@@ -7,6 +7,10 @@ import { DollarSign, CheckCircle } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import ListSearchInput from '../../components/ListSearchInput'
 import { recordMatches } from '../../utils/searchNormalize'
+import { insertPaymentRow, paymentMetaColumns, todayLocal } from '../../lib/paymentMeta'
+import PaymentMetaFields from '../../components/PaymentMetaFields'
+import PaymentHistory from '../../components/PaymentHistory'
+import GlobalPaymentModal from '../../components/GlobalPaymentModal'
 
 interface Client {
   id: string
@@ -38,7 +42,8 @@ export default function CommercialPaymentsPage() {
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
     payment_method: 'cash' as 'cash' | 'transfer' | 'check' | 'card' | 'other',
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: todayLocal(),
+    payer: '',
     notes: ''
   })
 
@@ -53,6 +58,7 @@ export default function CommercialPaymentsPage() {
   }, [navigate])
 
   // Client présélectionné via ?client=<id> (bouton « تسجيل دفعة » de la fiche client)
+  const [showGlobalPayment, setShowGlobalPayment] = useState(false)
   const [searchParams] = useSearchParams()
   const preselectedClientId = searchParams.get('client')
   const preselectDone = useRef(false)
@@ -153,9 +159,7 @@ export default function CommercialPaymentsPage() {
       const paymentNumber = newPaymentNumber()
 
       // Créer le paiement
-      const { error: paymentError } = await supabase
-        .from('payments')
-        .insert({
+      const { error: paymentError } = await insertPaymentRow('payments', {
           payment_number: paymentNumber,
           invoice_id: selectedInvoice.id,
           order_id: before.order_id || null,
@@ -166,7 +170,8 @@ export default function CommercialPaymentsPage() {
           payment_date: paymentForm.payment_date,
           notes: paymentForm.notes || null,
           collected_by: commercialId,
-          payment_source: 'commercial'
+          payment_source: 'commercial',
+          ...paymentMetaColumns(paymentForm.payer),
         })
 
       if (paymentError) throw paymentError
@@ -181,7 +186,8 @@ export default function CommercialPaymentsPage() {
       setPaymentForm({
         amount: '',
         payment_method: 'cash',
-        payment_date: new Date().toISOString().split('T')[0],
+        payment_date: todayLocal(),
+        payer: '',
         notes: ''
       })
       
@@ -249,6 +255,18 @@ export default function CommercialPaymentsPage() {
             ← العودة لقائمة العملاء
           </button>
 
+          {/* Un seul versement réparti sur toutes les dettes du client */}
+          {invoices.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowGlobalPayment(true)}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-bold"
+            >
+              دفعة إجمالية على كل الديون ({invoices.reduce((s, i) => s + i.amount_due, 0).toFixed(2)} MAD)
+            </button>
+          )}
+          <PaymentHistory key={selectedClient.id} kind="client" id={selectedClient.id} />
+
           {/* Unpaid Invoices */}
           <h2 className="font-bold text-gray-800 mb-3">الفواتير غير المدفوعة</h2>
           
@@ -285,7 +303,7 @@ export default function CommercialPaymentsPage() {
                 <button
                   onClick={() => {
                     setSelectedInvoice(invoice)
-                    setPaymentForm(prev => ({ ...prev, amount: invoice.amount_due.toString() }))
+                    setPaymentForm(prev => ({ ...prev, amount: invoice.amount_due.toString(), payment_date: todayLocal(), payer: '' }))
                     setShowPaymentModal(true)
                   }}
                   className="w-full bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
@@ -293,16 +311,27 @@ export default function CommercialPaymentsPage() {
                   <DollarSign size={20} />
                   تسجيل دفع
                 </button>
+                <PaymentHistory className="mt-2" kind="invoice" id={invoice.id} paid={invoice.amount_paid} />
               </div>
             ))
           )}
         </div>
       )}
 
+      {showGlobalPayment && selectedClient && (
+        <GlobalPaymentModal
+          id={selectedClient.id}
+          name={selectedClient.company_name_ar}
+          commercialId={localStorage.getItem('commercial_id')}
+          onClose={() => setShowGlobalPayment(false)}
+          onSaved={() => loadClientInvoices(selectedClient.id)}
+        />
+      )}
+
       {/* Payment Modal */}
       {showPaymentModal && selectedInvoice && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl w-full max-w-md">
+          <div className="bg-white rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto">
             <div className="bg-gradient-to-r from-green-600 to-green-700 text-white p-4 rounded-t-xl">
               <h2 className="text-xl font-bold">تسجيل دفع</h2>
               <p className="text-green-100 text-sm">#{selectedInvoice.invoice_number}</p>
@@ -354,6 +383,12 @@ export default function CommercialPaymentsPage() {
                   className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:border-green-500 focus:outline-none"
                 />
               </div>
+
+              <PaymentMetaFields
+                showDate={false}
+                value={{ date: paymentForm.payment_date, payer: paymentForm.payer }}
+                onChange={(m) => setPaymentForm({ ...paymentForm, payer: m.payer })}
+              />
 
               <div>
                 <label className="block text-sm font-medium mb-1">ملاحظات</label>

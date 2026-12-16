@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { todayLocal as paymentToday } from '../lib/paymentMeta'
 import { useAuthStore } from '../store/auth'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
@@ -169,8 +170,9 @@ export default function PurchasesPage() {
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
     payment_method: 'cash' as 'cash' | 'transfer' | 'check',
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: paymentToday(),
     received_by: '',
+    paid_by: '',
     notes: ''
   })
   // Historique des paiements de l'achat ouvert (suivi des paiements partiels)
@@ -1140,7 +1142,8 @@ export default function PurchasesPage() {
         payment_status: paymentStatus,
         notes: purchaseForm.notes,
         driver_name: purchaseForm.driver_name.trim() || null,
-        vehicle_plate: purchaseForm.vehicle_plate.trim().toUpperCase() || null
+        vehicle_plate: purchaseForm.vehicle_plate.trim().toUpperCase() || null,
+        recorded_by_name: currentUserName || null
       }
 
       if (purchaseForm.payment_type === 'check') {
@@ -1185,6 +1188,7 @@ export default function PurchasesPage() {
           'transport_amount',
           'applied_tier_min_qty',
           'monthly_qty_at_save',
+          'recorded_by_name',
         ]
         for (const col of optionalCols) {
           if (!error) break
@@ -1582,7 +1586,7 @@ ${stockErr?.message || stockErr}`)
       const { error } = await supabase.from('purchase_payments').insert(payload)
       if (!error) return true
       const msg = String(error.message || '')
-      const missing = ['received_by', 'created_by'].find(c => msg.includes(`'${c}'`) || msg.includes(`"${c}"`))
+      const missing = ['received_by', 'created_by', 'paid_by_name'].find(c => msg.includes(`'${c}'`) || msg.includes(`"${c}"`))
       if (!missing) {
         console.warn('purchase_payments insert failed', error)
         return false
@@ -1614,8 +1618,9 @@ ${stockErr?.message || stockErr}`)
     setPaymentForm({
       amount: remaining > 0.009 ? remaining.toFixed(2) : '',
       payment_method: 'cash',
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: paymentToday(),
       received_by: '',
+      paid_by: '',
       notes: ''
     })
     setPaymentHistory([])
@@ -1681,6 +1686,7 @@ ${stockErr?.message || stockErr}`)
         payment_method: paymentForm.payment_method,
         payment_date: paymentForm.payment_date,
         received_by: paymentForm.received_by.trim(),
+        paid_by_name: paymentForm.paid_by.trim() || null,
         notes: paymentForm.notes || null,
       })
 
@@ -1739,21 +1745,23 @@ ${stockErr?.message || stockErr}`)
                   <th className="px-2 py-1 text-right">التاريخ</th>
                   <th className="px-2 py-1 text-right">المبلغ</th>
                   <th className="px-2 py-1 text-right">الطريقة</th>
+                  <th className="px-2 py-1 text-right">من دفع</th>
                   <th className="px-2 py-1 text-right">المستلم</th>
+                  <th className="px-2 py-1 text-right">سجلها</th>
                   <th className="px-2 py-1 text-right">ملاحظات</th>
                   <th className="px-2 py-1"></th>
                 </tr>
               </thead>
               <tbody>
                 {paymentHistoryLoading ? (
-                  <tr><td colSpan={6} className="px-2 py-3 text-center text-gray-500">جاري التحميل...</td></tr>
+                  <tr><td colSpan={8} className="px-2 py-3 text-center text-gray-500">جاري التحميل...</td></tr>
                 ) : (
                   <>
                     {untracked > 0.009 && (
                       <tr className="border-t bg-gray-50 text-gray-500">
                         <td className="px-2 py-1">-</td>
                         <td className="px-2 py-1 font-bold">{untracked.toFixed(2)}</td>
-                        <td className="px-2 py-1" colSpan={4}>دفعات سابقة بدون تفاصيل</td>
+                        <td className="px-2 py-1" colSpan={6}>دفعات سابقة بدون تفاصيل</td>
                       </tr>
                     )}
                     {paymentHistory.map((p) => (
@@ -1761,7 +1769,9 @@ ${stockErr?.message || stockErr}`)
                         <td className="px-2 py-1 whitespace-nowrap">{p.payment_date ? new Date(p.payment_date).toLocaleDateString('ar-MA') : '-'}</td>
                         <td className="px-2 py-1 font-bold text-green-700">{(Number(p.amount) || 0).toFixed(2)}</td>
                         <td className="px-2 py-1">{methodLabel(String(p.payment_method || ''))}</td>
+                        <td className="px-2 py-1">{p.paid_by_name || '-'}</td>
                         <td className="px-2 py-1">{p.received_by || '-'}</td>
+                        <td className="px-2 py-1">{p.created_by || '-'}</td>
                         <td className="px-2 py-1 text-gray-500">{p.notes || ''}</td>
                         <td className="px-2 py-1">
                           <button
@@ -1777,7 +1787,7 @@ ${stockErr?.message || stockErr}`)
                       </tr>
                     ))}
                     {paymentHistory.length === 0 && untracked <= 0.009 && (
-                      <tr><td colSpan={6} className="px-2 py-3 text-center text-gray-500">لا توجد دفعات</td></tr>
+                      <tr><td colSpan={8} className="px-2 py-3 text-center text-gray-500">لا توجد دفعات</td></tr>
                     )}
                   </>
                 )}
@@ -1839,6 +1849,16 @@ ${stockErr?.message || stockErr}`)
                     value={paymentForm.received_by}
                     onChange={(e) => setPaymentForm({ ...paymentForm, received_by: e.target.value })}
                     placeholder="مثال: السائق، ممثل المورد..."
+                    className="w-full p-2 border rounded-lg"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-sm font-bold text-gray-700 mb-1">من دفع؟ <span className="font-normal text-gray-400">(اختياري)</span></label>
+                  <input
+                    type="text"
+                    value={paymentForm.paid_by}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, paid_by: e.target.value })}
+                    placeholder="الاسم"
                     className="w-full p-2 border rounded-lg"
                   />
                 </div>
