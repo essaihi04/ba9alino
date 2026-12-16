@@ -5,10 +5,12 @@
 import { useEffect, useState } from 'react'
 import { Plus, Save, ShoppingCart, Tag, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
+import { newSaleUnitRow, validateSaleUnits } from '../lib/saleUnits'
+import { groupProductUnits, saveProductUnits } from '../lib/productUnits'
 import { readPurchaseSetup, savePurchaseSetup, type PurchaseSetup } from '../lib/purchaseSetup'
 import { markProductsChanged } from '../lib/productSync'
 import { applyStockMovement } from '../lib/stockMovements'
+import { parseSizeFromName } from '../utils/purchaseSuggest'
 import SubmitButton from './SubmitButton'
 import { SALE_UNIT_ICONS, type SaleUnitRow } from './SaleUnitsEditor'
 import { getTierShortLabel } from '../utils/categoryLabels'
@@ -33,9 +35,7 @@ interface Props {
   onSaved?: () => void | Promise<void>
 }
 
-type Row = SaleUnitRow & { virtual?: boolean }
-
-interface Primary extends Partial<TierPrices> { id: string; is_default?: boolean }
+type Row = SaleUnitRow & { virtual?: boolean; base_factor?: number | null }
 
 const TIER_LETTERS = ['A', 'B', 'C', 'D', 'E']
 const PURCHASE_UNITS: UnitType[] = ['carton', 'paquet', 'sac', 'kilo', 'litre', 'unit']
@@ -55,11 +55,10 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [productCost, setProductCost] = useState(0)
-  const [primaries, setPrimaries] = useState<Primary[]>([])
-  const [primaryId, setPrimaryId] = useState<string | null>(null)
   const [basePrices, setBasePrices] = useState<TierPrices>(tierPricesOf(null))
   const [rows, setRows] = useState<Row[]>([])
   const [otherRows, setOtherRows] = useState<SaleUnitRow[]>([])
+  const [duplicates, setDuplicates] = useState(0)
   const [buyUnit, setBuyUnit] = useState<UnitType | null>(null)
   const [buyContent, setBuyContent] = useState(0)
   const [buyPrice, setBuyPrice] = useState(0)
@@ -92,36 +91,26 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
         }
         if (!product) throw new Error('المنتج غير موجود')
 
-        const { data: pvData } = await supabase
-          .from('product_primary_variants')
-          .select('id, is_default, price_a, price_b, price_c, price_d, price_e')
-          .eq('product_id', productId)
-          .eq('is_active', true)
-          .order('is_default', { ascending: false })
-        const pvs = (pvData || []) as Primary[]
-        const defaultPv = pvs.find(p => p.is_default) || pvs[0] || null
-
         const { data: vData, error: vErr } = await supabase
           .from('product_variants')
           .select('*')
           .eq('product_id', productId)
           .eq('is_active', true)
         if (vErr) throw vErr
-        const all = ((vData || []) as any[]).map(v => ({ ...v, unit_type: normalizeUnitType(v.unit_type) })) as SaleUnitRow[]
-        const mine = all.filter(v => !defaultPv || !v.primary_variant_id || v.primary_variant_id === defaultPv.id)
-        const others = all.filter(v => !mine.includes(v))
-
+        // Toutes les unités du produit, une seule ligne par unité
+        const grouped = groupProductUnits((vData || []) as any[])
+        const mine = grouped.rows as Row[]
         // Prix enregistrés, niveau par niveau : variante par défaut si renseigné,
         // sinon prix du produit (même règle que la caisse). Avant, dès qu'un seul
         // niveau existait sur la variante, les autres s'affichaient vides.
-        const pvPrices = tierPricesOf(defaultPv)
+        const base = baseSaleUnit(mine)
+        const pvPrices = tierPricesOf(mine.find(r => normalizeUnitType(r.unit_type) === base) as any)
         const productPrices = tierPricesOf(product as any)
         const prices = {} as TierPrices
         for (const t of PRICE_TIERS) prices[t] = pvPrices[t] > 0 ? pvPrices[t] : productPrices[t]
-        const base = baseSaleUnit(mine)
         const list: Row[] = [...mine]
         if (!list.some(r => normalizeUnitType(r.unit_type) === base)) {
-          list.unshift({ ...newSaleUnitRow(base, defaultPv?.id), virtual: true } as Row)
+          list.unshift({ ...newSaleUnitRow(base), virtual: true } as Row)
         }
 
         const setup = readPurchaseSetup((product as any).purchase_setup)
@@ -130,11 +119,10 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
         setProductCost(Number((product as any).cost_price) || 0)
         setStock(Number((product as any).stock) || 0)
         setBuyQty(0)
-        setPrimaries(pvs)
-        setPrimaryId(defaultPv?.id || null)
         setBasePrices(prices)
         setRows(sortRows(list))
-        setOtherRows(others)
+        setOtherRows(grouped.others as any[])
+        setDuplicates(grouped.duplicates.length)
         if (setup) {
           // Ancien format « kilo, sac de 25 kg » -> sac de 25, prix du sac.
           if (isBulkUnit(setup.unit_type) && setup.packaging_mode === 'sachet' && Number(setup.weight_per_unit) > 1) {
@@ -167,10 +155,29 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
 
   const base = baseSaleUnit(rows)
   const packBuy = Boolean(buyUnit && isPackUnit(buyUnit))
+  // Poids (kg / L) d'une pièce : facteur enregistré, sinon taille dans le nom (200غ -> 0,2)
+  const baseFactor = Number(rows.find(r => normalizeUnitType(r.unit_type) === base)?.base_factor) || 1
+  const stockInBulk = base === 'unit' && baseFactor !== 1
+  const nameWeight = parseSizeFromName(name)?.amount || 0
+  const pieceWeight = stockInBulk ? baseFactor : nameWeight
+  // Acheté en vrac (kilo) et vendu à la pièce
+  const bulkForPiece = Boolean(buyUnit && isBulkUnit(buyUnit) && base === 'unit')
   // Coût d'une unité de base (pièce / kilo) : d'après l'achat, sinon le coût du produit.
-  const baseCost = buyUnit && buyPrice > 0 ? buyPrice / (packBuy ? Math.max(1, buyContent) * (buyWeight || 1) : 1) : productCost
-  // Unités de base (pièces / kilos) dans 1 unité d'achat
-  const buyFactor = packBuy ? Math.max(1, buyContent) * (buyWeight || 1) : 1
+  const stockCost = productCost * baseFactor
+  const baseCost = !buyUnit || !(buyPrice > 0) ? stockCost
+    : packBuy ? buyPrice / (Math.max(1, buyContent) * (buyWeight || 1))
+    : bulkForPiece ? (pieceWeight ? buyPrice * pieceWeight : stockCost)
+    : buyPrice
+  // Unités de STOCK dans 1 unité d'achat
+  const buyFactor = packBuy ? Math.max(1, buyContent) * (buyWeight || 1) * baseFactor
+    : bulkForPiece ? (stockInBulk ? 1 : pieceWeight ? 1 / pieceWeight : 1)
+    : baseFactor
+  const stockUnit = stockInBulk ? 'kilo' : base
+  const costOfRow = (r: Row) => {
+    const unit = normalizeUnitType(r.unit_type)
+    if (isBulkUnit(unit) && base === 'unit') return bulkForPiece && buyPrice > 0 ? buyPrice : pieceWeight ? baseCost / pieceWeight : 0
+    return baseCost * contentOf(r)
+  }
   const contentOf = (r: Row) => (isPackUnit(normalizeUnitType(r.unit_type)) ? Math.max(1, Number(r.quantity_contained) || 1) : 1)
 
   const patchRow = (index: number, patch: Partial<Row>) => setRows(prev => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)))
@@ -180,15 +187,61 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
     if (list.some(r => normalizeUnitType(r.unit_type) === unit)) {
       return list.map(r => (normalizeUnitType(r.unit_type) === unit && content > 0 ? { ...r, quantity_contained: content } : r))
     }
-    return sortRows([...list, { ...newSaleUnitRow(unit, primaryId), quantity_contained: content } as Row])
+    return sortRows([...list, { ...newSaleUnitRow(unit), quantity_contained: content } as Row])
   }
 
   const setBaseUnit = (list: Row[], unit: string): Row[] => {
     const current = baseSaleUnit(list)
     if (current === unit) return list
     const idx = list.findIndex(r => normalizeUnitType(r.unit_type) === current)
-    if (idx < 0) return sortRows([{ ...newSaleUnitRow(unit, primaryId), virtual: true } as Row, ...list])
-    return sortRows(list.map((r, i) => (i === idx ? { ...r, unit_type: unit, variant_name: unitLabel(unit) } : r)))
+    if (list.some(r => normalizeUnitType(r.unit_type) === unit)) return sortRows(list.filter((_, i) => i !== idx))
+    if (idx < 0) return sortRows([{ ...newSaleUnitRow(unit), virtual: true } as Row, ...list])
+    // Nouvelle unité de base = unité de stock (le poids d'une pièce ne vaut plus pour un kilo)
+    return sortRows(list.map((r, i) => (i === idx
+      ? { ...r, unit_type: unit, variant_name: unitLabel(unit), base_factor: Number(r.base_factor) > 0 ? 1 : r.base_factor }
+      : r)))
+  }
+
+  const scalePrices = (prices: TierPrices, k: number) => {
+    const out = {} as TierPrices
+    for (const t of PRICE_TIERS) out[t] = Number((prices[t] * k).toFixed(2))
+    return out
+  }
+
+  /** Prix et contenus repris pour l'unité qui remplace l'unité de base supprimée. */
+  const switchBase = (unit: string, rest: Row[]): Row[] => {
+    const own = tierPricesOf(rest.find(r => normalizeUnitType(r.unit_type) === unit) as any)
+    const toBulk = base === 'unit' && isBulkUnit(unit) && pieceWeight > 0
+    if (PRICE_TIERS.some(t => own[t] > 0)) setBasePrices(own)
+    else if (toBulk) setBasePrices(scalePrices(basePrices, 1 / pieceWeight))
+    if (!toBulk) return rest
+    // Carton de 10 pièces de 200 g -> 2 kilos
+    return rest.map(r => isPackUnit(normalizeUnitType(r.unit_type)) && Number(r.quantity_contained) > 0
+      ? { ...r, quantity_contained: Number((Number(r.quantity_contained) * pieceWeight).toFixed(3)) }
+      : r)
+  }
+
+  const changeBase = (unit: string) => {
+    const exists = rows.some(r => normalizeUnitType(r.unit_type) === unit)
+    const next = setBaseUnit(rows, unit)
+    setRows(exists ? switchBase(unit, next) : next)
+  }
+
+  const addUnit = (unit: UnitType) => {
+    const row = newSaleUnitRow(unit) as Row
+    if (unit === 'unit' && base !== 'unit') {
+      // La pièce devient l'unité de base : le kilo garde ses prix, la pièce
+      // reçoit prix du kilo × poids quand le poids est dans le nom du produit.
+      const kiloPrices = basePrices
+      if (nameWeight) row.base_factor = Number((nameWeight * baseFactor).toFixed(6))
+      setRows(prev => sortRows([...prev.map(r => normalizeUnitType(r.unit_type) === base ? { ...r, ...kiloPrices, virtual: false } : r), row]))
+      if (nameWeight) setBasePrices(scalePrices(kiloPrices, nameWeight))
+      return
+    }
+    if (isBulkUnit(unit) && base === 'unit' && pieceWeight) {
+      Object.assign(row, scalePrices(basePrices, 1 / pieceWeight), { base_factor: Number((baseFactor / pieceWeight).toFixed(6)) })
+    }
+    setRows(prev => sortRows([...prev, row]))
   }
 
   const chooseBuyUnit = (unit: UnitType) => {
@@ -197,7 +250,11 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
     const existing = rows.find(r => normalizeUnitType(r.unit_type) === unit)
     const content = isPackUnit(unit) ? Number(existing?.quantity_contained) > 1 ? Number(existing!.quantity_contained) : 0 : 0
     setBuyContent(content)
-    setRows(prev => ensurePackRow(setBaseUnit(prev, baseForPurchase(unit, baseSaleUnit(prev))), unit, content))
+    const target = baseForPurchase(unit, base)
+    // Acheté au kilo mais déjà vendu à la pièce : la pièce reste (avant, elle
+    // était transformée en kilo, une de plus à chaque clic).
+    const keepPiece = isBulkUnit(target) && rows.some(r => normalizeUnitType(r.unit_type) === 'unit' && r.id)
+    setRows(prev => ensurePackRow(keepPiece ? prev : setBaseUnit(prev, target), unit, content))
   }
 
   const changeBuyContent = (n: number) => {
@@ -207,27 +264,38 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
 
   const removeRow = (index: number) => {
     const row = rows[index]
-    if (Number(row.stock) > 0 && !confirm(`هذه الوحدة فيها مخزون (${row.stock}). إيقاف بيعها؟`)) return
-    setRows(prev => prev.filter((_, i) => i !== index))
+    const unit = normalizeUnitType(row.unit_type)
+    const rest = rows.filter((_, i) => i !== index)
+    if (unit === base && !rest.some(r => ['unit', 'kilo', 'litre'].includes(normalizeUnitType(r.unit_type)))) {
+      alert('هذه هي الوحدة الأساسية الوحيدة. يمكنك تغييرها من القائمة، أو إضافة وحدة أخرى (pièce أو كيلو) ثم حذفها.')
+      return
+    }
+    if (row.id && !confirm(`حذف « ${unitLabel(unit)} » من وحدات البيع؟\nالفواتير القديمة تبقى كما هي. يتم الحذف عند الضغط على « حفظ ».`)) return
+    if (unit === buyUnit) { setBuyUnit(null); setBuyContent(0); setBuyPrice(0); setBuyWeight(null) }
+    setRows(unit === base ? switchBase(baseSaleUnit(rest), rest) : rest)
   }
 
   const handleSave = async () => {
     if (!productId) return
     setError(null)
     if (packBuy && !(buyContent > 1)) {
-      setError(`أدخل عدد ${buyUnit === 'sac' ? 'الكيلوات' : 'pièces'} في ${unitLabel(buyUnit)}`)
+      setError(`أدخل عدد ${unitLabel(base)} في ${unitLabel(buyUnit)}`)
       return
     }
-    // La pièce « virtuelle » n'a pas besoin d'exister en base ; le kilo / litre oui.
-    const toSave = rows.filter(r => !(r.virtual && normalizeUnitType(r.unit_type) === 'unit'))
+    // Une pièce « virtuelle » seule n'a pas besoin d'exister en base ; avec un carton
+    // oui : c'est la ligne principale à laquelle il est rattaché.
+    const toSave = rows.length > 1 ? rows : rows.filter(r => !(r.virtual && normalizeUnitType(r.unit_type) === 'unit'))
     const invalid = validateSaleUnits(toSave)
     if (invalid) { setError(invalid); return }
+    const units = toSave.map(r => normalizeUnitType(r.unit_type))
+    if (new Set(units).size !== units.length) { setError('نفس الوحدة مكررة، احذف واحدة'); return }
 
     if (buyQty > 0 && !buyUnit) { setError('اختر كيف نشتريه (كرتون، كيس…) قبل إدخال الكمية'); return }
 
     setSaving(true)
     try {
-      const cost = Number(baseCost.toFixed(4))
+      // Coût par unité de stock
+      const cost = Number((baseCost / baseFactor).toFixed(4))
       const addedBase = buyUnit && buyQty > 0 ? buyQty * buyFactor : 0
       const productPatch: Record<string, unknown> = { ...basePrices }
       if (buyUnit && buyPrice > 0) {
@@ -245,27 +313,13 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
       }
       const { error: pErr } = await supabase.from('products').update(productPatch).eq('id', productId)
       if (pErr) throw pErr
-      if (primaryId) {
-        const { error: pvErr } = await supabase.from('product_primary_variants').update({ ...basePrices }).eq('id', primaryId)
-        if (pvErr) throw pvErr
-      }
-
-      const primaryList = primaryId
-        ? primaries.map(p => (p.id === primaryId ? { ...p, ...basePrices, is_default: true } : p))
-        : [{ ...basePrices, is_default: true }]
-      await saveSaleUnits({
+      await saveProductUnits({
         productId,
-        rows: [...otherRows, ...toSave.map(({ virtual: _v, ...r }) => r)],
-        primaryVariants: primaryList,
-        baseCost: cost,
+        rows: toSave,
+        others: otherRows,
+        basePrices,
+        costOf: r => ((buyUnit && buyPrice > 0) || !r.id) && costOfRow(r as Row) > 0 ? Number(costOfRow(r as Row).toFixed(4)) : null,
       })
-
-      // Prix d'achat de chaque unité = coût de base × contenu.
-      if (buyUnit && buyPrice > 0) {
-        for (const r of toSave.filter(x => x.id)) {
-          await supabase.from('product_variants').update({ purchase_price: Number((cost * contentOf(r)).toFixed(4)) }).eq('id', r.id!)
-        }
-      }
 
       const setup: PurchaseSetup | null = buyUnit
         ? {
@@ -299,7 +353,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
   }
 
   const unusedUnits = SALE_UNIT_TYPES.filter(u => !rows.some(r => normalizeUnitType(r.unit_type) === u))
-  const contentLabel = buyUnit === 'sac' ? 'كيلو' : 'pièce'
+  const contentLabel = unitLabel(base)
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-2" dir="rtl" onClick={onClose}>
@@ -390,11 +444,11 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
               )}
               <div className="flex flex-wrap items-center gap-x-3 text-xs">
                 <span className="rounded-full bg-white border border-amber-200 px-2 py-0.5">
-                  المخزون الحالي: <b>{Number(stock.toFixed(3))} {unitLabel(base)}</b>
+                  المخزون الحالي: <b>{Number(stock.toFixed(3))} {unitLabel(stockUnit)}</b>
                 </span>
                 {buyUnit && buyQty > 0 && (
                   <span className="font-bold text-emerald-700">
-                    + {Number((buyQty * buyFactor).toFixed(3))} {unitLabel(base)} → {Number((stock + buyQty * buyFactor).toFixed(3))} {unitLabel(base)}
+                    + {Number((buyQty * buyFactor).toFixed(3))} {unitLabel(stockUnit)} → {Number((stock + buyQty * buyFactor).toFixed(3))} {unitLabel(stockUnit)}
                   </span>
                 )}
               </div>
@@ -406,6 +460,11 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                 <Tag size={18} /> كيف نبيعه؟
                 <span className="text-[11px] font-normal text-gray-500">ثمن فارغ = يحسب تلقائيا (ثمن {unitLabel(base)} × العدد)</span>
               </div>
+              {duplicates > 0 && (
+                <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                  كانت هناك {duplicates} وحدة مكررة لهذا المنتج. ستُزال المكررة عند الضغط على « حفظ ».
+                </div>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -414,7 +473,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                       <th className="font-bold w-16">فيها</th>
                       <th className="font-bold w-16">الشراء</th>
                       {TIER_LETTERS.map(l => <th key={l} className="font-bold w-[72px] whitespace-nowrap">{getTierShortLabel(l)}</th>)}
-                      <th className="w-8" />
+                      <th className="w-10" />
                     </tr>
                   </thead>
                   <tbody>
@@ -430,7 +489,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                             {isBase ? (
                               <select
                                 value={unit}
-                                onChange={e => setRows(prev => setBaseUnit(prev, e.target.value))}
+                                onChange={e => changeBase(e.target.value)}
                                 className="h-9 rounded-lg border border-emerald-300 bg-emerald-50 px-1 text-sm font-bold"
                                 title="الوحدة الأساسية"
                               >
@@ -456,11 +515,12 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                               <div className="text-center text-gray-400">1</div>
                             )}
                           </td>
-                          <td className="px-1 text-center text-xs text-gray-600">{money(baseCost * content)}</td>
+                          <td className="px-1 text-center text-xs text-gray-600">{money(costOfRow(row))}</td>
                           {PRICE_TIERS.map(tier => {
                             const value = isBase ? basePrices[tier] : Number(row[tier]) || 0
-                            const proposed = (basePrices[tier] || 0) * content
-                            const below = value > 0 && baseCost * content > 0 && value < baseCost * content
+                            const proposed = pack ? (basePrices[tier] || 0) * content : 0
+                            const rowCost = costOfRow(row)
+                            const below = value > 0 && rowCost > 0 && value < rowCost
                             return (
                               <td key={tier} className="px-0.5">
                                 <input
@@ -479,11 +539,9 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                             )
                           })}
                           <td className="text-center">
-                            {!isBase && (
-                              <button type="button" onClick={() => removeRow(index)} className="p-1.5 text-red-500 hover:text-red-700" aria-label="حذف">
-                                <Trash2 size={16} />
-                              </button>
-                            )}
+                            <button type="button" onClick={() => removeRow(index)} className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100" title={`حذف ${unitLabel(unit)}`} aria-label={`حذف ${unitLabel(unit)}`}>
+                              <Trash2 size={16} />
+                            </button>
                           </td>
                         </tr>
                       )
@@ -499,7 +557,7 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
                       <button
                         key={u}
                         type="button"
-                        onClick={() => setRows(prev => sortRows([...prev, newSaleUnitRow(u, primaryId) as Row]))}
+                        onClick={() => addUnit(u)}
                         className="flex items-center gap-1 rounded-full border border-gray-200 px-2.5 py-1 text-xs font-bold text-gray-600 hover:border-emerald-500"
                       >
                         <Plus size={12} /><Icon size={14} />{unitLabel(u)}

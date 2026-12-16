@@ -6,6 +6,7 @@ import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from '../components/SaleUnitsEditor'
 import { isProductCacheFresh, productsChangedAt, markProductsChanged } from '../lib/productSync'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
+import { onlyMainRows } from '../lib/productUnits'
 import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
 import TierMarginPricer from '../components/TierMarginPricer'
 import { supabase } from '../lib/supabase'
@@ -1211,7 +1212,7 @@ export default function ProductsPage() {
         const existingIds = (existingPrimary || []).map((v: any) => v.id)
         const currentIds = normalizedPrimary.filter(v => v.id).map(v => v.id)
 
-        const toDelete = existingIds.filter((id: string) => !currentIds.includes(id))
+        const toDelete = existingIds.filter((id: string) => !currentIds.includes(id) && !variants.some(v => v.id === id))
         if (toDelete.length > 0) {
           const { error: deactErr } = await supabase
             .from('product_primary_variants')
@@ -1368,6 +1369,7 @@ export default function ProductsPage() {
         .order('is_default', { ascending: false })
       
       if (!error && variantsData) {
+        normalizedPrimary = onlyMainRows(normalizedPrimary, variantsData.filter(v => v.is_active !== false))
         const filtered = variantsData
           .filter(v => v.is_active !== false)
           .map(v => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))

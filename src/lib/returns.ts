@@ -11,7 +11,7 @@ import { supabase } from './supabase'
 import { syncReferenceStock } from './stockMovements'
 import { fetchInvoiceBalance, saveInvoicePaid, newPaymentNumber, invoiceRemaining, isBillableInvoice } from './invoiceBalance'
 import { getActiveProfile } from './activeProfile'
-import { normalizeUnitType, saleBaseFactor } from '../utils/units'
+import { normalizeUnitType, saleBaseFactor, variantsForLine } from '../utils/units'
 
 export type ReturnStatus = 'pending' | 'validated' | 'refused' | 'cancelled'
 export type ReturnSource = 'admin' | 'pos' | 'commercial'
@@ -207,15 +207,13 @@ async function stockTargets(lines: ReturnLine[], warehouseId: string | null) {
     if (!variants) {
       const { data } = await supabase
         .from('product_variants')
-        .select('id, unit_type, quantity_contained, primary_variant_id, base_factor')
+        .select('id, unit_type, is_active, quantity_contained, primary_variant_id, base_factor')
         .eq('product_id', l.product_id)
       variants = (data || []).map((v: any) => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
       cache.set(l.product_id, variants)
     }
-    const scoped = l.primary_variant_id
-      ? variants.filter(v => String(v.primary_variant_id || '') === String(l.primary_variant_id))
-      : variants
-    const factor = saleBaseFactor(normalizeUnitType(l.unit_type || 'unit'), scoped.length ? scoped : variants)
+    const scoped = variantsForLine(variants, l.primary_variant_id)
+    const factor = saleBaseFactor(normalizeUnitType(l.unit_type || 'unit'), scoped)
     out.push({ product_id: l.product_id, warehouse_id: warehouseId, quantity: qty * factor })
   }
   return out

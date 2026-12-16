@@ -469,7 +469,13 @@ export default function InvoicesPage() {
 
         // Une facture soldée est « payée », même si son statut d'origine était
         // « credit » (avant, elle restait affichée en crédit après paiement)
-        const finalPaymentStatus = (invoice.payment_status === 'credit' && computedRemaining > 0.009)
+        const st = String(invoice.status || '')
+        // Ticket mis « en attente » à la caisse : ni une vente ni une dette (avant,
+        // il apparaissait « غير مدفوعة » comme un deuxième bon du client)
+        const special = ['cancelled', 'canceled'].includes(st) ? 'cancelled'
+          : (st === 'draft' && !invoice.cash_session_id && !invoice.order_id && computedPaidAmount <= 0.009) ? 'held'
+          : null
+        const finalPaymentStatus = special ? special : (invoice.payment_status === 'credit' && computedRemaining > 0.009)
           ? 'credit'
           : computedPaymentStatus
 
@@ -634,6 +640,15 @@ export default function InvoicesPage() {
             غير مدفوعة
           </span>
         )
+      case 'held':
+        return (
+          <span className="bg-amber-100 text-amber-800 px-3 py-1 rounded-full font-bold text-sm flex items-center gap-1" title="تذكرة محفوظة في قائمة الانتظار، ليست بيعًا ولا دينًا">
+            <Clock size={14} />
+            في الانتظار
+          </span>
+        )
+      case 'cancelled':
+        return <span className="bg-gray-200 text-gray-600 px-3 py-1 rounded-full font-bold text-sm">ملغاة</span>
       case 'credit':
         return (
           <span className="bg-red-100 text-red-700 px-3 py-1 rounded-full font-bold text-sm flex items-center gap-1">
@@ -772,6 +787,8 @@ export default function InvoicesPage() {
             <option value="paid">مدفوعة</option>
             <option value="partial">جزئية</option>
             <option value="credit">دين</option>
+            <option value="held">في الانتظار</option>
+            <option value="cancelled">ملغاة</option>
           </select>
 
           <select

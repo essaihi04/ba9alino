@@ -23,6 +23,7 @@ import {
   allowsDecimalQuantity,
   isPlainUnitName,
   availableSaleUnits,
+  variantsForLine,
   isBaseSaleUnit,
   isBulkUnit,
   normalizeUnitType,
@@ -213,6 +214,11 @@ interface CashSession {
    mode?: POSPageMode
  }
 
+/** Facture déjà enregistrée sur le serveur (et non un ticket neuf). */
+const isSavedInvoiceId = (id: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''))
+/** Ticket mis en attente : ni vendu en caisse, ni lié à une commande. */
+const isHeldTicket = (inv: any) => inv?.status === 'draft' && !inv?.cash_session_id && !inv?.order_id
+
 export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -334,6 +340,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [currentInvoice, setCurrentInvoice] = useState<Invoice | null>(() => savedTicket?.invoice || null)
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [onHoldInvoices, setOnHoldInvoices] = useState<Invoice[]>([])
+  const holdingRef = useRef(false)
   // When editing an order from OrdersPage, return there after the sale
   const [returnToOrdersAfterSale, setReturnToOrdersAfterSale] = useState<boolean>(() => Boolean(savedTicket?.returnToOrders))
   // Generic origin path (e.g. /credits) to go back to instead of the dashboard
@@ -1587,6 +1594,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       const baseQuery = supabase
         .from('invoices')
         .select('*')
+        // Seulement les tickets en attente : la liste montrait les 10 dernières
+        // factures, ventes comprises, et les remettre en attente les doublait.
+        .eq('status', 'draft')
+        .is('cash_session_id', null)
+        .is('order_id', null)
 
       const { data, error } = await (isEmployeeMode && employeeIdFromAuth
         ? baseQuery.eq('employee_id', employeeIdFromAuth).order('created_at', { ascending: false }).limit(10)
@@ -2425,9 +2437,19 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     localStorage.setItem('pos_drafts', JSON.stringify(updatedDrafts))
   }
 
-  const deleteInvoice = (invoiceId: string) => {
-    const updatedInvoices = onHoldInvoices.filter(inv => inv.id !== invoiceId)
-    setOnHoldInvoices(updatedInvoices)
+  const deleteInvoice = async (invoiceId: string) => {
+    if (!confirm('حذف هذه الفاتورة من قائمة الانتظار؟')) return
+    // Annulée pour de vrai (avant, elle revenait au prochain chargement et
+    // restait « غير مدفوعة » dans les ventes). Une vente validée n'est pas touchée.
+    const { error } = await supabase
+      .from('invoices')
+      .update({ status: 'cancelled' })
+      .eq('id', invoiceId)
+      .eq('status', 'draft')
+      .is('cash_session_id', null)
+      .is('order_id', null)
+    if (error) { alert(`❌ تعذر الحذف: ${error.message}`); return }
+    setOnHoldInvoices(prev => prev.filter(inv => inv.id !== invoiceId))
   }
 
   useEffect(() => {
@@ -3123,6 +3145,27 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // ---- Ce qui est DÉJÀ payé (reprise de facture / acompte de commande) ----
       // Sans cela, reprendre une facture à crédit déjà partiellement payée, ou
       // livrer une commande avec acompte, ré-encaissait le montant total.
+      // Commande déjà facturée (ticket resté ouvert, autre poste, double clic) : on
+      // met à jour SA facture. Avant, une deuxième facture était créée et le stock
+      // sortait deux fois.
+      if (currentInvoice.order_id && !isSavedInvoiceId(currentInvoice.id)) {
+        const { data: orderInvoices, error: orderInvoicesError } = await supabase
+          .from('invoices')
+          .select('id, invoice_number, total_amount, cash_session_id, status')
+          .eq('order_id', currentInvoice.order_id)
+          .order('created_at', { ascending: false })
+        if (orderInvoicesError) throw orderInvoicesError
+        const active = (orderInvoices || []).filter((inv: any) => !['cancelled', 'canceled'].includes(String(inv.status || '')))
+        const known: any = active.find((inv: any) => inv.cash_session_id) || active[0]
+        if (known) {
+          if (known.cash_session_id && !confirm(`هذا الطلب تم بيعه من قبل (${known.invoice_number || ''} - ${Number(known.total_amount || 0).toFixed(2)} MAD).\nهل تريد تحديث نفس الفاتورة بهذه المنتجات؟ لن يتم إنشاء فاتورة ثانية.`)) return
+          currentInvoice.id = known.id
+          if (known.invoice_number) {
+            invoiceNumber = known.invoice_number
+            offlineRefs.invoiceNumber = known.invoice_number
+          }
+        }
+      }
       const rawInvoiceIdEarly = String(currentInvoice.id || '')
       const isEditingExistingEarly = Boolean(
         rawInvoiceIdEarly &&
@@ -3157,7 +3200,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (isEditingExistingEarly) {
         const { data: existingRow } = await supabase
           .from('invoices')
-          .select('id, order_id, items, total_amount, paid_amount, amount_paid, payment_method, warehouse_id, cash_session_id, employee_id, invoice_date, payments(amount, status, order_id)')
+          .select('id, status, order_id, items, total_amount, paid_amount, amount_paid, payment_method, warehouse_id, cash_session_id, employee_id, invoice_date, payments(amount, status, order_id)')
           .eq('id', rawInvoiceIdEarly)
           .maybeSingle()
         existingInvoiceRow = existingRow || null
@@ -3517,12 +3560,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         if (!variants) {
           const withFactor = await supabase
             .from('product_variants')
-            .select('id, unit_type, quantity_contained, primary_variant_id, base_factor')
+            .select('id, unit_type, is_active, quantity_contained, primary_variant_id, base_factor')
             .eq('product_id', pid)
           if (withFactor.error) {
             const legacy = await supabase
               .from('product_variants')
-              .select('id, unit_type, quantity_contained, primary_variant_id')
+              .select('id, unit_type, is_active, quantity_contained, primary_variant_id')
               .eq('product_id', pid)
             variants = legacy.data || []
           } else {
@@ -3531,7 +3574,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           variants = variants.map(v => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
           variantsCache.set(pid, variants)
         }
-        const scoped = pvid ? variants.filter(v => String((v as any).primary_variant_id || '') === pvid) : variants
+        const scoped = variantsForLine(variants as any[], pvid)
         return saleBaseFactor(normalizeUnitType(ut || 'unit'), scoped)
       }
       const saleStockLines = async (lines: any[], warehouseId: string | null) => {
@@ -3550,7 +3593,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // pas une vente : elle n'a jamais déduit de stock (pas de session de caisse,
       // commande pas encore livrée). On ne la prend donc pas comme base, sinon la
       // première vente de la commande déduisait 0 (lignes identiques).
-      const existingInvoiceDeductedStock = Boolean(existingInvoiceRow) && !(
+      // Pareil pour un ticket « en attente » : il n'a encore rien sorti du stock.
+      const existingInvoiceDeductedStock = Boolean(existingInvoiceRow) && !isHeldTicket(existingInvoiceRow) && !(
         currentInvoice.order_id &&
         !existingInvoiceRow?.cash_session_id &&
         !orderWasDeliveredBefore
@@ -4691,7 +4735,13 @@ ${stockErr?.message || stockErr}`)
                 </button>
                 <button
                   onClick={async () => {
+                    if (currentInvoice.order_id) {
+                      alert('هذا طلب محفوظ من قبل، لا يحتاج إلى الانتظار.\nلحفظ التعديلات اضغط « حفظ تعديلات الطلب (بدون بيع) ».')
+                      return
+                    }
+                    if (holdingRef.current) return
                     if (currentInvoice.lines && currentInvoice.lines.length > 0) {
+                    holdingRef.current = true
                     try {
                       // Get or create general client
                       let clientId = selectedClient?.id || currentInvoice.client_id || undefined
@@ -4718,47 +4768,71 @@ ${stockErr?.message || stockErr}`)
                         }
                       }
 
-                      // Generate new invoice number to avoid conflicts
-                      const newInvoiceNumber = generateInvoiceNumber()
                       const resolvedClientName = selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name || 'عميل عام'
-                      
-                      // Save to database first
-                      const { data, error } = await supabase
-                        .from('invoices')
-                        .insert({
-                          invoice_number: newInvoiceNumber,
-                          client_id: clientId,
-                          client_name: resolvedClientName,
-                          status: 'draft',
-                          subtotal: currentInvoice.subtotal || 0,
-                          total_amount: currentInvoice.total_amount || 0,
-                          paid_amount: currentInvoice.paid_amount || 0,
-                          remaining_amount: (currentInvoice.total_amount || 0) - (currentInvoice.paid_amount || 0),
-                          invoice_date: new Date().toISOString(),
-                          due_date: new Date().toISOString(),
-                          created_at: new Date().toISOString(),
-                          payment_method: currentInvoice.payment_method || 'cash',
-                          discount_percent: currentInvoice.discount_percent || null,
-                          discount_amount: currentInvoice.discount_amount || null,
-                          order_id: null,
-                          employee_id: isEmployeeMode ? employeeIdFromAuth : null,
-                          items: currentInvoice.lines?.filter(line => !line.deleted).map(line => ({
-                            product_id: line.product_id,
-                            primary_variant_id: (line as any).primary_variant_id,
-                            unit_type: (line as any).unit_type || 'unit',
-                            product_name: line.product_name_ar,
-                            quantity: line.quantity,
-                            unit_price: line.unit_price,
-                            total: line.total
-                          }))
-                        })
-                        .select()
-                        .single()
+                      const content = {
+                        client_id: clientId,
+                        client_name: resolvedClientName,
+                        subtotal: currentInvoice.subtotal || 0,
+                        total_amount: currentInvoice.total_amount || 0,
+                        paid_amount: currentInvoice.paid_amount || 0,
+                        remaining_amount: (currentInvoice.total_amount || 0) - (currentInvoice.paid_amount || 0),
+                        payment_method: currentInvoice.payment_method || 'cash',
+                        discount_percent: currentInvoice.discount_percent || null,
+                        discount_amount: currentInvoice.discount_amount || null,
+                        items: currentInvoice.lines?.filter(line => !line.deleted).map(line => ({
+                          product_id: line.product_id,
+                          primary_variant_id: (line as any).primary_variant_id,
+                          unit_type: (line as any).unit_type || 'unit',
+                          product_name: line.product_name_ar,
+                          quantity: line.quantity,
+                          unit_price: line.unit_price,
+                          total: line.total
+                        }))
+                      }
 
-                      if (error) throw error
+                      // Ticket repris : la MÊME ligne est mise à jour. Avant, chaque
+                      // « انتظار » créait une facture de plus (même client, même montant).
+                      let held: { id: string; invoice_number: string } | null = null
+                      if (isSavedInvoiceId(currentInvoice.id)) {
+                        const { data: saved, error: savedError } = await supabase
+                          .from('invoices')
+                          .select('id, invoice_number, status, cash_session_id, order_id')
+                          .eq('id', currentInvoice.id)
+                          .maybeSingle()
+                        if (savedError) throw savedError
+                        if (saved && !isHeldTicket(saved)) {
+                          alert(`هذه الفاتورة مسجلة من قبل في المبيعات (${saved.invoice_number || ''}).\nلا يمكن وضعها في الانتظار حتى لا تتكرر. لحفظ التعديلات اضغط « تأكيد البيع »، أو « جديدة » للخروج بدون تغيير.`)
+                          return
+                        }
+                        if (saved) {
+                          const { error } = await supabase.from('invoices').update(content).eq('id', saved.id)
+                          if (error) throw error
+                          held = saved
+                        }
+                      }
+                      if (!held) {
+                        const newInvoiceNumber = generateInvoiceNumber()
+                        const { data, error } = await supabase
+                          .from('invoices')
+                          .insert({
+                            ...content,
+                            invoice_number: newInvoiceNumber,
+                            status: 'draft',
+                            invoice_date: new Date().toISOString(),
+                            due_date: new Date().toISOString(),
+                            created_at: new Date().toISOString(),
+                            order_id: null,
+                            employee_id: isEmployeeMode ? employeeIdFromAuth : null,
+                          })
+                          .select()
+                          .single()
+                        if (error) throw error
+                        held = { id: data.id, invoice_number: newInvoiceNumber }
+                      }
 
                       // Update local state - new invoice should be at the top
-                      setOnHoldInvoices([{ ...currentInvoice, status: 'draft', id: data.id, invoice_number: newInvoiceNumber }, ...onHoldInvoices])
+                      const heldTicket = { ...currentInvoice, client_id: clientId || null, client_name: resolvedClientName, status: 'draft' as const, id: held.id, invoice_number: held.invoice_number }
+                      setOnHoldInvoices(prev => [heldTicket, ...prev.filter(inv => inv.id !== heldTicket.id)])
                       setCurrentInvoice(null)
                       setInvoiceNumber('')
                       setSelectedClient(null)
@@ -4767,6 +4841,8 @@ ${stockErr?.message || stockErr}`)
                     } catch (error) {
                       console.error('Error putting invoice on hold:', error)
                       alert('❌ حدث خطأ أثناء حفظ الفاتورة في الانتظار')
+                    } finally {
+                      holdingRef.current = false
                     }
                   }
                 }}

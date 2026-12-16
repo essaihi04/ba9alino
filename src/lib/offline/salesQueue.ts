@@ -13,7 +13,7 @@
 import { supabase } from '../supabase'
 import { syncReferenceStock } from '../stockMovements'
 import { saveInvoicePaid } from '../invoiceBalance'
-import { normalizeUnitType, saleBaseFactor } from '../../utils/units'
+import { normalizeUnitType, saleBaseFactor, variantsForLine } from '../../utils/units'
 import { idbGet, idbSet } from './idb'
 import { isNetworkError } from './network'
 import { isOfflineModeOn } from './mode'
@@ -84,13 +84,13 @@ async function saleStockLines(items: any[], warehouseId: string | null) {
     if (!variants) {
       const withFactor = await supabase
         .from('product_variants')
-        .select('id, unit_type, quantity_contained, primary_variant_id, base_factor')
+        .select('id, unit_type, is_active, quantity_contained, primary_variant_id, base_factor')
         .eq('product_id', pid)
       if (withFactor.error) {
         if (isNetworkError(withFactor.error)) throw withFactor.error
         const legacy = await supabase
           .from('product_variants')
-          .select('id, unit_type, quantity_contained, primary_variant_id')
+          .select('id, unit_type, is_active, quantity_contained, primary_variant_id')
           .eq('product_id', pid)
         if (legacy.error) throw legacy.error
         variants = legacy.data || []
@@ -101,7 +101,7 @@ async function saleStockLines(items: any[], warehouseId: string | null) {
       cache.set(pid, variants)
     }
     const pvid = String(l?.primary_variant_id || '')
-    const scoped = pvid ? variants.filter((v: any) => String(v.primary_variant_id || '') === pvid) : variants
+    const scoped = variantsForLine(variants as any[], pvid)
     const factor = saleBaseFactor(normalizeUnitType(String(l?.unit_type || 'unit')), scoped as any)
     out.push({ product_id: pid, warehouse_id: warehouseId, quantity: -(qty * factor) })
   }

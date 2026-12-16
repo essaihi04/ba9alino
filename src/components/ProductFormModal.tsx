@@ -8,6 +8,7 @@ import SaleUnitsEditor from './SaleUnitsEditor'
 import TierMarginPricer from './TierMarginPricer'
 import { markProductsChanged } from '../lib/productSync'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
+import { onlyMainRows } from '../lib/productUnits'
 import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
 import { compressImage } from '../lib/imageCompress'
 
@@ -391,6 +392,7 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
           .eq('product_id', id)
           .order('is_default', { ascending: false })
         if (!vErr && variantsData) {
+          normalizedPrimary = onlyMainRows(normalizedPrimary, variantsData.filter((v) => v.is_active !== false))
           const filtered = variantsData
             .filter((v) => v.is_active !== false)
             .map((v) => ({ ...v, unit_type: normalizeUnitType(v.unit_type) }))
@@ -678,7 +680,7 @@ export default function ProductFormModal({ isOpen, mode, productId, onClose, onS
         const { data: existingPrimary } = await supabase.from('product_primary_variants').select('id').eq('product_id', productId)
         const existingIds = (existingPrimary || []).map((v: any) => v.id)
         const currentIds = normalizedPrimary.filter((v) => v.id).map((v) => v.id)
-        const toDelete = existingIds.filter((id: string) => !currentIds.includes(id))
+        const toDelete = existingIds.filter((id: string) => !currentIds.includes(id) && !variants.some((v) => v.id === id))
         if (toDelete.length > 0) {
           const { error: deactErr } = await supabase.from('product_primary_variants').update({ is_active: false, is_default: false }).in('id', toDelete)
           if (deactErr) throw deactErr

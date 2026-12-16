@@ -92,6 +92,21 @@ export const saleBaseFactor = (unitType: string | null | undefined, variants: Sa
   return 1
 }
 
+/**
+ * Unités à utiliser pour une ligne vendue : celles de sa ligne principale, sinon
+ * toutes celles du produit ; les unités arrêtées ne servent qu'en dernier.
+ */
+export const variantsForLine = <T extends { primary_variant_id?: string | null; is_active?: boolean | null; unit_type?: string | null }>(
+  variants: T[],
+  primaryVariantId?: string | null,
+): T[] => {
+  const ordered = [...variants].sort((a, b) => Number(b.is_active !== false) - Number(a.is_active !== false))
+  if (!primaryVariantId) return ordered
+  const own = ordered.filter(v => String(v.primary_variant_id || '') === String(primaryVariantId))
+  // Les siennes en premier, les autres en repli (unité absente chez elle)
+  return [...own.filter(v => v.is_active !== false), ...ordered.filter(v => !own.includes(v) && v.is_active !== false), ...ordered.filter(v => v.is_active === false)]
+}
+
 /** Nombre d'unités (pièces) contenues dans un emballage vendu. */
 export const packPieces = (unitType: string | null | undefined, variants: SaleUnitVariant[]): number => {
   const unit = normalizeUnitType(unitType)
