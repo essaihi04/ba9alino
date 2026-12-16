@@ -109,6 +109,10 @@ async function init() {
     }
   })
 
+  const btnCoffre = document.getElementById('btnCoffre')
+  btnCoffre.addEventListener('click', () => window.ba9alino.coffre.open())
+  window.ba9alino.coffre.available().then((ok) => { btnCoffre.hidden = !ok }).catch(() => {})
+
   // Initialize button state
   updateButtonState()
 }

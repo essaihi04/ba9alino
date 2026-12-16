@@ -93,7 +93,7 @@ self.addEventListener('fetch', (event) => {
     })())
     return
   }
-  if (p.startsWith('/rest/') || p.startsWith('/auth/') || p.startsWith('/storage/') || p === '/sw.js') return
+  if (p.startsWith('/rest/') || p.startsWith('/auth/') || p.startsWith('/storage/') || p.startsWith('/telecharger/') || p.startsWith('/coffre/') || p === '/sw.js') return
 
   // Pages de l'application (la page d'accueil « / » est la vitrine : pas gérée)
   if (req.mode === 'navigate') {

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <title>النسخ الاحتياطية - Ba9alino</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./coffre.css" />
+  </head>
+  <body>
+    <main>
+      <h1>🔒 النسخ الاحتياطية على هذا الحاسوب</h1>
+      <p class="hint">النسخة فيها بيانات المتجر كاملة (المنتجات، العملاء، الطلبيات، الفواتير…) بدون الصور. لا تعطها لأي شخص.</p>
+
+      <form id="keyForm" hidden>
+        <label for="key">مفتاح النسخ الاحتياطية (مرة واحدة فقط)</label>
+        <div class="row">
+          <input id="key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
+          <button class="btn primary" id="btnKey">حفظ</button>
+        </div>
+      </form>
+
+      <div class="row">
+        <button class="btn primary big" id="btnDownload">⬇ تحميل آخر نسخة</button>
+        <button class="btn big" id="btnFolder">📂 فتح مجلد النسخ</button>
+      </div>
+      <div class="progress" id="progress" hidden><div class="bar" id="bar"></div></div>
+      <p id="msg" role="status"></p>
+
+      <h2>النسخ الموجودة</h2>
+      <ul id="copies"></ul>
+      <p class="hint" dir="ltr" id="folder"></p>
+      <button class="link" id="btnForget" hidden>حذف المفتاح من هذا الحاسوب</button>
+    </main>
+    <script src="./coffre.js"></script>
+  </body>
+</html>

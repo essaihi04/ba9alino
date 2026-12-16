@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs')
 const { autoUpdater } = require('electron-updater')
 const { createClient } = require('@supabase/supabase-js')
+const { setupCoffre } = require('./coffre.cjs')
 
 const isDev = !app.isPackaged
 
@@ -234,6 +235,7 @@ app.whenReady().then(() => {
   createMainWindow()
   setupAutoUpdater()
   setupIpc()
+  setupCoffre(() => mainWindow)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()

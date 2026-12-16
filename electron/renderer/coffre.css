@@ -1,0 +1,18 @@
+main { padding: 20px; }
+h1 { font-size: 19px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 20px 0 8px; }
+[hidden] { display: none !important; }
+.hint { font-size: 12px; opacity: 0.75; line-height: 1.6; overflow-wrap: anywhere; }
+.row { display: flex; gap: 8px; margin: 12px 0; }
+.big { flex: 1; padding: 12px; font-size: 15px; font-weight: 700; }
+label { font-size: 13px; }
+input {
+  flex: 1; min-width: 0; padding: 9px 10px; border-radius: 8px; font-family: Consolas, monospace;
+  border: 1px solid rgba(255, 255, 255, 0.25); background: #0f172a; color: #e5e7eb;
+}
+#msg { min-height: 22px; font-size: 14px; font-weight: 600; }
+#msg.ok { color: #4ade80; }
+#msg.err { color: #fca5a5; }
+#copies { list-style: none; margin: 0; padding: 0; max-height: 170px; overflow-y: auto; }
+#copies li { display: flex; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 13px; }
+.link { background: none; border: 0; color: #93c5fd; cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline; }

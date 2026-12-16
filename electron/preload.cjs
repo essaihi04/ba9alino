@@ -5,6 +5,10 @@ contextBridge.exposeInMainWorld('ba9alino', {
     getVersion: () => ipcRenderer.invoke('app:getVersion'),
     getTargetUrl: () => ipcRenderer.invoke('app:getTargetUrl')
   },
+  coffre: {
+    open: () => ipcRenderer.invoke('coffre:open'),
+    available: () => ipcRenderer.invoke('coffre:available')
+  },
   updater: {
     check: () => ipcRenderer.invoke('updater:check'),
     download: () => ipcRenderer.invoke('updater:download'),
