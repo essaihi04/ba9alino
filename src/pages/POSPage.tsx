@@ -322,6 +322,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // États pour popup type de paiement
   const [showPaymentTypeModal, setShowPaymentTypeModal] = useState(false)
   const [processingSale, setProcessingSale] = useState(false)
+  // Verrou immédiat : deux clics rapides passaient avant la mise à jour de l'état
+  const processingSaleRef = useRef(false)
   const [savingOrderChanges, setSavingOrderChanges] = useState(false)
   const [addingClient, setAddingClient] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'check' | 'debt'>('cash')
@@ -3085,7 +3087,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       return
     }
 
-    if (processingSale) return
+    if (processingSale || processingSaleRef.current) return
+    processingSaleRef.current = true
     setProcessingSale(true)
     // Références fixées AVANT tout envoi : si la connexion coupe en cours de
     // route, la vente mise en attente garde les mêmes numéros (pas de doublon).
@@ -3106,6 +3109,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         await recordSaleOffline(offlineRefs)
       } finally {
         setProcessingSale(false)
+      processingSaleRef.current = false
       }
       return
     }
@@ -3710,6 +3714,7 @@ ${stockErr?.message || stockErr}`)
       alert('❌ حدث خطأ')
     } finally {
       setProcessingSale(false)
+      processingSaleRef.current = false
     }
   }
 

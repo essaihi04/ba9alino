@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Edit3, Printer, ArrowLeft, Save, Download, DollarSign, FileText, Clock, Check, X } from 'lucide-react'
 import html2canvas from 'html2canvas'
@@ -119,6 +119,8 @@ export default function InvoicePage() {
   const [order, setOrder] = useState<Order | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [savingSale, setSavingSale] = useState(false)
+  // Verrou immédiat : deux clics rapides passaient avant la mise à jour de l'état
+  const savingSaleRef = useRef(false)
   const [showPaymentConfirmModal, setShowPaymentConfirmModal] = useState(false)
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'cash' | 'cheque' | 'credit'>('cash')
   const [companyInfo, setCompanyInfo] = useState<any>(null)
@@ -562,6 +564,24 @@ export default function InvoicePage() {
     }
   }
 
+  // Une commande = une facture. Si elle en a déjà une (vente en caisse, autre
+  // poste, double clic), on propose de l'ouvrir au lieu d'en créer une deuxième.
+  const orderAlreadyInvoiced = async (): Promise<boolean> => {
+    if (editingInvoiceId || !order?.id) return false
+    const { data, error } = await supabase
+      .from('invoices')
+      .select('id, invoice_number, total_amount, status')
+      .eq('order_id', order.id)
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    const known: any = (data || []).find((inv: any) => !['cancelled', 'canceled'].includes(String(inv.status || '')))
+    if (!known) return false
+    if (confirm(`هذا الطلب له فاتورة من قبل (${known.invoice_number || ''} - ${Number(known.total_amount || 0).toFixed(2)} MAD).\nلن يتم إنشاء فاتورة ثانية. هل تريد فتح الفاتورة الموجودة؟`)) {
+      navigate(`/invoices/${known.id}/edit`)
+    }
+    return true
+  }
+
   const handleSaveInvoice = async () => {
     if (isLocked) {
       alert('هذه الفاتورة مقفلة لأن الطلب تم تسليمه وتم دفعه')
@@ -606,6 +626,7 @@ export default function InvoicePage() {
     }
     
     try {
+      if (await orderAlreadyInvoiced()) return
       const isEditMode = Boolean(editingInvoiceId)
       let paidAmount = isEditMode ? invoicePaid(loadedInvoice) : 0
       const currency = isEditMode ? (loadedInvoice?.currency || 'MAD') : 'MAD'
@@ -699,7 +720,8 @@ export default function InvoicePage() {
       alert('تم تسليم الطلب ودفعه، لا يمكن تأكيد البيع أو تعديل الفاتورة')
       return
     }
-    if (savingSale) return
+    if (savingSale || savingSaleRef.current) return
+    savingSaleRef.current = true
     setSavingSale(true)
     try {
       let resolvedClientName = invoiceData.clientInfo.name || ''
@@ -740,6 +762,7 @@ export default function InvoicePage() {
         return
       }
 
+      if (await orderAlreadyInvoiced()) return
       const isEditMode = Boolean(editingInvoiceId)
       const currency = isEditMode ? (loadedInvoice?.currency || 'MAD') : 'MAD'
       const clientId = isEditMode
@@ -1055,6 +1078,7 @@ export default function InvoicePage() {
       console.error('Error confirming sale:', error)
       alert(`حدث خطأ أثناء تأكيد البيع: ${error?.message || 'خطأ غير معروف'}`)
     } finally {
+      savingSaleRef.current = false
       setSavingSale(false)
     }
   }
