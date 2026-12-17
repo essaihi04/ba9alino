@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { ArrowLeft, Plus, Eye, Search, Phone, MapPin, DollarSign } from 'lucide-react'
+import { ArrowLeft, Plus, Eye, Search, Phone, MapPin, DollarSign, Camera } from 'lucide-react'
+import { ClientPlaceModal } from '../../components/ClientPlaceFields'
 import { searchMatches } from '../../utils/searchNormalize'
 import { goBack } from '../../lib/navigation'
 import { getTierShortLabel } from '../../utils/categoryLabels'
@@ -24,6 +25,7 @@ interface Client {
 export default function EmployeeClientsPage() {
   const navigate = useNavigate()
   const [clients, setClients] = useState<Client[]>([])
+  const [placeClient, setPlaceClient] = useState<Client | null>(null)
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
@@ -160,11 +162,21 @@ export default function EmployeeClientsPage() {
                   <Eye size={16} />
                   عرض التفاصيل
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setPlaceClient(client)}
+                  className="mt-2 w-full border-2 border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100 py-2 rounded-lg font-medium flex items-center justify-center gap-2"
+                >
+                  <Camera size={16} />
+                  موقع وصورة المحل
+                </button>
               </div>
             ))
           )}
         </div>
       </div>
+
+      {placeClient && <ClientPlaceModal client={placeClient} onClose={() => setPlaceClient(null)} />}
 
       {/* Details Modal */}
       {showDetailsModal && selectedClient && (

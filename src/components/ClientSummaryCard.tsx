@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { invoicePaid, invoiceRemaining, isBillableInvoice } from '../lib/invoiceBalance'
-import { Phone, MapPin, Plus, Wallet, X, FileText, Receipt } from 'lucide-react'
+import { Camera, Phone, MapPin, Plus, Wallet, X, FileText, Receipt } from 'lucide-react'
 import { getTierShortLabel } from '../utils/categoryLabels'
 
 // Fiche résumé d'un client pour le commercial : commandes, montants facturés,
@@ -31,6 +31,8 @@ interface Props {
   onNewOrder?: () => void
   onPayment?: () => void
   paymentLabel?: string
+  /** Position et photo de l'épicerie. */
+  onPlace?: () => void
 }
 
 const money = (n: number) => `${(Number(n) || 0).toFixed(2)} MAD`
@@ -50,7 +52,7 @@ const paymentMethodLabel = (m?: string | null) => {
 
 // Payé / reste : règle commune à tout le système (src/lib/invoiceBalance)
 
-export default function ClientSummaryCard({ client, orders, onClear, onNewOrder, onPayment, paymentLabel }: Props) {
+export default function ClientSummaryCard({ client, orders, onClear, onNewOrder, onPayment, paymentLabel, onPlace }: Props) {
   const [invoices, setInvoices] = useState<any[]>([])
   const [payments, setPayments] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -116,6 +118,11 @@ export default function ClientSummaryCard({ client, orders, onClear, onNewOrder,
               )}
               {client.subscription_tier && (
                 <span className="bg-white/20 px-2 py-0.5 rounded-full text-xs">{getTierShortLabel(client.subscription_tier)}</span>
+              )}
+              {onPlace && (
+                <button type="button" onClick={onPlace} className="flex items-center gap-1 bg-white text-orange-700 font-bold px-2 py-0.5 rounded-full text-xs">
+                  <Camera size={13} /> الموقع والصورة
+                </button>
               )}
             </div>
           </div>

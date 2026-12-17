@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { commercialClientsFilter } from '../../lib/commercialClients'
-import { ArrowLeft, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon, MessageCircle, ChevronDown, Trash2 } from 'lucide-react'
+import { ArrowLeft, Camera, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon, MessageCircle, ChevronDown, Trash2 } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch, recordMatches, searchMatches } from '../../utils/searchNormalize'
 import ListSearchInput from '../../components/ListSearchInput'
@@ -1569,6 +1569,12 @@ export default function CommercialNewOrderPage() {
                     />
                   </label>
                 )}
+                {/* Ouvre directement l'appareil photo du téléphone */}
+                <label className="flex items-center justify-center gap-2 bg-green-600 text-white font-bold text-sm rounded-lg py-2 cursor-pointer hover:bg-green-700">
+                  <Camera size={16} />
+                  {uploadingPhoto ? 'جاري الرفع...' : 'التقاط صورة'}
+                  <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhotoChange} disabled={uploadingPhoto} />
+                </label>
                 {photoError && <p className="text-xs text-red-600">{photoError}</p>}
               </div>
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
-import { Plus, Search, Edit2, Trash2, Eye, Wallet } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Eye, Wallet, MapPin, Camera } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import ClientLinkButton from '../components/ClientLinkButton'
 import GlobalPaymentModal from '../components/GlobalPaymentModal'
+import ClientPlaceFields, { ClientPlaceModal, EMPTY_CLIENT_PLACE, clientPlaceOf, hasPosition, mapsUrlOf, type ClientPlace } from '../components/ClientPlaceFields'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
 
@@ -19,7 +20,12 @@ interface Client {
   address?: string
   subscription_tier: string
   created_at?: string
+  gps_lat?: number | null
+  gps_lng?: number | null
+  shop_photo_url?: string | null
 }
+
+const samePlace = (a: ClientPlace, b: ClientPlace) => a.gps_lat === b.gps_lat && a.gps_lng === b.gps_lng && a.shop_photo_url === b.shop_photo_url
 
 export default function ClientsPage() {
   const inputPad = useInputPad()
@@ -28,6 +34,9 @@ export default function ClientsPage() {
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [showModal, setShowModal] = useState(false)
+  const [placeClient, setPlaceClient] = useState<Client | null>(null)
+  const [place, setPlace] = useState<ClientPlace>(EMPTY_CLIENT_PLACE)
+  const [placeBusy, setPlaceBusy] = useState(false)
   const [globalClient, setGlobalClient] = useState<{ id: string; name: string } | null>(null)
   const [editingClient, setEditingClient] = useState<string | null>(null)
   const [formData, setFormData] = useState({
@@ -63,14 +72,15 @@ export default function ClientsPage() {
 
   const handleAddClient = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (saving) return
+    if (saving || placeBusy) return
     setSaving(true)
     try {
       if (editingClient) {
         // Update existing client
         const { error } = await supabase
           .from('clients')
-          .update(formData)
+          // Position / photo envoyées seulement si elles ont changé ici
+          .update(samePlace(place, clientPlaceOf(clients.find(c => c.id === editingClient))) ? formData : { ...formData, ...place })
           .eq('id', editingClient)
         
         if (error) throw error
@@ -78,7 +88,7 @@ export default function ClientsPage() {
         // Add new client
         const { error } = await supabase
           .from('clients')
-          .insert([formData])
+          .insert([{ ...formData, ...place }])
         
         if (error) throw error
       }
@@ -88,6 +98,7 @@ export default function ClientsPage() {
       fetchClients()
     } catch (error) {
       console.error('Error saving client:', error)
+      alert('❌ لم يتم حفظ الزبون، حاول مرة أخرى')
     } finally {
       setSaving(false)
     }
@@ -103,6 +114,8 @@ export default function ClientsPage() {
       address: '',
       subscription_tier: 'A',
     })
+    setPlace(EMPTY_CLIENT_PLACE)
+    setPlaceBusy(false)
     setEditingClient(null)
   }
 
@@ -116,6 +129,7 @@ export default function ClientsPage() {
       address: client.address || '',
       subscription_tier: client.subscription_tier,
     })
+    setPlace(clientPlaceOf(client))
     setEditingClient(client.id)
     setShowModal(true)
   }
@@ -206,7 +220,17 @@ export default function ClientsPage() {
               <tbody>
                 {filteredClients.map((client) => (
                   <tr key={client.id} className="border-b border-gray-100 hover:bg-gray-50 transition">
-                    <td className="py-4 px-6 text-gray-800 font-medium">{client.company_name_ar}</td>
+                    <td className="py-4 px-6 text-gray-800 font-medium">
+                      <div className="flex items-center gap-2">
+                        {client.shop_photo_url && (
+                          <img src={client.shop_photo_url} alt="" loading="lazy" onClick={() => setPlaceClient(client)} className="w-10 h-10 rounded-lg object-cover border border-gray-200 cursor-pointer flex-shrink-0" />
+                        )}
+                        <span>{client.company_name_ar}</span>
+                        {hasPosition(client) && (
+                          <a href={mapsUrlOf(client)} target="_blank" rel="noreferrer" title="فتح الخريطة" className="text-blue-600"><MapPin size={16} /></a>
+                        )}
+                      </div>
+                    </td>
                     <td className="py-4 px-6 text-gray-800">{client.contact_person_name}</td>
                     <td className="py-4 px-6 text-gray-600">{client.contact_person_email}</td>
                     <td className="py-4 px-6 text-gray-600">{client.contact_person_phone}</td>
@@ -228,6 +252,14 @@ export default function ClientsPage() {
                           className="p-2 text-green-700 hover:bg-green-50 rounded-lg transition"
                         >
                           <Wallet size={18} />
+                        </button>
+                        <button
+                          type="button"
+                          title="موقع وصورة المحل"
+                          onClick={() => setPlaceClient(client)}
+                          className="p-2 text-orange-600 hover:bg-orange-50 rounded-lg transition"
+                        >
+                          <Camera size={18} />
                         </button>
                         <ClientLinkButton client={client} compact />
                         <button 
@@ -257,6 +289,14 @@ export default function ClientsPage() {
           id={globalClient.id}
           name={globalClient.name}
           onClose={() => setGlobalClient(null)}
+        />
+      )}
+
+      {placeClient && (
+        <ClientPlaceModal
+          client={placeClient}
+          onClose={() => setPlaceClient(null)}
+          onSaved={(p) => setClients(prev => prev.map(c => (c.id === placeClient.id ? { ...c, ...p } : c)))}
         />
       )}
 
@@ -389,10 +429,13 @@ export default function ClientsPage() {
                 </select>
               </div>
               
+              <ClientPlaceFields value={place} onChange={(p) => setPlace((prev) => ({ ...prev, ...p }))} onBusy={setPlaceBusy} />
+
               <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4">
                 <SubmitButton
                   type="submit"
                   loading={saving}
+                  disabled={placeBusy}
                   className="flex-1 bg-indigo-600 text-white py-2 px-3 sm:px-4 rounded-lg hover:bg-indigo-700 transition font-medium text-sm sm:text-base"
                 >
                   {editingClient ? 'تحديث' : 'إضافة'}

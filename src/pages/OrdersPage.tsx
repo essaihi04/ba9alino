@@ -15,6 +15,7 @@ import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, recordMatches, searchMatches } from '../utils/searchNormalize'
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
+import ClientPlaceFields, { ClientPlaceModal, EMPTY_CLIENT_PLACE, type ClientPlace } from '../components/ClientPlaceFields'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
 import { CLIENT_LINK_LABEL, CLIENT_LINK_SOURCE } from '../lib/clientLink'
 import { printPickingTicket as printPickingTicketShared, PickingDoc, TICKET_PAGE_STYLE, TICKET_BOX_STYLE } from '../lib/pickingTicket'
@@ -178,6 +179,9 @@ export default function OrdersPage() {
   const [showAutoFillNotification, setShowAutoFillNotification] = useState(false)
   const [newProductQuantity, setNewProductQuantity] = useState(1)
   const [stockData, setStockData] = useState<any[]>([])
+  const [newClientPlace, setNewClientPlace] = useState<ClientPlace>(EMPTY_CLIENT_PLACE)
+  const [clientPlaceBusy, setClientPlaceBusy] = useState(false)
+  const [placeClient, setPlaceClient] = useState<SummaryClient | null>(null)
   const [newClient, setNewClient] = useState({
     company_name_ar: '',
     address: '',
@@ -847,7 +851,7 @@ export default function OrdersPage() {
       return
     }
 
-    if (saving) return
+    if (saving || clientPlaceBusy) return
     setSaving(true)
     try {
       // Create client with updated fields
@@ -859,6 +863,7 @@ export default function OrdersPage() {
           city: newClient.city,
           contact_person_phone: newClient.contact_person_phone,
           subscription_tier: newClient.subscription_tier,
+          ...newClientPlace,
           is_active: true
         }])
         .select()
@@ -871,6 +876,7 @@ export default function OrdersPage() {
       setOrderData({ ...orderData, client_id: clientData.id })
       
       // Reset form and close modal
+      setNewClientPlace(EMPTY_CLIENT_PLACE)
       setNewClient({
         company_name_ar: '',
         address: '',
@@ -2454,8 +2460,10 @@ export default function OrdersPage() {
           onNewOrder={() => openCreateOrderForClient(selectedClient.id)}
           onPayment={() => navigate(`/client-tracking/${selectedClient.id}`)}
           paymentLabel="الحساب والدفعات"
+          onPlace={() => setPlaceClient(selectedClient)}
         />
       )}
+      {placeClient && <ClientPlaceModal client={placeClient} onClose={() => setPlaceClient(null)} />}
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow p-3">
@@ -3496,7 +3504,7 @@ export default function OrdersPage() {
       {/* Create Client Modal */}
       {showCreateClientModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl p-4 sm:p-6 w-full max-w-md sm:max-w-lg">
+          <div className="bg-white rounded-xl shadow-2xl p-4 sm:p-6 w-full max-w-md sm:max-w-lg max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4 sm:mb-6">
               <h2 className="text-xl sm:text-2xl font-bold text-gray-800">إنشاء عميل جديد</h2>
               <button
@@ -3575,11 +3583,14 @@ export default function OrdersPage() {
                 />
               </div>
 
+              <ClientPlaceFields value={newClientPlace} onChange={(p) => setNewClientPlace((prev) => ({ ...prev, ...p }))} onBusy={setClientPlaceBusy} />
+
               <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4">
                 <button
                   type="button"
                   onClick={() => {
                     setShowCreateClientModal(false)
+                    setNewClientPlace(EMPTY_CLIENT_PLACE)
                     setNewClient({
                       company_name_ar: '',
                       address: '',
@@ -3595,6 +3606,7 @@ export default function OrdersPage() {
                 <SubmitButton
                   type="submit"
                   loading={saving}
+                  disabled={clientPlaceBusy}
                   className="flex-1 bg-green-600 text-white py-2 px-3 sm:px-4 rounded-lg hover:bg-green-700 transition font-medium text-sm sm:text-base"
                 >
                   إنشاء العميل

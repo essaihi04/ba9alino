@@ -19,6 +19,7 @@ import { fetchOrderBalance, invoicePaid, isBillableInvoice, paymentsNet, saveInv
 import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
 import ProductUnitsModal from '../components/ProductUnitsModal'
+import ClientPlaceFields, { ClientPlaceModal, EMPTY_CLIENT_PLACE, type ClientPlace } from '../components/ClientPlaceFields'
 import {
   allowsDecimalQuantity,
   isPlainUnitName,
@@ -35,7 +36,8 @@ import { isProductCacheFresh, markProductsChanged, onProductsChanged, productsCh
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
-import { 
+import {
+  Camera, 
   Search, 
   ShoppingCart, 
   Plus, 
@@ -287,6 +289,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     country: '',
     subscription_tier: 'E',
   })
+  // Position et photo de l'épicerie : nouveau client, ou client du ticket
+  const [newClientPlace, setNewClientPlace] = useState<ClientPlace>(EMPTY_CLIENT_PLACE)
+  const [clientPlaceBusy, setClientPlaceBusy] = useState(false)
+  const [placeClient, setPlaceClient] = useState<any>(null)
   const [clientSearchQuery, setClientSearchQuery] = useState('')
   const [paymentStatus, setPaymentStatus] = useState<'paid' | 'partial' | 'credit'>('paid')
   const [paidAmount, setPaidAmount] = useState<number>(() => Number(savedTicket?.paidAmount) || 0)
@@ -2311,12 +2317,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       return
     }
 
-    if (addingClient) return
+    if (addingClient || clientPlaceBusy) return
     setAddingClient(true)
     try {
       const { data, error } = await supabase
         .from('clients')
-        .insert([clientFormData])
+        .insert([{ ...clientFormData, ...newClientPlace }])
         .select()
         .single()
 
@@ -2328,6 +2334,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       setShowClientModal(false)
       
       // Réinitialiser le formulaire
+      setNewClientPlace(EMPTY_CLIENT_PLACE)
       setClientFormData({
         company_name_ar: '',
         company_name_en: '',
@@ -4415,16 +4422,29 @@ ${stockErr?.message || stockErr}`)
             </div>
 
             {/* العميل */}
+            <div className="mb-3 flex items-stretch gap-2">
             <button
               onClick={() => {
                 setClientSearchQuery('') // Réinitialiser la recherche à l'ouverture
                 setShowClientModal(true)
               }}
-              className="mb-3 p-2 border-2 border-dashed border-gray-300 rounded-lg hover:border-green-500 transition-colors text-right text-sm w-full"
+              className="flex-1 min-w-0 p-2 border-2 border-dashed border-gray-300 rounded-lg hover:border-green-500 transition-colors text-right text-sm"
             >
               <p className="text-xs text-gray-500">العميل</p>
               <p className="font-bold text-gray-800">{currentInvoice.client_name}</p>
             </button>
+            {selectedClient?.id && selectedClient.company_name_ar !== 'عميل عام' && (
+              <button
+                type="button"
+                onClick={() => setPlaceClient(selectedClient)}
+                className="px-3 flex flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-orange-300 bg-orange-50 text-orange-700 text-[10px] font-bold hover:bg-orange-100"
+                title="موقع وصورة المحل"
+              >
+                <Camera size={18} />
+                الموقع والصورة
+              </button>
+            )}
+            </div>
 
             {/* LIGNES FACTURE - TABLEAU PROFESSIONNEL */}
             <div className="mb-2 border-b-2 border-gray-200 pb-2">
@@ -5343,10 +5363,13 @@ ${stockErr?.message || stockErr}`)
                 </select>
               </div>
               
+              <ClientPlaceFields value={newClientPlace} onChange={(p) => setNewClientPlace((prev) => ({ ...prev, ...p }))} onBusy={setClientPlaceBusy} />
+
               <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4">
                 <SubmitButton
                   type="submit"
                   loading={addingClient}
+                  disabled={clientPlaceBusy}
                   className="flex-1 bg-indigo-600 text-white py-2 px-3 sm:px-4 rounded-lg hover:bg-indigo-700 transition font-medium text-sm sm:text-base"
                 >
                   إضافة
@@ -5362,6 +5385,17 @@ ${stockErr?.message || stockErr}`)
             </form>
           </div>
         </div>
+      )}
+
+      {placeClient && (
+        <ClientPlaceModal
+          client={placeClient}
+          onClose={() => setPlaceClient(null)}
+          onSaved={(p) => {
+            setClients((prev: any[]) => prev.map(c => (c.id === placeClient.id ? { ...c, ...p } : c)))
+            setSelectedClient((prev: any) => (prev?.id === placeClient.id ? { ...prev, ...p } : prev))
+          }}
+        />
       )}
 
       {/* Modal Liste d'attente */}
