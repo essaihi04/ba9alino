@@ -1,7 +1,15 @@
 /**
- * Minimal Supabase-compatible Storage API
- * Handles uploads/downloads for product images (and other buckets)
- * Compatible with @supabase/storage-js client
+ * API de stockage des photos, compatible @supabase/storage-js.
+ * Service : ba9alino-storage (/opt/ba9alino/storage-api/server.js).
+ *
+ * - Lecture publique des images (les listes affichent leur adresse directe).
+ * - Envoi : compte connecté uniquement. La clé publique du site (sans « sub »)
+ *   est dans le code de la page : elle ne suffit pas.
+ * - Une photo existante n'est jamais remplacée, et rien n'est supprimé par
+ *   l'API : l'application n'en a pas besoin (noms toujours nouveaux).
+ *
+ * JWT_SECRET : le même que ba9alino-auth. Sans lui, les images restent
+ * visibles mais tout envoi est refusé.
  */
 const express = require('express')
 const fs = require('fs')
@@ -10,177 +18,157 @@ const crypto = require('crypto')
 const Busboy = require('busboy')
 
 const app = express()
-const PORT = 3003
-const STORAGE_ROOT = '/opt/ba9alino/storage'
+const PORT = Number(process.env.PORT) || 3003
+const STORAGE_ROOT = path.resolve(process.env.STORAGE_ROOT || '/opt/ba9alino/storage')
+const JWT_SECRET = process.env.JWT_SECRET || ''
+const MAX_BYTES = 20 * 1024 * 1024
+const UPLOAD_BUCKETS = new Set(['product-images', 'magasin', 'logos'])
+// Ni SVG ni HTML : servis depuis le domaine du site, ils pourraient exécuter du code
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.avif', '.heic', '.heif', '.bmp'])
 
-// CORS + request logger (express.json is NOT global — only applied to bucket routes below)
+app.disable('x-powered-by')
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, x-upsert, x-client-info, apikey')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
   if (req.method === 'OPTIONS') return res.sendStatus(204)
   next()
 })
 
-function ensureDir(dirPath) {
-  fs.mkdirSync(dirPath, { recursive: true })
+const fail = (res, status, error, message) => {
+  if (!res.headersSent) res.status(status).json({ statusCode: String(status), error, message })
 }
 
-// ── Upload object  POST /object/:bucket/:objectPath(.*)
-//                  PUT  /object/:bucket/:objectPath(.*)
-app.use('/object/:bucket/:objectPath(.*)', (req, res, next) => {
-  if (req.method !== 'POST' && req.method !== 'PUT') return next()
-  const bucket = req.params.bucket
-  const objectPath = req.params.objectPath
-  if (!objectPath) return res.status(400).json({ error: 'missing path' })
+/** Jeton d'un compte connecté (HS256, signé par ba9alino-auth), sinon null. */
+function readUser(req) {
+  if (!JWT_SECRET) return null
+  const parts = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').split('.')
+  if (parts.length !== 3) return null
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString())
+    if (header.alg !== 'HS256') return null
+    const expected = crypto.createHmac('sha256', JWT_SECRET).update(`${parts[0]}.${parts[1]}`).digest()
+    const given = Buffer.from(parts[2], 'base64url')
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null
+    const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString())
+    if (!(Number(claims.exp) > Date.now() / 1000)) return null
+    // Clé publique : pas de « sub ». Jeton de renouvellement : type « refresh ».
+    if (!claims.sub || claims.type === 'refresh' || claims.aud !== 'authenticated') return null
+    return claims
+  } catch {
+    return null
+  }
+}
 
-  const destFile = path.join(STORAGE_ROOT, bucket, objectPath)
-  ensureDir(path.dirname(destFile))
+/** Chemin réel du fichier, ou null s'il sort du dossier du bucket. */
+function safePath(bucket, objectPath) {
+  if (!/^[A-Za-z0-9_-]+$/.test(bucket || '')) return null
+  if (!objectPath || /[\0\\]/.test(objectPath)) return null
+  if (objectPath.split('/').some(s => s === '' || s === '.' || s === '..')) return null
+  const base = path.join(STORAGE_ROOT, bucket)
+  const file = path.resolve(base, objectPath)
+  return file.startsWith(base + path.sep) ? file : null
+}
 
-  const contentType = req.headers['content-type'] || ''
-  console.log(`[UPLOAD] ${req.method} bucket=${bucket} path=${objectPath} content-type=${contentType}`)
+// ── Lecture d'une image
+const serve = (req, res) => {
+  const file = safePath(req.params.bucket, req.params.objectPath)
+  if (!file) return fail(res, 404, 'not_found', 'Not found')
+  res.sendFile(path.relative(STORAGE_ROOT, file), { root: STORAGE_ROOT, dotfiles: 'deny' }, err => { if (err) fail(res, 404, 'not_found', 'Not found') })
+}
+app.get('/object/public/:bucket/:objectPath(.*)', serve)
+app.get('/object/authenticated/:bucket/:objectPath(.*)', serve)
 
-  const successResponse = () => {
-    const key = `${bucket}/${objectPath}`
-    console.log(`[UPLOAD OK] ${key}`)
+// ── Tout le reste demande un compte connecté
+app.use((req, res, next) => {
+  const user = readUser(req)
+  if (!user) {
+    console.warn(`[REFUS] ${req.method} sans compte connecté`)
+    return fail(res, 401, 'unauthorized', 'Connexion requise')
+  }
+  req.user = user
+  next()
+})
+
+// ── Envoi d'une photo
+const upload = (req, res) => {
+  const { bucket, objectPath } = req.params
+  const dest = safePath(bucket, objectPath)
+  if (!dest || !UPLOAD_BUCKETS.has(bucket)) return fail(res, 400, 'invalid_path', 'Chemin refusé')
+  if (!IMAGE_EXT.has(path.extname(dest).toLowerCase())) return fail(res, 415, 'invalid_type', 'Images uniquement')
+  if (fs.existsSync(dest)) return fail(res, 409, 'Duplicate', 'The resource already exists')
+
+  const dir = path.dirname(dest)
+  fs.mkdirSync(dir, { recursive: true })
+  // Écrit à part puis mis en place : jamais de photo à moitié reçue
+  const tmp = path.join(dir, `.envoi-${crypto.randomUUID()}`)
+  let done = false
+  const abort = (status, error, message) => {
+    if (done) return
+    done = true
+    fs.rm(tmp, { force: true }, () => {})
+    fail(res, status, error, message)
+  }
+  const finish = () => {
+    if (done) return
+    try {
+      fs.linkSync(tmp, dest) // échoue si le fichier existe déjà
+    } catch (e) {
+      return e.code === 'EEXIST'
+        ? abort(409, 'Duplicate', 'The resource already exists')
+        : (console.error('[ENVOI]', e.message), abort(500, 'write_error', 'Écriture impossible'))
+    }
+    done = true
+    fs.rm(tmp, { force: true }, () => {})
+    console.log(`[UPLOAD OK] ${bucket}/${objectPath} compte=${req.user.sub} org=${req.user.organization_id || '-'}`)
+    const now = new Date().toISOString()
     res.status(200).json({
-      Key: key,
-      Id: crypto.randomUUID(),
-      name: objectPath,
-      bucket_id: bucket,
-      owner: '',
-      updated_at: new Date().toISOString(),
-      created_at: new Date().toISOString(),
-      last_accessed_at: new Date().toISOString(),
+      Key: `${bucket}/${objectPath}`, Id: crypto.randomUUID(), name: objectPath, bucket_id: bucket,
+      owner: '', created_at: now, updated_at: now, last_accessed_at: now,
     })
   }
-
-  if (contentType.includes('multipart/form-data')) {
-    // supabase-js wraps files in FormData — extract the actual file bytes
-    const bb = Busboy({ headers: req.headers })
-    let writeFinished = false
-    let busboyFinished = false
-    const tryRespond = () => { if (writeFinished && busboyFinished && !res.headersSent) successResponse() }
-    bb.on('file', (_field, fileStream, _info) => {
-      const writeStream = fs.createWriteStream(destFile)
-      fileStream.pipe(writeStream)
-      writeStream.on('finish', () => { writeFinished = true; tryRespond() })
-      writeStream.on('error', (err) => { console.error('[UPLOAD] write error:', err); if (!res.headersSent) res.status(500).json({ error: err.message }) })
+  const save = (stream, tooBig) => {
+    const out = fs.createWriteStream(tmp, { flags: 'wx' })
+    out.on('error', e => { console.error('[ENVOI]', e.message); stream.resume(); abort(500, 'write_error', 'Écriture impossible') })
+    out.on('close', () => {
+      if (done) return void fs.rm(tmp, { force: true }, () => {})
+      if (tooBig()) return abort(413, 'too_large', 'Image trop lourde')
+      if (!out.bytesWritten) return abort(400, 'empty', 'Image vide')
+      finish()
     })
-    bb.on('finish', () => { busboyFinished = true; tryRespond() })
-    bb.on('error', (err) => { console.error('[UPLOAD] busboy error:', err); if (!res.headersSent) res.status(500).json({ error: err.message }) })
+    stream.on('error', () => { out.destroy(); abort(400, 'interrupted', 'Envoi interrompu') })
+    stream.pipe(out)
+  }
+  req.on('aborted', () => abort(400, 'interrupted', 'Envoi interrompu'))
+
+  if (String(req.headers['content-type'] || '').includes('multipart/form-data')) {
+    let bb
+    try {
+      bb = Busboy({ headers: req.headers, limits: { files: 1, fileSize: MAX_BYTES } })
+    } catch {
+      return abort(400, 'invalid_body', 'Envoi illisible')
+    }
+    let seen = false
+    bb.on('file', (_field, file) => { seen = true; save(file, () => file.truncated) })
+    bb.on('error', () => abort(400, 'invalid_body', 'Envoi illisible'))
+    bb.on('close', () => { if (!seen) abort(400, 'empty', 'Aucune image') })
     req.pipe(bb)
   } else {
-    // Raw binary upload (ArrayBuffer, Blob without FormData)
-    const writeStream = fs.createWriteStream(destFile)
-    req.pipe(writeStream)
-    writeStream.on('finish', successResponse)
-    writeStream.on('error', (err) => { console.error('[UPLOAD] raw write error:', err); res.status(500).json({ error: err.message }) })
+    let size = 0
+    req.on('data', c => {
+      size += c.length
+      if (size > MAX_BYTES) { abort(413, 'too_large', 'Image trop lourde'); req.destroy() }
+    })
+    save(req, () => size > MAX_BYTES)
   }
-})
+}
+app.post('/object/:bucket/:objectPath(.*)', upload)
+app.put('/object/:bucket/:objectPath(.*)', upload)
 
-// ── Delete object  DELETE /object/:bucket/*
-app.delete('/object/:bucket/:objectPath(.*)', (req, res) => {
-  const bucket = req.params.bucket
-  const objectPath = req.params.objectPath
-  const destFile = path.join(STORAGE_ROOT, bucket, objectPath)
-  try {
-    if (fs.existsSync(destFile)) fs.unlinkSync(destFile)
-    res.json([{ name: objectPath }])
-  } catch (e) {
-    res.status(500).json({ error: e.message })
-  }
-})
+// Suppression, liste des fichiers, gestion des buckets : non utilisées, refusées
+app.use((req, res) => fail(res, 403, 'forbidden', 'Opération non autorisée'))
+app.use((err, _req, res, _next) => fail(res, err.status || 500, 'error', 'Requête refusée'))
 
-// ── Serve public objects  GET /object/public/:bucket/*
-app.get('/object/public/:bucket/:objectPath(.*)', (req, res) => {
-  const bucket = req.params.bucket
-  const objectPath = req.params.objectPath
-  const filePath = path.join(STORAGE_ROOT, bucket, objectPath)
-  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Not found' })
-  res.sendFile(filePath)
-})
-
-// ── Serve authenticated objects  GET /object/authenticated/:bucket/*
-app.get('/object/authenticated/:bucket/:objectPath(.*)', (req, res) => {
-  const bucket = req.params.bucket
-  const objectPath = req.params.objectPath
-  const filePath = path.join(STORAGE_ROOT, bucket, objectPath)
-  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Not found' })
-  res.sendFile(filePath)
-})
-
-// ── List objects  POST /object/list/:bucket
-app.post('/object/list/:bucket', (req, res) => {
-  const bucket = req.params.bucket
-  const bucketDir = path.join(STORAGE_ROOT, bucket)
-  if (!fs.existsSync(bucketDir)) return res.json([])
-  const files = []
-  const walk = (dir, prefix = '') => {
-    try {
-      for (const name of fs.readdirSync(dir)) {
-        const full = path.join(dir, name)
-        const stat = fs.statSync(full)
-        if (stat.isDirectory()) walk(full, prefix + name + '/')
-        else files.push({ name: prefix + name, id: crypto.randomUUID(), updated_at: stat.mtime.toISOString(), created_at: stat.ctime.toISOString(), last_accessed_at: stat.atime.toISOString(), metadata: { size: stat.size, mimetype: 'application/octet-stream' } })
-      }
-    } catch (_) {}
-  }
-  walk(bucketDir)
-  res.json(files)
-})
-
-// ── Bucket operations (express.json only here, NOT globally)
-app.post('/bucket', express.json(), (req, res) => {
-  const { id, name, public: isPublic } = req.body || {}
-  const bucketName = id || name
-  if (!bucketName) return res.status(400).json({ error: 'bucket name required' })
-  ensureDir(path.join(STORAGE_ROOT, bucketName))
-  res.json({ name: bucketName, id: bucketName, public: isPublic || true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-})
-
-app.get('/bucket', (req, res) => {
-  const buckets = []
-  try {
-    for (const name of fs.readdirSync(STORAGE_ROOT)) {
-      const stat = fs.statSync(path.join(STORAGE_ROOT, name))
-      if (stat.isDirectory()) buckets.push({ id: name, name, public: true, created_at: stat.ctime.toISOString(), updated_at: stat.mtime.toISOString() })
-    }
-  } catch (_) {}
-  res.json(buckets)
-})
-
-app.get('/bucket/:id', (req, res) => {
-  const id = req.params.id
-  const bucketDir = path.join(STORAGE_ROOT, id)
-  if (!fs.existsSync(bucketDir)) return res.status(404).json({ error: 'Bucket not found' })
-  res.json({ id, name: id, public: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-})
-
-app.put('/bucket/:id', (req, res) => {
-  const id = req.params.id
-  ensureDir(path.join(STORAGE_ROOT, id))
-  res.json({ message: 'Successfully updated' })
-})
-
-// ── Sign URL (return direct public URL)
-app.post('/object/sign/:bucket/:objectPath(.*)', (req, res) => {
-  const bucket = req.params.bucket
-  const objectPath = req.params.objectPath
-  res.json({ signedURL: `/storage/v1/object/public/${bucket}/${objectPath}` })
-})
-
-// ── Signed upload URL
-app.post('/object/upload/sign/:bucket/:objectPath(.*)', (req, res) => {
-  const bucket = req.params.bucket
-  const objectPath = req.params.objectPath
-  res.json({ url: `/storage/v1/object/${bucket}/${objectPath}`, token: '' })
-})
-
-// Ensure product-images bucket dir exists
-ensureDir(path.join(STORAGE_ROOT, 'product-images'))
-
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Storage API running on port ${PORT}`)
-  console.log(`Storage root: ${STORAGE_ROOT}`)
-})
+if (!JWT_SECRET) console.error('JWT_SECRET absent : tous les envois seront refusés')
+app.listen(PORT, '127.0.0.1', () => console.log(`Stockage des photos : port ${PORT}, dossier ${STORAGE_ROOT}`))
