@@ -1148,6 +1148,7 @@ export default function InvoicePage() {
                             total: Number(it.total ?? Number(it.unit_price || 0) * Number(it.quantity || 0)),
                             is_gift: !!it.is_gift,
                             discount_percent: Number(it.discount_percent || 0),
+                            added_at: it.added_at || null,
                             original_unit_price: Number(it.original_unit_price ?? it.unit_price ?? 0),
                           }))
                         : invoiceData.items.map(item => ({

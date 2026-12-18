@@ -19,6 +19,8 @@ import { fetchOrderBalance, invoicePaid, isBillableInvoice, paymentsNet, saveInv
 import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 import ProductFormModal from '../components/ProductFormModal'
 import ProductUnitsModal from '../components/ProductUnitsModal'
+import ReturnFormModal from '../components/ReturnFormModal'
+import { loadReturnableInvoice, returnLineKey } from '../lib/returns'
 import ClientPlaceFields, { ClientPlaceModal, EMPTY_CLIENT_PLACE, type ClientPlace } from '../components/ClientPlaceFields'
 import {
   allowsDecimalQuantity,
@@ -136,6 +138,10 @@ interface InvoiceLine {
   // Prix saisi à la main par le caissier : ne plus le recalculer
   // automatiquement (changement de client / niveau tarifaire).
   price_locked?: boolean
+  // Jour où le produit a été mis sur la facture (affiché si la facture a été complétée plus tard)
+  added_at?: string | null
+  // Ligne déjà enregistrée avant cette modification : jamais fusionnée, retour possible
+  from_saved?: boolean
 }
 
 interface PackagingVariant {
@@ -172,6 +178,8 @@ interface Invoice {
   remaining_amount: number
   created_at: string
   validated_at?: string
+  /** Vente ou commande rouverte pour modification */
+  is_edit?: boolean
   enable_tva?: boolean
   tva_rate?: number
   total_with_tva?: number
@@ -219,6 +227,19 @@ interface CashSession {
 /** Facture déjà enregistrée sur le serveur (et non un ticket neuf). */
 const isSavedInvoiceId = (id: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''))
 /** Ticket mis en attente : ni vendu en caisse, ni lié à une commande. */
+// Date d'ajout d'une ligne : jour local et affichage court (18/12/26)
+const lineDay = (d?: string | null) => {
+  const t = d ? new Date(d) : null
+  return t && !isNaN(t.getTime()) ? `${t.getFullYear()}-${t.getMonth()}-${t.getDate()}` : ''
+}
+const shortLineDate = (d?: string | null) => {
+  const t = d ? new Date(d) : null
+  return t && !isNaN(t.getTime()) ? t.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : ''
+}
+/** Produits ajoutés à des jours différents : la date s'affiche sur chaque ligne */
+const linesHaveSeveralDays = (lines?: { added_at?: string | null; deleted?: boolean }[]) =>
+  new Set((lines || []).filter(l => !l.deleted && l.added_at).map(l => lineDay(l.added_at))).size > 1
+
 const isHeldTicket = (inv: any) => inv?.status === 'draft' && !inv?.cash_session_id && !inv?.order_id
 
 export default function POSPage({ mode = 'admin' }: POSPageProps) {
@@ -298,6 +319,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [paidAmount, setPaidAmount] = useState<number>(() => Number(savedTicket?.paidAmount) || 0)
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [showDraftsModal, setShowDraftsModal] = useState(false)
+  // Vente reprise pour modification : retour produit par produit (mêmes règles
+  // que la page Ventes). returned : quantité déjà rendue par produit + unité.
+  const [returnInfo, setReturnInfo] = useState<{ invoiceId: string; returned: Record<string, number> } | null>(null)
+  const [returnLineKeyOpen, setReturnLineKeyOpen] = useState<string | null>(null)
   const [showEditItemModal, setShowEditItemModal] = useState(false)
   const [editingItem, setEditingItem] = useState<CartItem | null>(null)
   const [editQuantity, setEditQuantity] = useState('')
@@ -478,6 +503,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             // Prix déjà convenu sur la facture/commande : ne pas le recalculer
             // si l'on change de client dans la caisse.
             price_locked: true,
+            added_at: item.added_at || data.created_at || null,
+            from_saved: true,
           }
         })
         
@@ -501,6 +528,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           order_id: data.order_id || null,
           order_number: data.order_number || null,
           status: 'draft' as const,
+          is_edit: true,
           lines: invoiceLines,
           subtotal: loadedSubtotal,
           total_amount: loadedTotal,
@@ -1509,6 +1537,51 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
   // Dernière vente de ce produit (même unité) à ce client, hors facture en cours
   // de reprise (sinon on afficherait son propre prix).
+  // Retour possible seulement pour une vente déjà enregistrée qui a sorti la
+  // marchandise (vente de caisse ou commande livrée), jamais pour une nouvelle vente.
+  const loadReturnInfo = async (invoiceId: string) => {
+    try {
+      const { invoice, lines } = await loadReturnableInvoice(invoiceId)
+      if (['draft', 'cancelled', 'canceled'].includes(String(invoice.status || ''))) return null
+      if (!invoice.cash_session_id) {
+        if (!invoice.order_id) return null
+        const { data: ord } = await supabase.from('orders').select('status').eq('id', invoice.order_id).maybeSingle()
+        if ((ord as any)?.status !== 'delivered') return null
+      }
+      const returned: Record<string, number> = {}
+      for (const l of lines) returned[l.key] = l.already_returned
+      return { invoiceId, returned, paid: invoicePaid(invoice), total: Number(invoice.total_amount || 0) }
+    } catch (e) {
+      console.warn('Retours de la vente non chargés:', e)
+      return null
+    }
+  }
+  const editedSaleId = currentInvoice?.is_edit && isSavedInvoiceId(currentInvoice.id) ? String(currentInvoice.id) : ''
+  useEffect(() => {
+    if (!editedSaleId) { setReturnInfo(null); return }
+    let cancelled = false
+    loadReturnInfo(editedSaleId).then(info => {
+      if (!cancelled) setReturnInfo(info ? { invoiceId: info.invoiceId, returned: info.returned } : null)
+    })
+    return () => { cancelled = true }
+  }, [editedSaleId])
+
+  const afterLineReturn = async (r: { returnNumber: string }) => {
+    setReturnLineKeyOpen(null)
+    const info = editedSaleId ? await loadReturnInfo(editedSaleId) : null
+    if (info) {
+      setReturnInfo({ invoiceId: info.invoiceId, returned: info.returned })
+      // Le retour a pu réduire la dette : la caisse repart du montant payé à jour
+      setCurrentInvoice(prev => {
+        if (!prev || String(prev.id) !== info.invoiceId) return prev
+        const paid = Math.min(info.paid, Number(prev.total_amount || 0))
+        setPaidAmount(paid)
+        return { ...prev, paid_amount: paid, remaining_amount: Number(prev.total_amount || 0) - paid }
+      })
+    }
+    alert(`✅ تم الإرجاع ${r.returnNumber}\nالسلعة رجعت إلى المخزون. الفاتورة نفسها لا تتغير، والإرجاع مسجل في صفحة المرتجعات.`)
+  }
+
   const lastClientSaleFor = (line: InvoiceLine) => {
     if (!selectedClient?.id || clientPriceHistory.clientId !== selectedClient.id) return null
     const hits = clientPriceHistory.byKey[clientPriceKey(line.product_id, (line as any).primary_variant_id, line.unit_type)] || []
@@ -1630,6 +1703,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           total: item.total,
           unit_type: item.unit_type || 'unit',
           pricing_tier: item.pricing_tier || undefined,
+          added_at: item.added_at || null,
           deleted: false,
           image_url: undefined
         }))
@@ -2102,6 +2176,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         } as any)
 
     const existingLine = invoice.lines.find(line =>
+      // Une ligne déjà enregistrée (vente reprise) reste telle quelle : le même
+      // produit ajouté maintenant part sur une nouvelle ligne, datée du jour.
+      !line.from_saved &&
       line.product_id === product.id &&
       line.primary_variant_id === product.primary_variant_id &&
       normalizeUnitType(line.unit_type) === chosenUnitType
@@ -2132,7 +2209,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         image_url: product.image_url,
         is_gift: false,
         discount_percent: 0,
-        original_unit_price: unitPrice
+        original_unit_price: unitPrice,
+        added_at: new Date().toISOString(),
       }
       invoice.lines.push(newLine)
     }
@@ -2795,7 +2873,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       line_total: Number(line.total || 0),
       variant_id: (line as any).primary_variant_id || null,
       unit_type: normalizeUnitType((line as any).unit_type || 'unit'),
-      created_at: new Date().toISOString(),
+      // Date d'ajout du produit conservée (relue à la prochaine modification)
+      created_at: (line as any).added_at || new Date().toISOString(),
     }))
 
     let { error: insertOrderItemsError } = await supabase
@@ -2909,7 +2988,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             total: line.total,
             discount_percent: line.discount_percent || 0,
             is_gift: !!line.is_gift,
-            original_unit_price: line.original_unit_price || line.unit_price
+            original_unit_price: line.original_unit_price || line.unit_price,
+            added_at: line.added_at || null
           }))
           const invoiceAttempts: any[] = [
             { items, subtotal: nextSubtotal, total_amount: nextTotal, discount_amount: nextDiscount, remaining_amount: Math.max(0, nextTotal - paid) },
@@ -3030,7 +3110,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         total: line.total,
         discount_percent: line.discount_percent || 0,
         is_gift: !!line.is_gift,
-        original_unit_price: line.original_unit_price || line.unit_price
+        original_unit_price: line.original_unit_price || line.unit_price,
+        added_at: line.added_at || null
       })),
     }
     const payment = paid > 0 ? {
@@ -3300,7 +3381,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           total: line.total,
           discount_percent: line.discount_percent || 0,
           is_gift: !!line.is_gift,
-          original_unit_price: line.original_unit_price || line.unit_price
+          original_unit_price: line.original_unit_price || line.unit_price,
+          added_at: line.added_at || null
         }))
       })
 
@@ -3732,6 +3814,9 @@ ${stockErr?.message || stockErr}`)
     // Créer le contenu HTML selon le type
     let printContent = ''
     
+    // Facture complétée un autre jour : chaque produit porte sa date
+    const showLineDates = linesHaveSeveralDays(confirmedInvoice.lines)
+
     if (type === 'invoice') {
       // Facture A4 - Format complet
       printContent = `
@@ -3769,7 +3854,7 @@ ${stockErr?.message || stockErr}`)
                 <tr style="border: 1px solid black;">
                   <td style="border: 1px solid black; padding: 8px; text-align: center;">${line.quantity}</td>
                   <td style="border: 1px solid black; padding: 8px; text-align: center;">pièce</td>
-                  <td style="border: 1px solid black; padding: 8px; text-align: right;">${line.product_name_ar}</td>
+                  <td style="border: 1px solid black; padding: 8px; text-align: right;">${line.product_name_ar}${showLineDates && line.added_at ? `<div style="font-size: 11px;">${shortLineDate(line.added_at)}</div>` : ''}</td>
                   <td style="border: 1px solid black; padding: 8px; text-align: left;">${(line.unit_price || 0).toFixed(2)} MAD</td>
                   <td style="border: 1px solid black; padding: 8px; text-align: left; font-weight: bold;">${(line.total || 0).toFixed(2)} MAD</td>
                 </tr>
@@ -3876,7 +3961,7 @@ ${stockErr?.message || stockErr}`)
                 <tr>
                   <td style="${cell} text-align: center;">${qty(line.quantity)}</td>
                   <td style="${cell} text-align: center; font-size: 10px;">${esc(unitLabel((line as any).unit_type))}</td>
-                  <td style="${cell} text-align: right; font-size: ${String(line.product_name_ar || '').length > 30 ? 9 : String(line.product_name_ar || '').length > 20 ? 10 : 11.5}px;">${esc(line.product_name_ar)}</td>
+                  <td style="${cell} text-align: right; font-size: ${String(line.product_name_ar || '').length > 30 ? 9 : String(line.product_name_ar || '').length > 20 ? 10 : 11.5}px;">${esc(line.product_name_ar)}${showLineDates && line.added_at ? `<div style="font-size: 9px; font-weight: normal;">${shortLineDate(line.added_at)}</div>` : ''}</td>
                   <td style="${cell} text-align: center;">${num(line.unit_price)}</td>
                   <td style="${cell} text-align: center;">${num(line.total)}</td>
                 </tr>
@@ -4552,6 +4637,37 @@ ${stockErr?.message || stockErr}`)
                                   {unitLabel(line.unit_type)}
                                 </span>
                               )}
+                              {/* Date du produit : vente reprise, ou produits de jours différents */}
+                              {line.added_at && (currentInvoice.is_edit || linesHaveSeveralDays(currentInvoice.lines)) && (
+                                <span className={`text-[9px] font-bold rounded px-1.5 py-0.5 border ${
+                                  currentInvoice.is_edit && !line.from_saved
+                                    ? 'text-emerald-800 bg-emerald-100 border-emerald-300'
+                                    : 'text-gray-600 bg-white border-gray-300'
+                                }`}>
+                                  {currentInvoice.is_edit && !line.from_saved ? 'جديد · ' : ''}{shortLineDate(line.added_at)}
+                                </span>
+                              )}
+                              {returnInfo && line.from_saved && !line.deleted && !line.is_gift && (() => {
+                                const k = returnLineKey(line)
+                                const back = returnInfo.returned[k] || 0
+                                return (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setReturnLineKeyOpen(k)}
+                                      className="px-1.5 py-0.5 rounded text-[9px] font-bold border bg-orange-50 text-orange-700 border-orange-300 hover:bg-orange-100"
+                                      title="إرجاع هذا المنتوج (يرجع إلى المخزون)"
+                                    >
+                                      إرجاع
+                                    </button>
+                                    {back > 0 && (
+                                      <span className="text-[9px] font-bold text-orange-800 bg-orange-100 border border-orange-300 rounded px-1.5 py-0.5">
+                                        مرتجع {Number(back.toFixed(3))}
+                                      </span>
+                                    )}
+                                  </>
+                                )
+                              })()}
                             </div>
                             {/* Dernier prix vendu à ce client pour ce produit : un clic l'applique */}
                             {!line.deleted && !line.is_gift && (() => {
@@ -4811,7 +4927,8 @@ ${stockErr?.message || stockErr}`)
                           product_name: line.product_name_ar,
                           quantity: line.quantity,
                           unit_price: line.unit_price,
-                          total: line.total
+                          total: line.total,
+                          added_at: line.added_at || null
                         }))
                       }
 
@@ -5387,6 +5504,17 @@ ${stockErr?.message || stockErr}`)
         </div>
       )}
 
+      {returnInfo && returnLineKeyOpen && (
+        <ReturnFormModal
+          invoiceId={returnInfo.invoiceId}
+          onlyKey={returnLineKeyOpen}
+          source="pos"
+          cashSessionId={cashSession?.id || null}
+          onClose={() => setReturnLineKeyOpen(null)}
+          onDone={afterLineReturn}
+        />
+      )}
+
       {placeClient && (
         <ClientPlaceModal
           client={placeClient}
@@ -5626,7 +5754,7 @@ ${stockErr?.message || stockErr}`)
                       <tr key={line.id} className="border border-gray-800">
                         <td className="border border-gray-800 py-3 px-4 text-center text-gray-700">{line.quantity}</td>
                         <td className="border border-gray-800 py-3 px-4 text-center text-gray-700">pièce</td>
-                        <td className="border border-gray-800 py-3 px-4 text-right font-medium text-gray-800">{line.product_name_ar}</td>
+                        <td className="border border-gray-800 py-3 px-4 text-right font-medium text-gray-800">{line.product_name_ar}{line.added_at && linesHaveSeveralDays(currentInvoice?.lines) && <div className="text-xs text-gray-500">{shortLineDate(line.added_at)}</div>}</td>
                         <td className="border border-gray-800 py-3 px-4 text-left text-gray-700">{(line.unit_price || 0).toFixed(2)} MAD</td>
                         <td className="border border-gray-800 py-3 px-4 text-left font-bold text-gray-800">{(line.total || 0).toFixed(2)} MAD</td>
                       </tr>
@@ -5810,7 +5938,7 @@ ${stockErr?.message || stockErr}`)
                         <tr key={line.id} className="border-b hover:bg-gray-50">
                           <td className="py-3 px-4 text-center text-gray-700">{line.quantity}</td>
                           <td className="py-3 px-4 text-center text-gray-700">pièce</td>
-                          <td className="py-3 px-4 font-medium text-gray-800">{line.product_name_ar}</td>
+                          <td className="py-3 px-4 font-medium text-gray-800">{line.product_name_ar}{line.added_at && linesHaveSeveralDays(confirmedInvoice.lines) && <div className="text-xs text-gray-500">{shortLineDate(line.added_at)}</div>}</td>
                           <td className="py-3 px-4 text-left text-gray-700">{(line.unit_price || 0).toFixed(2)} MAD</td>
                           <td className="py-3 px-4 text-left font-semibold text-gray-800">{(line.total || 0).toFixed(2)} MAD</td>
                         </tr>

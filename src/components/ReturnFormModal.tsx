@@ -22,6 +22,8 @@ export default function ReturnFormModal(props: {
   requestOnly?: boolean
   /** Limite la recherche aux ventes de ces clients (commercial) */
   clientIds?: string[]
+  /** Caisse, vente reprise : n'afficher que ce produit (clé returnLineKey) */
+  onlyKey?: string | null
   onClose: () => void
   onDone: (result: { returnId: string; returnNumber: string; refundMode: RefundMode; creditAmount: number; clientId: string | null; status: string }) => void
 }) {
@@ -84,9 +86,14 @@ export default function ReturnFormModal(props: {
     return () => { cancelled = true }
   }, [invoiceId])
 
-  const chosen = useMemo(() => (data?.lines || [])
+  // Produit choisi depuis une ligne de la caisse ; « كل المنتجات » montre tout
+  const [showAll, setShowAll] = useState(false)
+  const keyFound = !!props.onlyKey && (data?.lines || []).some(l => l.key === props.onlyKey)
+  const shownLines = (data?.lines || []).filter(l => showAll || !keyFound || l.key === props.onlyKey)
+
+  const chosen = useMemo(() => shownLines
     .map(l => ({ ...l, quantity: Math.min(l.max, Math.max(0, Number(qty[l.key]) || 0)) }))
-    .filter(l => l.quantity > 0), [data, qty])
+    .filter(l => l.quantity > 0), [shownLines, qty])
   const total = Math.round(chosen.reduce((s, l) => s + l.quantity * l.unit_price, 0) * 100) / 100
   const debtPart = Math.min(total, data?.remaining || 0)
   const rest = Math.round((total - debtPart) * 100) / 100
@@ -196,7 +203,7 @@ export default function ReturnFormModal(props: {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.lines.map(l => (
+                    {shownLines.map(l => (
                       <tr key={l.key} className="border-t">
                         <td className="px-2 py-2">
                           <div className="font-semibold text-gray-800">{l.product_name}</div>
@@ -235,6 +242,15 @@ export default function ReturnFormModal(props: {
                   </tbody>
                 </table>
               </div>
+
+              {props.onlyKey && !keyFound && (
+                <div className="text-xs font-bold text-amber-700">هذا المنتوج غير موجود في الفاتورة المسجلة، هذه كل منتجاتها.</div>
+              )}
+              {keyFound && !showAll && data.lines.length > 1 && (
+                <button type="button" onClick={() => setShowAll(true)} className="text-sm font-bold text-orange-700 hover:underline">
+                  عرض كل منتجات الفاتورة ({data.lines.length})
+                </button>
+              )}
 
               <input
                 value={reason}

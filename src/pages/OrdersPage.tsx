@@ -2126,7 +2126,8 @@ export default function OrdersPage() {
           customPrice: Number(item.unit_price || 0),
           image_url: item.product?.image_url,
           total: Number(item.line_total || 0),
-          unit_type: (item as any).unit_type || 'unit'
+          unit_type: (item as any).unit_type || 'unit',
+          added_at: (item as any).created_at || null
         }))
       }
 

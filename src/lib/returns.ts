@@ -68,7 +68,7 @@ export const RETURN_EVENT_LABELS: Record<string, string> = {
 }
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
-const lineKey = (l: { product_id: string; primary_variant_id?: string | null; unit_type?: string | null }) =>
+export const returnLineKey = (l: { product_id: string; primary_variant_id?: string | null; unit_type?: string | null }) =>
   `${l.product_id}|${l.primary_variant_id || ''}|${normalizeUnitType(l.unit_type || 'unit')}`
 
 // ─── Qui fait l'action (traçabilité) ─────────────────────────────────────
@@ -133,7 +133,7 @@ async function nextReturnNumber(): Promise<string> {
 export async function loadReturnableInvoice(invoiceId: string) {
   const { data: inv, error } = await supabase
     .from('invoices')
-    .select('id, invoice_number, order_id, client_id, client_name, warehouse_id, status, total_amount, paid_amount, amount_paid, payment_method, created_at, invoice_date, items, clients(company_name_ar), payments(amount, status, order_id)')
+    .select('id, invoice_number, order_id, client_id, client_name, warehouse_id, cash_session_id, status, total_amount, paid_amount, amount_paid, payment_method, created_at, invoice_date, items, clients(company_name_ar), payments(amount, status, order_id)')
     .eq('id', invoiceId)
     .maybeSingle()
   if (error) throw error
@@ -149,7 +149,7 @@ export async function loadReturnableInvoice(invoiceId: string) {
   const returned = new Map<string, number>()
   for (const r of (prev || []) as any[]) {
     for (const it of (Array.isArray(r.items) ? r.items : []) as any[]) {
-      const k = lineKey(it)
+      const k = returnLineKey(it)
       returned.set(k, (returned.get(k) || 0) + (Number(it.quantity) || 0))
     }
   }
@@ -161,7 +161,7 @@ export async function loadReturnableInvoice(invoiceId: string) {
     const qty = Number(it.quantity) || 0
     if (qty <= 0) continue
     const total = Number(it.total ?? it.line_total ?? 0) || qty * (Number(it.unit_price) || 0)
-    const k = lineKey(it)
+    const k = returnLineKey(it)
     const cur = sold.get(k)
     if (cur) {
       cur.sold += qty
@@ -252,7 +252,7 @@ export async function createReturn(params: {
   const { invoice, lines: returnable } = await loadReturnableInvoice(params.invoiceId)
   const byKey = new Map(returnable.map(l => [l.key, l]))
   for (const l of lines) {
-    const r = byKey.get(lineKey(l))
+    const r = byKey.get(returnLineKey(l))
     if (!r) throw new Error(`${l.product_name} : غير موجود في هذه الفاتورة`)
     if (Number(l.quantity) > r.max + 1e-9) throw new Error(`${l.product_name} : أقصى كمية قابلة للإرجاع ${r.max}`)
   }

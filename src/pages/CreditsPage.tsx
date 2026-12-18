@@ -400,6 +400,7 @@ export default function CreditsPage() {
       is_gift: !!item.is_gift,
       discount_percent: Number(item.discount_percent || 0),
       original_unit_price: Number(item.original_unit_price ?? item.unit_price ?? 0),
+      added_at: item.added_at || null,
       total: Number(item.total || item.line_total || 0)
     }))
 
