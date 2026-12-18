@@ -3941,19 +3941,19 @@ ${stockErr?.message || stockErr}`)
 
           <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; border: 1px solid #000;">
             <colgroup>
-              <col style="width: 11%;" />
+              <col style="width: 12%;" />
               <col style="width: 13%;" />
               <col style="width: 38%;" />
-              <col style="width: 16%;" />
+              <col style="width: 15%;" />
               <col style="width: 22%;" />
             </colgroup>
             <thead>
               <tr>
-                <th style="${cell} text-align: center;">الكمية</th>
-                <th style="${cell} text-align: center;">الوحدة</th>
-                <th style="${cell} text-align: center;">السلعة</th>
-                <th style="${cell} text-align: center;">السعر</th>
-                <th style="${cell} text-align: center;">المجموع</th>
+                <th style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; font-size: 10.5px;">الكمية</th>
+                <th style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; font-size: 10.5px;">الوحدة</th>
+                <th style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; font-size: 10.5px;">السلعة</th>
+                <th style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; font-size: 10.5px;">السعر</th>
+                <th style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; font-size: 10.5px;">المجموع</th>
               </tr>
             </thead>
             <tbody>
