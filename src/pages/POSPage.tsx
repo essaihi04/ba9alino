@@ -3915,6 +3915,13 @@ ${stockErr?.message || stockErr}`)
       const qty = (v: any) => String(Number(Number(v || 0).toFixed(3)))
       const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'
       const cell = `border: 1px solid #000; padding: 3px 2px; ${one}`
+      // Montants : jamais coupés. Écrits de gauche à droite, police réduite
+      // selon la longueur (1050.00 tient dans la colonne).
+      const money = (v: any) => {
+        const t = num(v)
+        const size = t.length >= 8 ? 9.5 : t.length >= 7 ? 10.5 : 11.5
+        return `<td style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; direction: ltr; font-size: ${size}px; letter-spacing: -0.2px;">${t}</td>`
+      }
       const row = (label: string, value: string, extra = '') => `
             <div style="display: flex; justify-content: space-between; gap: 2mm; ${extra}">
               <div style="${one} flex: 0 0 auto;">${label}</div>
@@ -3941,11 +3948,11 @@ ${stockErr?.message || stockErr}`)
 
           <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; border: 1px solid #000;">
             <colgroup>
+              <col style="width: 10%;" />
               <col style="width: 12%;" />
-              <col style="width: 13%;" />
-              <col style="width: 38%;" />
-              <col style="width: 15%;" />
-              <col style="width: 22%;" />
+              <col style="width: 36%;" />
+              <col style="width: 19%;" />
+              <col style="width: 23%;" />
             </colgroup>
             <thead>
               <tr>
@@ -3962,8 +3969,8 @@ ${stockErr?.message || stockErr}`)
                   <td style="${cell} text-align: center;">${qty(line.quantity)}</td>
                   <td style="${cell} text-align: center; font-size: 10px;">${esc(unitLabel((line as any).unit_type))}</td>
                   <td style="${cell} text-align: right; font-size: ${String(line.product_name_ar || '').length > 30 ? 9 : String(line.product_name_ar || '').length > 20 ? 10 : 11.5}px;">${esc(line.product_name_ar)}${showLineDates && line.added_at ? `<div style="font-size: 9px; font-weight: normal;">${shortLineDate(line.added_at)}</div>` : ''}</td>
-                  <td style="${cell} text-align: center;">${num(line.unit_price)}</td>
-                  <td style="${cell} text-align: center;">${num(line.total)}</td>
+                  ${money(line.unit_price)}
+                  ${money(line.total)}
                 </tr>
               `).join('')}
             </tbody>
