@@ -251,10 +251,21 @@ export default function ProductUnitsModal({ isOpen, productId, onClose, onSaved 
     const content = isPackUnit(unit) ? Number(existing?.quantity_contained) > 1 ? Number(existing!.quantity_contained) : 0 : 0
     setBuyContent(content)
     const target = baseForPurchase(unit, base)
-    // Acheté au kilo mais déjà vendu à la pièce : la pièce reste (avant, elle
-    // était transformée en kilo, une de plus à chaque clic).
-    const keepPiece = isBulkUnit(target) && rows.some(r => normalizeUnitType(r.unit_type) === 'unit' && r.id)
-    setRows(prev => ensurePackRow(keepPiece ? prev : setBaseUnit(prev, target), unit, content))
+    // Acheté au kilo et vendu à la pièce dont on connaît le poids (200غ…) : la
+    // pièce reste et le kilo est ajouté à côté. Sans poids connu, la pièce n'a
+    // pas de sens pour un produit acheté au kilo : le kilo devient l'unité de
+    // vente (avant, la pièce restait sélectionnée).
+    const keepPiece = isBulkUnit(target) && base === 'unit' && pieceWeight > 0
+      && rows.some(r => normalizeUnitType(r.unit_type) === 'unit')
+    const saleRows = (prev: Row[]): Row[] => {
+      // Kilo déjà parmi les unités de vente : on n'y touche pas.
+      if (isBulkUnit(target) && prev.some(r => normalizeUnitType(r.unit_type) === target)) return prev
+      if (!keepPiece) return setBaseUnit(prev, target)
+      const kilo = newSaleUnitRow(target) as Row
+      Object.assign(kilo, scalePrices(basePrices, 1 / pieceWeight), { base_factor: Number((baseFactor / pieceWeight).toFixed(6)) })
+      return sortRows([...prev, kilo])
+    }
+    setRows(prev => ensurePackRow(saleRows(prev), unit, content))
   }
 
   const changeBuyContent = (n: number) => {
