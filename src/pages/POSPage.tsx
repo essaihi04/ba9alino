@@ -3908,13 +3908,19 @@ ${stockErr?.message || stockErr}`)
       const debtAmount = remaining > 0 ? remaining : 0
 
       // Mise en page du ticket 80 mm (zone imprimable réelle ≈ 72 mm) : tout
-      // tient dans le cadre, sur une seule ligne (pas de retour à la ligne),
+      // tient dans le cadre, sur une seule ligne (sauf le nom du produit, qui
+      // passe à la ligne entre deux mots s'il est trop long),
       // tableau à la manière du bon papier : الكمية | الوحدة | السلعة | السعر | المجموع.
       const esc = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       const num = (v: any) => Number(v || 0).toFixed(2)
       const qty = (v: any) => String(Number(Number(v || 0).toFixed(3)))
       const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'
       const cell = `border: 1px solid #000; padding: 3px 2px; ${one}`
+      // Nom du produit : jamais coupé par « … ». S'il ne tient pas, il passe à
+      // la ligne suivante, toujours entre deux mots (un mot n'est jamais coupé).
+      // Seul un mot plus large que toute la colonne est découpé, pour ne pas
+      // déborder sur le prix ni perdre de lettres.
+      const nameCell = 'border: 1px solid #000; padding: 3px 2px; text-align: right; white-space: normal; word-break: normal; overflow-wrap: anywhere; hyphens: none; line-height: 1.25; vertical-align: middle;'
       // Montants : jamais coupés. Écrits de gauche à droite, police réduite
       // selon la longueur (1050.00 tient dans la colonne).
       const money = (v: any) => {
@@ -3968,7 +3974,7 @@ ${stockErr?.message || stockErr}`)
                 <tr>
                   <td style="${cell} text-align: center;">${qty(line.quantity)}</td>
                   <td style="${cell} text-align: center; font-size: 10px;">${esc(unitLabel((line as any).unit_type))}</td>
-                  <td style="${cell} text-align: right; font-size: ${String(line.product_name_ar || '').length > 30 ? 9 : String(line.product_name_ar || '').length > 20 ? 10 : 11.5}px;">${esc(line.product_name_ar)}${showLineDates && line.added_at ? `<div style="font-size: 9px; font-weight: normal;">${shortLineDate(line.added_at)}</div>` : ''}</td>
+                  <td style="${nameCell} font-size: ${String(line.product_name_ar || '').length > 30 ? 10.5 : 11.5}px;">${esc(line.product_name_ar)}${showLineDates && line.added_at ? `<div style="font-size: 9px; font-weight: normal;">${shortLineDate(line.added_at)}</div>` : ''}</td>
                   ${money(line.unit_price)}
                   ${money(line.total)}
                 </tr>
