@@ -84,7 +84,8 @@ export async function printPickingTicket(
     for (const d of list) {
       for (const it of d.items) {
         const qty = Number(it.quantity) || 0
-        if (!qty) continue
+        // Quantité négative = retour du client : rien à préparer
+        if (!(qty > 0)) continue
         const name = it.name
         const unit = normalizeUnitType(it.unit_type || 'unit')
         const vs = (it.product_id && variantsByProduct.get(it.product_id)) || []

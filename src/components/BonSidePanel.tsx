@@ -290,14 +290,15 @@ export default function BonSidePanel({ kind, id, onClose, onPrev, onNext, positi
                       <tr key={idx} className="border-t">
                         <td className="px-2 py-1.5">
                           <span className="text-gray-800">{l.name}</span>
+                          {l.quantity < 0 && <span className="text-[10px] font-bold text-orange-700 bg-orange-100 border border-orange-300 rounded px-1 mr-1">مرتجع</span>}
                           {l.isGift && <Gift size={12} className="inline mr-1 text-pink-500" />}
                           {l.discountPercent > 0 && <span className="text-[10px] text-orange-600 mr-1">-{l.discountPercent}%</span>}
                         </td>
                         <td className="px-2 py-1.5 text-center whitespace-nowrap">
-                          {l.quantity} <span className="text-[11px] text-gray-500">{unitLabel(l.unitType)}</span>
+                          <span dir="ltr">{l.quantity}</span> <span className="text-[11px] text-gray-500">{unitLabel(l.unitType)}</span>
                         </td>
                         <td className="px-2 py-1.5 text-center whitespace-nowrap">{l.unitPrice.toFixed(2)}</td>
-                        <td className="px-2 py-1.5 text-left font-semibold whitespace-nowrap">{l.total.toFixed(2)}</td>
+                        <td className="px-2 py-1.5 text-left font-semibold whitespace-nowrap" dir="ltr">{l.total.toFixed(2)}</td>
                       </tr>
                     ))}
                   </tbody>

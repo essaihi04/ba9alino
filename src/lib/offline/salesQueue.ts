@@ -12,6 +12,7 @@
 
 import { supabase } from '../supabase'
 import { syncReferenceStock } from '../stockMovements'
+import { syncTicketReturn } from '../returns'
 import { saveInvoicePaid } from '../invoiceBalance'
 import { normalizeUnitType, saleBaseFactor, variantsForLine } from '../../utils/units'
 import { idbGet, idbSet } from './idb'
@@ -165,6 +166,16 @@ async function pushSale(sale: OfflineSale) {
     baseline: [],
     note: `${sale.invoice.invoice_number} (hors ligne)`,
   })
+
+  // 5. Lignes « مرتجع » du ticket : page المرتجعات et journal
+  if ((sale.invoice.items || []).some((it: any) => Number(it?.quantity) < 0)) {
+    try {
+      await syncTicketReturn(String(invoiceId))
+    } catch (e) {
+      if (isNetworkError(e)) throw e
+      console.warn('[offline] retour du ticket non inscrit', e)
+    }
+  }
 }
 
 let syncing = false

@@ -167,6 +167,7 @@ function Stat({ label, value, color }: { label: string; value: number; color: st
 
 export function settlementText(r: any) {
   if (r.status === 'pending') return 'في انتظار القبول'
+  if (r.settlement === 'ticket') return `خصم داخل الفاتورة ${money(r.total_amount)}`
   const parts: string[] = []
   if (Number(r.debt_amount) > 0) parts.push(`دين −${money(r.debt_amount)}`)
   if (Number(r.cash_amount) > 0) parts.push(`نقدا ${money(r.cash_amount)}`)
@@ -258,6 +259,7 @@ function ReturnDetail({ ret, onClose, onChanged }: { ret: any; onClose: () => vo
               <div className="font-bold text-green-800 mb-1">التسوية</div>
               <div>{settlementText(ret)}</div>
               <div className="text-gray-600 mt-1">السلعة رجعت إلى المخزون.</div>
+              {ret.settlement === 'ticket' && <div className="text-gray-600">للإلغاء : عدّل الفاتورة في الكايس واحذف سطر المرتجع.</div>}
             </div>
           )}
 
@@ -302,7 +304,7 @@ function ReturnDetail({ ret, onClose, onChanged }: { ret: any; onClose: () => vo
               </button>
             </>
           )}
-          {ret.status === 'validated' && (
+          {ret.status === 'validated' && ret.settlement !== 'ticket' && (
             <button disabled={busy} onClick={() => {
               const r = askReason(`إلغاء الإرجاع ${ret.return_number} ؟\nسيتم إرجاع المخزون والدين والرصيد كما كانت.\nسبب الإلغاء :`)
               if (r !== null) run(() => cancelReturn(ret.id, r))

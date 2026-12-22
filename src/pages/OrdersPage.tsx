@@ -1912,7 +1912,7 @@ export default function OrdersPage() {
     try {
       const items = await loadOrderItemsForAction(order)
       const total = Number(order.final_amount || order.total_amount || 0)
-      const totalQty = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
+      const totalQty = items.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0)
       const createdAt = new Date(order.order_date || new Date().toISOString())
 
       const printWindow = window.open('', '_blank', 'width=420,height=900')
@@ -1985,10 +1985,10 @@ export default function OrdersPage() {
                 <tbody>
                   ${items.map((item: any) => `
                     <tr>
-                      <td style="${cell}">${Number(item.quantity || 0)}</td>
+                      <td style="${cell} direction: ltr;">${Number(item.quantity || 0)}</td>
                       <td style="${cell}">${unitLabel(item.unit_type)}</td>
                       <td style="${cell}">${Number(item.unit_price || 0).toFixed(2)}</td>
-                      <td style="${cell}">${getOrderItemDisplayName(item)}</td>
+                      <td style="${cell}">${getOrderItemDisplayName(item)}${Number(item.quantity) < 0 ? ' <b>(مرتجع)</b>' : ''}</td>
                       <td style="${cell} text-align: left;">${Number(item.line_total || 0).toFixed(2)}</td>
                     </tr>
                   `).join('')}
@@ -2762,6 +2762,7 @@ export default function OrdersPage() {
                           <div>
                             <p className="font-medium">
                               {item.product_name_ar || item.product?.name_ar || 'Produit sans nom'}
+                              {Number(item.quantity) < 0 && <span className="text-xs font-bold text-orange-700 mr-1">(مرتجع)</span>}
                             </p>
                             <p className="text-sm text-gray-500">
                               {item.product_sku || item.product?.sku}
@@ -2778,7 +2779,7 @@ export default function OrdersPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-2 text-center">{item.quantity}</td>
+                        <td className="px-4 py-2 text-center" dir="ltr">{item.quantity}</td>
                         <td className="px-4 py-2 text-right">{(item.unit_price || 0).toFixed(2)}</td>
                         <td className="px-4 py-2 text-right font-medium">
                           {(item.line_total || 0).toFixed(2)}

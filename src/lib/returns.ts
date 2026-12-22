@@ -61,6 +61,7 @@ export const RETURN_EVENT_LABELS: Record<string, string> = {
   credit: 'رصيد للزبون (avoir)',
   refused: 'رفض الطلب',
   cancelled: 'إلغاء الإرجاع',
+  updated: 'تعديل الإرجاع',
   stock_reverted: 'إلغاء رجوع السلعة',
   debt_reverted: 'إرجاع الدين',
   cash_reverted: 'إلغاء الاسترجاع النقدي',
@@ -141,13 +142,15 @@ export async function loadReturnableInvoice(invoiceId: string) {
 
   const { data: prev, error: prevErr } = await supabase
     .from('returns')
-    .select('id, status, items')
+    .select('id, status, items, settlement')
     .eq('invoice_id', invoiceId)
     .in('status', ['pending', 'validated'])
   if (prevErr) throw prevErr
 
   const returned = new Map<string, number>()
   for (const r of (prev || []) as any[]) {
+    // Lignes « مرتجع » du ticket : rendues EN PLUS, pas prises sur ses propres ventes
+    if (r.settlement === 'ticket') continue
     for (const it of (Array.isArray(r.items) ? r.items : []) as any[]) {
       const k = returnLineKey(it)
       returned.set(k, (returned.get(k) || 0) + (Number(it.quantity) || 0))
@@ -427,6 +430,8 @@ export async function cancelReturn(returnId: string, reason: string) {
   if (!r) throw new Error('الإرجاع غير موجود')
   if (r.status === 'pending') return refuseReturn(returnId, reason)
   if (r.status !== 'validated') throw new Error('لا يمكن إلغاء هذا الإرجاع')
+  // Retour saisi dans un ticket : stock et montant sont dans la facture elle-même
+  if (r.settlement === 'ticket') throw new Error(`هذا المرتجع سطر في الفاتورة ${r.invoice_number || ''} : عدّل الفاتورة في الكايس واحذف السطر`)
   const actor = await currentActor()
 
   // L'avoir déjà dépensé ne peut pas être repris
@@ -469,6 +474,98 @@ export async function cancelReturn(returnId: string, reason: string) {
   const { error: upErr } = await supabase.from('returns').update({ status: 'cancelled' }).eq('id', r.id)
   if (upErr) throw upErr
   await logReturnEvent(r.id, 'cancelled', { reason }, actor)
+}
+
+// ─── Lignes « مرتجع » d'un ticket de caisse ───────────────────────────────
+// Le total et le stock sont déjà dans la facture (quantité négative) : ici on
+// inscrit seulement le retour dans la page المرتجعات et son journal.
+// Rejouable : relit la facture enregistrée et n'écrit que si quelque chose change.
+export async function syncTicketReturn(invoiceId: string) {
+  const { data: inv, error } = await supabase
+    .from('invoices')
+    .select('id, invoice_number, order_id, client_id, client_name, warehouse_id, cash_session_id, items')
+    .eq('id', invoiceId)
+    .maybeSingle()
+  if (error) throw error
+  if (!inv) return
+  const invoice: any = inv
+  const lines: ReturnLine[] = ((Array.isArray(invoice.items) ? invoice.items : []) as any[])
+    .filter(it => it?.product_id && Number(it.quantity) < 0)
+    .map(it => {
+      const quantity = Math.abs(Number(it.quantity))
+      const total = round2(Math.abs(Number(it.total ?? quantity * Number(it.unit_price || 0))))
+      return {
+        product_id: String(it.product_id),
+        primary_variant_id: it.primary_variant_id || null,
+        unit_type: normalizeUnitType(it.unit_type || 'unit'),
+        product_name: String(it.product_name || 'منتج'),
+        quantity,
+        unit_price: round2(total / quantity),
+        total,
+      }
+    })
+
+  const { data: rows, error: readErr } = await supabase
+    .from('returns')
+    .select('id, items')
+    .eq('invoice_id', invoiceId)
+    .eq('settlement', 'ticket')
+    .eq('status', 'validated')
+    .limit(1)
+  if (readErr) throw readErr
+  const existing: any = (rows || [])[0] || null
+  if (!existing && lines.length === 0) return
+
+  const actor = await currentActor()
+  const total = round2(lines.reduce((s, l) => s + l.total, 0))
+  const details = {
+    invoice_number: invoice.invoice_number,
+    total,
+    lines: lines.map(l => ({ name: l.product_name, qty: l.quantity, unit: l.unit_type, price: l.unit_price })),
+  }
+
+  if (existing) {
+    const sign = (ls: any[]) => JSON.stringify((ls || []).map(l => [returnLineKey(l), Number(l.quantity), Number(l.total)]).sort())
+    if (lines.length === 0) {
+      const { error: e } = await supabase.from('returns').update({ status: 'cancelled' }).eq('id', existing.id)
+      if (e) throw e
+      await logReturnEvent(existing.id, 'cancelled', { reason: `حذف السطر من الفاتورة ${invoice.invoice_number || ''}` }, actor)
+    } else if (sign(existing.items) !== sign(lines)) {
+      const { error: e } = await supabase.from('returns').update({ items: lines, total_amount: total }).eq('id', existing.id)
+      if (e) throw e
+      await logReturnEvent(existing.id, 'updated', details, actor)
+    }
+    return
+  }
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error: insErr } = await supabase.from('returns').insert({
+      return_number: await nextReturnNumber(),
+      client_id: invoice.client_id || null,
+      client_name: invoice.client_name || null,
+      invoice_id: invoice.id,
+      invoice_number: invoice.invoice_number || null,
+      order_id: invoice.order_id || null,
+      warehouse_id: invoice.warehouse_id || null,
+      cash_session_id: invoice.cash_session_id || null,
+      status: 'validated',
+      source: 'pos',
+      items: lines,
+      total_amount: total,
+      settlement: 'ticket',
+      requested_by: actor.id || null,
+      requested_by_name: actor.name || null,
+      validated_by: actor.id || null,
+      validated_by_name: actor.name || null,
+      validated_at: new Date().toISOString(),
+    }).select('id').single()
+    if (!insErr) {
+      await logReturnEvent((data as any).id, 'created', details, actor)
+      return
+    }
+    if (String(insErr.code) !== '23505') throw insErr // 23505 : numéro déjà pris
+  }
+  throw new Error('تعذر إنشاء رقم الإرجاع')
 }
 
 export async function fetchReturnEvents(returnId: string) {

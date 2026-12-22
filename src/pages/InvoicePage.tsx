@@ -1377,7 +1377,7 @@ export default function InvoicePage() {
                             className="w-full px-1 py-0 border border-gray-200 rounded text-xs"
                           />
                         ) : (
-                          <span className="font-medium text-xs">{item.description}</span>
+                          <span className="font-medium text-xs">{item.description}{item.quantity < 0 && <b className="mr-1">(مرتجع)</b>}</span>
                         )}
                       </td>
                       <td className="border border-gray-300 px-2 py-1 text-center">
@@ -1394,7 +1394,7 @@ export default function InvoicePage() {
                             className="w-12 px-1 py-0 border border-gray-200 rounded text-center text-xs"
                           />
                         ) : (
-                          <span className="font-semibold text-xs">{item.quantity}</span>
+                          <span className="font-semibold text-xs" dir="ltr">{item.quantity}</span>
                         )}
                       </td>
                       <td className="border border-gray-300 px-2 py-1 text-right">

@@ -35,7 +35,7 @@ export async function fetchClientLastPrices(clientId: string): Promise<Record<st
       .limit(120),
     supabase
       .from('orders')
-      .select('id, order_number, order_date, created_at, status, order_items(product_id, unit_price, unit_type)')
+      .select('id, order_number, order_date, created_at, status, order_items(product_id, unit_price, unit_type, quantity)')
       .eq('client_id', clientId)
       .order('order_date', { ascending: false })
       .limit(120),
@@ -44,7 +44,7 @@ export async function fetchClientLastPrices(clientId: string): Promise<Record<st
   for (const inv of (invRes.data || []) as any[]) {
     if (inv.status === 'cancelled') continue
     for (const it of (Array.isArray(inv.items) ? inv.items : []) as any[]) {
-      if (it?.is_gift) continue
+      if (it?.is_gift || Number(it?.quantity) < 0) continue
       push(it?.product_id, it?.unit_type, {
         price: Number(it?.unit_price || 0),
         date: inv.invoice_date || inv.created_at || null,
@@ -56,6 +56,7 @@ export async function fetchClientLastPrices(clientId: string): Promise<Record<st
   for (const ord of (ordRes.data || []) as any[]) {
     if (ord.status === 'cancelled') continue
     for (const it of (ord.order_items || []) as any[]) {
+      if (Number(it?.quantity) < 0) continue
       push(it?.product_id, it?.unit_type, {
         price: Number(it?.unit_price || 0),
         date: ord.order_date || ord.created_at || null,
