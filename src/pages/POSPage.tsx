@@ -38,6 +38,7 @@ import { isProductCacheFresh, markProductsChanged, onProductsChanged, productsCh
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
+import { resolveSaleClientId, ClientNotResolvedError } from '../lib/generalClient'
 import {
   Camera, 
   Search, 
@@ -3281,28 +3282,18 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Client choisi, sinon celui de la commande / facture reprise. Avant :
       // une commande ouverte dans la caisse était vendue à « عميل عام » (la
       // dette n'apparaissait pas chez le vrai client).
-      let clientId = selectedClient?.id || currentInvoice.client_id || undefined
-      if (!clientId) {
-        const { data: generalClient } = await supabase
-          .from('clients')
-          .select('id')
-          .eq('company_name_ar', 'عميل عام')
-          .maybeSingle()
-        
-        if (generalClient) {
-          clientId = generalClient.id
-          try { localStorage.setItem('pos_general_client_id', String(generalClient.id)) } catch {}
-        } else {
-          const { data: newClient } = await supabase
-            .from('clients')
-            .insert({
-              company_name_ar: 'عميل عام',
-              company_name_en: 'General Client'
-            })
-            .select()
-            .single()
-          clientId = newClient?.id
-        }
+      // Règle commune (lib/generalClient) : un vrai nom de client n'est jamais
+      // enregistré sur « عميل عام » ; une seule fiche « عميل عام » est réutilisée.
+      let clientId: string | undefined
+      try {
+        clientId = (await resolveSaleClientId(
+          selectedClient?.id || currentInvoice.client_id,
+          selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name,
+          { strict: true },
+        )) || undefined
+      } catch (clientErr: any) {
+        if (clientErr instanceof ClientNotResolvedError) { alert(clientErr.message); return }
+        throw clientErr
       }
 
       // Créer la facture directement (sans créer de commande pour les ventes en caisse)
@@ -5034,28 +5025,16 @@ ${stockErr?.message || stockErr}`)
                     holdingRef.current = true
                     try {
                       // Get or create general client
-                      let clientId = selectedClient?.id || currentInvoice.client_id || undefined
-                      if (!clientId) {
-                        const { data: generalClient } = await supabase
-                          .from('clients')
-                          .select('id')
-                          .eq('company_name_ar', 'عميل عام')
-                          .maybeSingle()
-                        
-                        if (generalClient) {
-                          clientId = generalClient.id
-                        } else {
-                          // Create general client if it doesn't exist
-                          const { data: newClient } = await supabase
-                            .from('clients')
-                            .insert({
-                              company_name_ar: 'عميل عام',
-                              company_name_en: 'General Client'
-                            })
-                            .select()
-                            .single()
-                          clientId = newClient?.id
-                        }
+                      let clientId: string | undefined
+                      try {
+                        clientId = (await resolveSaleClientId(
+                          selectedClient?.id || currentInvoice.client_id,
+                          selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name,
+                          { strict: true },
+                        )) || undefined
+                      } catch (clientErr: any) {
+                        if (clientErr instanceof ClientNotResolvedError) { alert(clientErr.message); return }
+                        throw clientErr
                       }
 
                       const resolvedClientName = selectedClient?.company_name_ar || selectedClient?.company_name_en || currentInvoice.client_name || 'عميل عام'

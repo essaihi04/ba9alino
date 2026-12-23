@@ -18,6 +18,7 @@ import { normalizeUnitType, saleBaseFactor, variantsForLine } from '../../utils/
 import { idbGet, idbSet } from './idb'
 import { isNetworkError } from './network'
 import { isOfflineModeOn } from './mode'
+import { resolveSaleClientId } from '../generalClient'
 
 export type OfflineSale = {
   id: string                 // identifiant local
@@ -109,18 +110,11 @@ async function saleStockLines(items: any[], warehouseId: string | null) {
   return out
 }
 
-async function resolveGeneralClientId(): Promise<string | null> {
-  const { data, error } = await supabase.from('clients').select('id').eq('company_name_ar', 'عميل عام').limit(1).maybeSingle()
-  if (error) throw error
-  if (data?.id) return data.id
-  const ins = await supabase.from('clients').insert({ company_name_ar: 'عميل عام', company_name_en: 'General Client' }).select('id').single()
-  if (ins.error) throw ins.error
-  return ins.data?.id || null
-}
-
 // Enregistre UNE vente sur le serveur (idempotent)
 async function pushSale(sale: OfflineSale) {
-  const clientId = sale.client_id || await resolveGeneralClientId()
+  // Vrai nom de client : rattaché à sa fiche, jamais à « عميل عام » (non strict :
+  // sans fiche unique, repli sur le client général pour ne pas bloquer la file).
+  const clientId = await resolveSaleClientId(sale.client_id, sale.invoice?.client_name)
 
   // 1. Facture : déjà créée lors d'un envoi précédent ?
   let invoiceId: string | null = null
