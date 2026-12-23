@@ -3999,7 +3999,6 @@ ${stockErr?.message || stockErr}`)
       const num = (v: any) => Number(v || 0).toFixed(2)
       const qty = (v: any) => String(Number(Number(v || 0).toFixed(3)))
       const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'
-      const cell = `border: 1px solid #000; padding: 3px 2px; ${one}`
       // Nom du produit : jamais coupé par « … ». S'il ne tient pas, il passe à
       // la ligne suivante, toujours entre deux mots (un mot n'est jamais coupé).
       // Seul un mot plus large que toute la colonne est découpé, pour ne pas
@@ -4011,6 +4010,13 @@ ${stockErr?.message || stockErr}`)
         const t = num(v)
         const size = t.length >= 8 ? 9.5 : t.length >= 7 ? 10.5 : 11.5
         return `<td style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; direction: ltr; font-size: ${size}px; letter-spacing: -0.2px;">${t}</td>`
+      }
+      // Quantité et unité : jamais coupées par « … » (avant : 100 -> « 1… »).
+      // Sur une ligne, police réduite selon la longueur (100, 1000, 12.5).
+      const fitCell = (text: string, sizes: [number, number, number, number], ltr = false) => {
+        const len = text.length
+        const size = len <= 2 ? sizes[0] : len === 3 ? sizes[1] : len === 4 ? sizes[2] : sizes[3]
+        return `<td style="border: 1px solid #000; padding: 3px 0; white-space: nowrap; overflow: visible; text-align: center; ${ltr ? 'direction: ltr; ' : ''}font-size: ${size}px; letter-spacing: -0.3px;">${text}</td>`
       }
       const row = (label: string, value: string, extra = '') => `
             <div style="display: flex; justify-content: space-between; gap: 2mm; ${extra}">
@@ -4038,9 +4044,9 @@ ${stockErr?.message || stockErr}`)
 
           <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; border: 1px solid #000;">
             <colgroup>
-              <col style="width: 10%;" />
+              <col style="width: 11%;" />
               <col style="width: 12%;" />
-              <col style="width: 36%;" />
+              <col style="width: 35%;" />
               <col style="width: 19%;" />
               <col style="width: 23%;" />
             </colgroup>
@@ -4056,8 +4062,8 @@ ${stockErr?.message || stockErr}`)
             <tbody>
               ${lines.map(line => `
                 <tr>
-                  <td style="${cell} text-align: center; direction: ltr;">${qty(line.quantity)}</td>
-                  <td style="${cell} text-align: center; font-size: 10px;">${esc(unitLabel((line as any).unit_type))}</td>
+                  ${fitCell(qty(line.quantity), [12.5, 11, 9.5, 8], true)}
+                  ${fitCell(esc(unitLabel((line as any).unit_type)), [10.5, 10.5, 10, 9.5])}
                   <td style="${nameCell} font-size: ${String(line.product_name_ar || '').length > 30 ? 10.5 : 11.5}px;">${esc(line.product_name_ar)}${isReturnLine(line) ? '<div style="font-size: 10px;">** مرتجع **</div>' : ''}${showLineDates && line.added_at ? `<div style="font-size: 9px; font-weight: normal;">${shortLineDate(line.added_at)}</div>` : ''}</td>
                   ${money(line.unit_price)}
                   ${money(line.total)}
