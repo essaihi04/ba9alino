@@ -3020,6 +3020,22 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         return
       }
 
+      // Commande déjà vendue puis remise à « confirmée » à la main : enregistrer
+      // seulement la commande la rendrait différente de sa vente (total, lignes,
+      // stock, dette). La modification doit passer par « تأكيد البيع ».
+      const { data: liveSales, error: liveSalesError } = await supabase
+        .from('invoices')
+        .select('id, invoice_number')
+        .eq('order_id', orderId)
+        .not('cash_session_id', 'is', null)
+        .not('status', 'in', '(draft,cancelled)')
+        .limit(1)
+      if (liveSalesError) throw liveSalesError
+      if (liveSales && liveSales.length > 0) {
+        alert(`هذا الطلب تم بيعه (${liveSales[0].invoice_number || ''}).\nلتعديله استعمل «تأكيد البيع» حتى يتم تحديث الطلب والبيع والمخزون معا.`)
+        return
+      }
+
       const nextTotal = Number(currentInvoice.total_amount || 0)
       const nextSubtotal = Number(currentInvoice.subtotal ?? nextTotal)
       const nextDiscount = Number(currentInvoice.discount_amount || 0)
