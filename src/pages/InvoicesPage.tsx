@@ -431,15 +431,18 @@ export default function InvoicesPage() {
         (invoicesData || []).map((inv: any) => inv.order_id).filter(Boolean)
       )]
       const orderVendeurMap = new Map<string, string>()
+      // Ventes dont la marchandise n'est pas encore livrée
+      const toDeliverOrders = new Set<string>()
       if (orderIds.length > 0) {
         // Toutes les commandes (petites colonnes) : avant, un filtre .in() avec
         // 1 000+ identifiants dans l'URL, lent voire refusé.
         const { data: ordersData } = await supabase
           .from('orders')
-          .select('id, employee_id, created_by')
+          .select('id, employee_id, created_by, status')
         ;(ordersData || []).forEach((o: any) => {
           const vid = o.employee_id || o.created_by
           if (vid) orderVendeurMap.set(o.id, vid)
+          if (o.status === 'sold') toDeliverOrders.add(o.id)
         })
       }
       
@@ -481,6 +484,7 @@ export default function InvoicesPage() {
 
         return {
           ...invoice,
+          to_deliver: Boolean(invoice.order_id) && toDeliverOrders.has(invoice.order_id),
           paid_amount: computedPaidAmount,
           remaining_amount: computedRemaining,
           payment_method: latestPayment?.payment_method || null,
@@ -1073,6 +1077,9 @@ export default function InvoicesPage() {
                     </td>
                     <td className="px-2 py-3">
                       {getStatusBadge(invoice.payment_status || '')}
+                      {(invoice as any).to_deliver && (
+                        <span className="mt-1 inline-block bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full text-xs font-bold">في انتظار التسليم</span>
+                      )}
                     </td>
                     <td className="px-2 py-3">
                       <div className="flex gap-1">

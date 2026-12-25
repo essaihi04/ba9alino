@@ -41,6 +41,11 @@ export const paymentsNet = (payments?: any[] | null) => {
   return net
 }
 
+// Vraie vente : passée en caisse, ni brouillon ni annulée. La facture préparée
+// automatiquement avec une commande (sans session de caisse) n'en est pas une.
+export const isRealSale = (inv: any) =>
+  Boolean(inv?.cash_session_id) && !['draft', 'cancelled', 'canceled'].includes(String(inv?.status || ''))
+
 export const invoiceTotal = (inv: any) => num(inv?.total_amount ?? inv?.final_amount)
 
 const isChequeMethod = (m: any) => ['check', 'cheque'].includes(String(m || ''))
@@ -178,6 +183,8 @@ export interface OrderBalance {
   hasInvoice: boolean
   // Prochaine échéance (date du crédit) d'une facture non soldée, si connue
   dueDate: string | null
+  // Vente en caisse de cette commande (numéro affiché sur la commande)
+  sale: { id: string; number: string } | null
 }
 
 export const computeOrderBalance = (
@@ -199,7 +206,9 @@ export const computeOrderBalance = (
     .filter(i => invoiceRemaining(i) > EPS && i?.debt_due_date)
     .map(i => String(i.debt_due_date))
     .sort()
+  const sale = invoices.find(isRealSale)
   return {
+    sale: sale ? { id: String(sale.id), number: String(sale.invoice_number || '') } : null,
     total: round2(total),
     paid,
     remaining,
@@ -224,7 +233,7 @@ export async function fetchOrderBalances(
   const invoicesByOrder = new Map<string, any[]>()
   const paymentsByOrder = new Map<string, any[]>()
 
-  const invSelect = 'id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status, order_id)'
+  const invSelect = 'id, invoice_number, cash_session_id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status, order_id)'
   const paySelect = 'order_id, invoice_id, amount, status'
   const add = (map: Map<string, any[]>, row: any) => {
     const k = String(row?.order_id)

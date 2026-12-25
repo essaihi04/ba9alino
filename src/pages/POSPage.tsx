@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import QuickLinks from '../components/QuickLinks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ORDER_SOLD, isSoldStatus } from '../lib/orderStatus'
 import { supabase } from '../lib/supabase'
 import { insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
 import PaymentMetaFields from '../components/PaymentMetaFields'
@@ -570,7 +571,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           ;(async () => {
             try {
               const { data: ord } = await supabase.from('orders').select('*').eq('id', data.order_id).maybeSingle()
-              if (!ord || (ord as any).status !== 'delivered') return
+              if (!ord || !isSoldStatus((ord as any).status)) return
               const bal = await fetchOrderBalance(ord as any)
               const storedUnpaid = ['unpaid', 'partial'].includes(String((ord as any).payment_status || ''))
               if (bal.remaining > 0.009 && (bal.state !== 'paid' || storedUnpaid)) {
@@ -1557,7 +1558,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (!invoice.cash_session_id) {
         if (!invoice.order_id) return null
         const { data: ord } = await supabase.from('orders').select('status').eq('id', invoice.order_id).maybeSingle()
-        if ((ord as any)?.status !== 'delivered') return null
+        if (!isSoldStatus((ord as any)?.status)) return null
       }
       const returned: Record<string, number> = {}
       for (const l of lines) returned[l.key] = l.already_returned
@@ -3015,8 +3016,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         alert('❌ الطلب غير موجود')
         return
       }
-      if (orderRow.status === 'delivered') {
-        alert('هذا الطلب تم تسليمه وبيعه.\nلتعديل البيع استعمل «تأكيد البيع» (سيتم تحديث الفاتورة والمخزون).')
+      if (isSoldStatus(orderRow.status)) {
+        alert('هذا الطلب تم بيعه.\nلتعديل البيع استعمل «تأكيد البيع» (سيتم تحديث الفاتورة والمخزون).')
         return
       }
 
@@ -3353,6 +3354,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Statut de la commande AVANT cette vente : sert à savoir si le stock a
       // déjà été déduit pour elle (une commande jamais livrée n'a rien déduit).
       let orderWasDeliveredBefore = false
+      // « vendue, à livrer » : une reprise de la vente ne la fait pas passer à livrée
+      let orderStatusAfterSale = 'delivered'
       // Date de la commande : la vente d'une commande garde SA date (avant, la
       // facture prenait la date du jour où l'on passait en caisse / changeait un
       // prix, et la vente « glissait » au lendemain dans Ventes et Dettes).
@@ -3363,7 +3366,8 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           .select('status, order_date')
           .eq('id', currentInvoice.order_id)
           .maybeSingle()
-        orderWasDeliveredBefore = orderBefore?.status === 'delivered'
+        orderWasDeliveredBefore = isSoldStatus(orderBefore?.status)
+        if (orderBefore?.status === ORDER_SOLD) orderStatusAfterSale = ORDER_SOLD
         const od = (orderBefore as any)?.order_date ? new Date((orderBefore as any).order_date) : null
         // Jour LOCAL (invoice_date est une colonne date : un horodatage UTC
         // décalerait d'un jour une commande passée entre minuit et 1 h).
@@ -3691,7 +3695,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           // commande passe à « livrée ». La page Commandes n'écrit plus ce statut
           // avant la vente (une caisse abandonnée laissait une commande « livrée »
           // sans facture ni déduction de stock).
-          status: 'delivered',
+          status: orderStatusAfterSale,
           total_amount: nextOrderTotal,
           discount_amount: Number(currentInvoice.discount_amount || 0),
           payment_method: currentInvoice.payment_method || normalizedPaymentMethod,
@@ -3702,7 +3706,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         const orderUpdateAttempts: any[] = [
           orderUpdatePayload,
           {
-            status: 'delivered',
+            status: orderStatusAfterSale,
             total_amount: nextOrderTotal,
             payment_status: nextPaymentStatus,
           },

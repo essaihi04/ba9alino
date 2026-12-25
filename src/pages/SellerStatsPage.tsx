@@ -38,7 +38,7 @@ type ProductRow = {
 }
 type ClientDebt = { client: string; phone: string; orders: number; total: number; paid: number; remaining: number }
 
-const REAL_SALE_STATUSES = ['delivered', 'completed']
+const REAL_SALE_STATUSES = ['delivered', 'sold', 'completed']
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`

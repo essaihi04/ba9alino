@@ -71,7 +71,7 @@ const methodLabel = (m?: string | null) => (m ? PAYMENT_METHODS[m] || m : '—')
 
 const ORDER_STATUS: Record<string, string> = {
   pending: 'في الانتظار', confirmed: 'مؤكد', processing: 'قيد المعالجة', shipped: 'تم الشحن',
-  delivered: 'تم التسليم', cancelled: 'ملغي',
+  sold: 'مباع - في انتظار التسليم', delivered: 'تم التسليم', cancelled: 'ملغي',
 }
 
 const formatDate = (d?: string | null) => {
@@ -164,7 +164,7 @@ async function loadOrder(id: string): Promise<BonData> {
     paid,
     remaining: balance ? num((balance as any).remaining) : Math.max(0, total - paid),
     notes: o.notes || '',
-    linkedLabel: '',
+    linkedLabel: balance?.sale?.number ? `البيع ${balance.sale.number}` : '',
   }
 }
 

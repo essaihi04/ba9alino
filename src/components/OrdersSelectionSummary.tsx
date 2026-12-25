@@ -25,6 +25,7 @@ const STATUS_LABELS: Record<string, string> = {
   confirmed: 'مؤكد',
   processing: 'قيد المعالجة',
   shipped: 'تم الشحن',
+  sold: 'مباع - في انتظار التسليم',
   delivered: 'تم التسليم',
   cancelled: 'ملغي',
   rejected: 'مرفوض',
@@ -36,6 +37,7 @@ const STATUS_COLORS: Record<string, string> = {
   confirmed: 'bg-blue-100 text-blue-800',
   processing: 'bg-purple-100 text-purple-800',
   shipped: 'bg-indigo-100 text-indigo-800',
+  sold: 'bg-orange-100 text-orange-800',
   delivered: 'bg-green-100 text-green-800',
   cancelled: 'bg-gray-200 text-gray-700',
 }

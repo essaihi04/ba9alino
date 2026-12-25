@@ -33,7 +33,7 @@ interface Order {
     contact_person_email: string
     contact_person_phone: string
   }
-  status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled'
+  status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'sold' | 'delivered' | 'cancelled'
   order_date: string
   delivery_date?: string
   total_amount: number
@@ -170,7 +170,7 @@ export default function InvoicePage() {
     loadOrderData()
   }, [])
 
-  const isLocked = Boolean(order && order.status === 'delivered' && order.payment_status === 'paid')
+  const isLocked = Boolean(order && ['delivered', 'sold'].includes(order.status) && order.payment_status === 'paid')
 
   useEffect(() => {
     if (isLocked && isEditing) {

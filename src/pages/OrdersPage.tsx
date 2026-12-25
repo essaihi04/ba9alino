@@ -8,6 +8,7 @@ import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer, User } from 'lucide-react'
+import { ORDER_SOLD, ORDER_SOLD_LABEL, isSoldStatus, orderStatusBlock, fetchOrderSale } from '../lib/orderStatus'
 import { supabase } from '../lib/supabase'
 import { fetchStockTotals } from '../lib/stockMovements'
 import { useNavigate } from 'react-router-dom'
@@ -50,7 +51,9 @@ interface Order {
     address?: string
     is_active: boolean
   }
-  status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled'
+  status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'sold' | 'delivered' | 'cancelled'
+  // Vente en caisse liée (si la commande est vendue)
+  sale?: { id: string; number: string } | null
   order_date: string
   delivery_date?: string
   total_amount: number
@@ -569,11 +572,12 @@ export default function OrdersPage() {
               const storedPaid = order.payment_status === 'paid'
               return {
                 ...order,
+                sale: b.sale,
                 paid_amount: storedPaid ? b.total : b.paid,
                 remaining_amount: storedPaid ? 0 : b.remaining,
               }
             }
-            return { ...order, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining }
+            return { ...order, sale: b.sale, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining }
           })
         } catch (balanceError) {
           console.warn('Order balances could not be computed:', balanceError)
@@ -1649,7 +1653,16 @@ export default function OrdersPage() {
       // c'est la vente réussie en caisse qui l'écrit (POSPage). Si la caisse est
       // abandonnée, la commande garde son statut. Le stock est déduit par la
       // vente, donc rien n'est déduit ici (pas de double déduction).
-      if (newStatus === 'delivered' && previousStatus !== 'delivered') {
+      // Commande DÉJÀ vendue : on change seulement l'état de livraison, sans
+      // repasser par la caisse.
+      const sale = await fetchOrderSale(selectedOrder.id)
+      if (sale) {
+        const blocked = await orderStatusBlock(selectedOrder.id, newStatus)
+        if (blocked) { alert(blocked); return }
+      } else if (newStatus === ORDER_SOLD) {
+        alert(await orderStatusBlock(selectedOrder.id, newStatus))
+        return
+      } else if (newStatus === 'delivered' && previousStatus !== 'delivered') {
         const orderToSell = selectedOrder
         setShowStatusModal(false)
         setNewStatus('')
@@ -1662,12 +1675,13 @@ export default function OrdersPage() {
       // Le statut ne touche jamais au stock : c'est la vente en caisse qui le
       // déduit. Remettre du stock ici créait du stock fantôme. Pour annuler la
       // vente elle-même (stock + paiements), passer par la facture (المبيعات).
-      if (previousStatus === 'delivered' && newStatus !== 'delivered') {
+      // (anciennes commandes livrées sans vente en caisse uniquement)
+      if (!sale && previousStatus === 'delivered' && newStatus !== 'delivered') {
         const linkedInvoice = await loadLinkedInvoiceForOrder(selectedOrder)
         const ok = window.confirm(
           (linkedInvoice?.id ? `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` : '') +
           `تغيير الحالة لن يلغي الفاتورة ولن يغير المخزون.\n` +
-          `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
+          `لاسترجاع المخزون، استعمل زر «إرجاع» في صفحة المبيعات.\n\n` +
           `هل تريد تغيير الحالة؟`
         )
         if (!ok) return
@@ -2051,8 +2065,10 @@ export default function OrdersPage() {
   }
 
   const cancelOrder = async (order: Order) => {
-    if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
     try {
+      const blocked = await orderStatusBlock(order.id, 'cancelled')
+      if (blocked) { alert(blocked); return }
+      if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
       const previousStatus = order.status
       // Commande livrée : annulation autorisée après confirmation, sans toucher
       // au stock (la vente en caisse l'a déduit ; la facture reste valable tant
@@ -2062,7 +2078,7 @@ export default function OrdersPage() {
         const ok = window.confirm(
           (linkedInvoice?.id ? `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` : '') +
           `إلغاء الطلب لن يلغي الفاتورة ولن يرجع المخزون.\n` +
-          `لإلغاء البيع واسترجاع المخزون، افتح الفاتورة من صفحة المبيعات.\n\n` +
+          `لاسترجاع المخزون، استعمل زر «إرجاع» في صفحة المبيعات.\n\n` +
           `هل تريد إلغاء الطلب؟`
         )
         if (!ok) return
@@ -2267,7 +2283,7 @@ export default function OrdersPage() {
     const delivered = orders.filter(o => o.status === 'delivered').length
     const cancelled = orders.filter(o => o.status === 'cancelled').length
     const totalRevenue = orders
-      .filter(o => o.status === 'delivered')
+      .filter(o => isSoldStatus(o.status))
       .reduce((sum, o) => sum + (o.total_amount || 0), 0)
 
     return { total, pending, processing, shipped, delivered, cancelled, totalRevenue }
@@ -2279,6 +2295,7 @@ export default function OrdersPage() {
       case 'confirmed': return <CheckCircle className="w-4 h-4" />
       case 'processing': return <Package className="w-4 h-4" />
       case 'shipped': return <Truck className="w-4 h-4" />
+      case 'sold': return <Truck className="w-4 h-4" />
       case 'delivered': return <CheckCircle className="w-4 h-4" />
       case 'cancelled': return <XCircle className="w-4 h-4" />
       default: return null
@@ -2291,6 +2308,7 @@ export default function OrdersPage() {
       case 'confirmed': return 'bg-blue-100 text-blue-800'
       case 'processing': return 'bg-purple-100 text-purple-800'
       case 'shipped': return 'bg-indigo-100 text-indigo-800'
+      case 'sold': return 'bg-orange-100 text-orange-800'
       case 'delivered': return 'bg-green-100 text-green-800'
       case 'cancelled': return 'bg-red-100 text-red-800'
       default: return 'bg-gray-100 text-gray-800'
@@ -2479,6 +2497,7 @@ export default function OrdersPage() {
             <option value="confirmed">مؤكد</option>
             <option value="processing">قيد المعالجة</option>
             <option value="shipped">تم الشحن</option>
+            <option value={ORDER_SOLD}>{ORDER_SOLD_LABEL}</option>
             <option value="delivered">تم التسليم</option>
             <option value="cancelled">ملغي</option>
           </select>
@@ -2590,6 +2609,9 @@ export default function OrdersPage() {
                     </td>
                     <td className="px-2 py-2">
                       <p className="text-sm font-medium">#{order.order_number}</p>
+                      {order.sale && (
+                        <p className="text-xs text-green-700" title="رقم البيع">بيع: {order.sale.number || '✓'}</p>
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <div>
@@ -2627,6 +2649,7 @@ export default function OrdersPage() {
                          order.status === 'confirmed' ? 'مؤكد' :
                          order.status === 'processing' ? 'قيد المعالجة' :
                          order.status === 'shipped' ? 'تم الشحن' :
+                         order.status === ORDER_SOLD ? ORDER_SOLD_LABEL :
                          order.status === 'delivered' ? 'تم التسليم' :
                          order.status === 'cancelled' ? 'ملغي' : order.status}
                       </span>
@@ -3004,20 +3027,35 @@ export default function OrdersPage() {
                   onChange={(e) => setNewStatus(e.target.value)}
                   className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="pending">في الانتظار</option>
-                  <option value="confirmed">مؤكد</option>
-                  <option value="processing">قيد المعالجة</option>
-                  <option value="shipped">تم الشحن</option>
-                  <option value="delivered">تم التسليم</option>
-                  <option value="cancelled">ملغي</option>
+                  {selectedOrder.sale ? (
+                    <>
+                      {!isSoldStatus(newStatus) && <option value={newStatus} disabled>—</option>}
+                      <option value={ORDER_SOLD}>{ORDER_SOLD_LABEL}</option>
+                      <option value="delivered">تم التسليم</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="pending">في الانتظار</option>
+                      <option value="confirmed">مؤكد</option>
+                      <option value="processing">قيد المعالجة</option>
+                      <option value="shipped">تم الشحن</option>
+                      <option value="delivered">تم التسليم</option>
+                      <option value="cancelled">ملغي</option>
+                    </>
+                  )}
                 </select>
-                {newStatus === 'delivered' && selectedOrder.status !== 'delivered' && (
+                {selectedOrder.sale && (
+                  <p className="mt-2 text-xs text-gray-600 bg-green-50 border border-green-200 rounded p-2">
+                    هذا الطلب تم بيعه ({selectedOrder.sale.number}). يمكن فقط تحديد هل تم تسليم السلعة أم لا. لا يتغير المخزون ولا الدين.
+                  </p>
+                )}
+                {!selectedOrder.sale && newStatus === 'delivered' && selectedOrder.status !== 'delivered' && (
                   <p className="mt-2 text-xs text-gray-600 bg-yellow-50 border border-yellow-200 rounded p-2">
                     سيتم فتح الكايس لإتمام البيع (الفاتورة + خصم المخزون). يمكنك اختيار الدفع نقدا أو بالكريدي.
                     إذا أغلقت الكايس بدون تأكيد البيع، يبقى الطلب بحالته الحالية.
                   </p>
                 )}
-                {selectedOrder.status === 'delivered' && (
+                {!selectedOrder.sale && selectedOrder.status === 'delivered' && (
                   <p className="mt-2 text-xs text-gray-600 bg-blue-50 border border-blue-200 rounded p-2">
                     يمكنك تغيير حالة هذا الطلب. تغيير الحالة لا يلغي فاتورة البيع ولا يغير المخزون.
                   </p>

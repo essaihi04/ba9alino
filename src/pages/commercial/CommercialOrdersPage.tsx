@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useBackHandler } from '../../lib/navigation'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ORDER_SOLD_LABEL, isSoldStatus, fetchOrderSale } from '../../lib/orderStatus'
 import { supabase } from '../../lib/supabase'
 import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User, Wallet, CalendarClock } from 'lucide-react'
 import { fetchOrderBalances, isLegacyOrder, OrderBalance } from '../../lib/invoiceBalance'
@@ -11,7 +12,7 @@ import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import ClientSummaryCard, { SummaryClient } from '../../components/ClientSummaryCard'
 
-type OrderStatusFilter = 'all' | 'pending' | 'confirmed' | 'delivered' | 'rejected' | 'cancelled'
+type OrderStatusFilter = 'all' | 'pending' | 'confirmed' | 'sold' | 'delivered' | 'rejected' | 'cancelled'
 type PaymentFilter = 'all' | 'paid' | 'partial' | 'unpaid' | 'overdue'
 
 // État de paiement d'une commande pour le commercial
@@ -185,7 +186,7 @@ export default function CommercialOrdersPage() {
     const b = balances.get(order.id)
     if (!b) {
       // Solde pas (encore) calculé : statut enregistré de la commande livrée
-      if (order.status !== 'delivered' || !(stored === 'paid' || stored === 'partial' || stored === 'unpaid')) return null
+      if (!isSoldStatus(order.status) || !(stored === 'paid' || stored === 'partial' || stored === 'unpaid')) return null
       const total = Number(order.total_amount) || 0
       const due = (order as any).debt_due_date || null
       return {
@@ -196,7 +197,7 @@ export default function CommercialOrdersPage() {
         overdue: stored !== 'paid' && !!due && String(due).slice(0, 10) < todayIso,
       }
     }
-    if (order.status !== 'delivered' && b.paid <= 0.009) return null
+    if (!isSoldStatus(order.status) && !b.sale && b.paid <= 0.009) return null
     let state: PayInfo['state'] = b.state
     let remaining = b.remaining
     let paid = b.paid
@@ -274,6 +275,7 @@ export default function CommercialOrdersPage() {
     { key: 'all', label: 'الكل' },
     { key: 'pending', label: 'قيد الانتظار' },
     { key: 'confirmed', label: 'مؤكد' },
+    { key: 'sold', label: 'في انتظار التسليم' },
     { key: 'delivered', label: 'تم التسليم' },
     { key: 'rejected', label: 'مرفوض' },
     { key: 'cancelled', label: 'ملغي' },
@@ -328,6 +330,9 @@ export default function CommercialOrdersPage() {
     if (!selectedOrder) return
     
     try {
+      // Vendue entre-temps par l'admin : la modifier ici la rendrait différente de sa vente
+      const sale = await fetchOrderSale(selectedOrder.id)
+      if (sale) { alert(`هذا الطلب تم بيعه (${sale.invoice_number}). لا يمكن تعديله من هنا، تواصل مع الإدارة.`); return }
       // Get IDs of items to keep
       const keepIds = editedItems.map(item => item.id)
       
@@ -388,6 +393,8 @@ export default function CommercialOrdersPage() {
     if (!confirm('هل أنت متأكد من حذف هذا الطلب؟')) return
 
     try {
+      const sale = await fetchOrderSale(selectedOrder.id)
+      if (sale) { alert(`هذا الطلب تم بيعه (${sale.invoice_number}). لا يمكن حذفه.`); return }
       await supabase.from('order_items').delete().eq('order_id', selectedOrder.id)
       await supabase.from('orders').delete().eq('id', selectedOrder.id)
       
@@ -501,6 +508,12 @@ export default function CommercialOrdersPage() {
           icon: <Truck size={16} />,
           text: 'تم الشحن',
           className: 'bg-indigo-100 text-indigo-700'
+        }
+      case 'sold':
+        return {
+          icon: <Truck size={16} />,
+          text: ORDER_SOLD_LABEL,
+          className: 'bg-orange-100 text-orange-700'
         }
       case 'delivered':
         return {
@@ -715,6 +728,9 @@ export default function CommercialOrdersPage() {
 
                 <div className="text-sm text-gray-500">
                   <p>التاريخ: {new Date(order.order_date).toLocaleDateString('ar-MA')}</p>
+                  {balances.get(order.id)?.sale && (
+                    <p className="text-green-700">بيع: {balances.get(order.id)?.sale?.number || '✓'}</p>
+                  )}
                 </div>
 
                 {/* État de paiement + reste + prochaine échéance */}
@@ -814,7 +830,7 @@ export default function CommercialOrdersPage() {
                       </>
                     ) : (
                       <p className="text-xs text-gray-500">
-                        {selectedOrder.status === 'delivered' ? 'معلومات الأداء غير متوفرة' : 'لم يتم تسليم الطلب بعد : لا يوجد أداء'}
+                        {isSoldStatus(selectedOrder.status) ? 'معلومات الأداء غير متوفرة' : 'لم يتم تسليم الطلب بعد : لا يوجد أداء'}
                       </p>
                     )}
                   </div>

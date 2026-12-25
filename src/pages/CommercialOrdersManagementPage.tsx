@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
+import { ORDER_SOLD_LABEL, orderStatusBlock } from '../lib/orderStatus'
 import { supabase } from '../lib/supabase'
 import { Clock, CheckCircle, XCircle, Eye, User, Package, DollarSign, Calendar } from 'lucide-react'
 import { getTierShortLabel } from '../utils/categoryLabels'
@@ -104,6 +105,8 @@ export default function CommercialOrdersManagementPage() {
 
   const handleUpdateStatus = async (orderId: string, newStatus: 'confirmed' | 'rejected') => {
     try {
+      const blocked = await orderStatusBlock(orderId, newStatus)
+      if (blocked) { alert(blocked); return }
       const { error } = await supabase
         .from('orders')
         .update({ status: newStatus })
@@ -139,6 +142,10 @@ export default function CommercialOrdersManagementPage() {
           text: 'مؤكد',
           className: 'bg-green-100 text-green-700 border-green-300'
         }
+      case 'sold':
+        return { icon: <Package size={16} />, text: ORDER_SOLD_LABEL, className: 'bg-orange-100 text-orange-700 border-orange-300' }
+      case 'delivered':
+        return { icon: <CheckCircle size={16} />, text: 'تم التسليم', className: 'bg-green-100 text-green-700 border-green-300' }
       case 'rejected':
         return {
           icon: <XCircle size={16} />,

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
+import { ORDER_SOLD_LABEL, orderStatusBlock } from '../../lib/orderStatus'
 import { supabase } from '../../lib/supabase'
 import { ArrowLeft, Plus, Eye, Clock, CheckCircle, XCircle, Search, Package, Truck } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
@@ -11,7 +12,7 @@ interface Order {
   order_number: string
   client_id: string
   order_date: string
-  status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled'
+  status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'sold' | 'delivered' | 'cancelled'
   total_amount: number
   created_at: string
   clients?: {
@@ -37,7 +38,7 @@ export default function EmployeeOrdersPage() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
   const [filter, setFilter] = usePageState<
-    'all' | 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled'
+    'all' | 'pending' | 'confirmed' | 'processing' | 'shipped' | 'sold' | 'delivered' | 'cancelled'
   >('filter', 'all')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [orderItems, setOrderItems] = useState<OrderItem[]>([])
@@ -111,9 +112,11 @@ export default function EmployeeOrdersPage() {
 
   const handleUpdateStatus = async (
     orderId: string,
-    newStatus: 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled'
+    newStatus: 'confirmed' | 'processing' | 'shipped' | 'sold' | 'delivered' | 'cancelled'
   ) => {
     try {
+      const blocked = await orderStatusBlock(orderId, newStatus)
+      if (blocked) { alert(blocked); return }
       const { error } = await supabase
         .from('orders')
         .update({ status: newStatus })
@@ -145,6 +148,8 @@ export default function EmployeeOrdersPage() {
         return { icon: <Package size={16} />, text: 'قيد التحضير', className: 'bg-blue-100 text-blue-700' }
       case 'shipped':
         return { icon: <Truck size={16} />, text: 'تم الشحن', className: 'bg-indigo-100 text-indigo-700' }
+      case 'sold':
+        return { icon: <Truck size={16} />, text: ORDER_SOLD_LABEL, className: 'bg-orange-100 text-orange-700' }
       case 'delivered':
         return { icon: <CheckCircle size={16} />, text: 'تم التسليم', className: 'bg-emerald-100 text-emerald-700' }
       case 'cancelled':
@@ -199,7 +204,7 @@ export default function EmployeeOrdersPage() {
           </div>
 
           <div className="flex gap-2 flex-wrap">
-            {['all', 'pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].map((status) => (
+            {['all', 'pending', 'confirmed', 'processing', 'shipped', 'sold', 'delivered', 'cancelled'].map((status) => (
               <button
                 key={status}
                 onClick={() => setFilter(status as any)}
@@ -214,6 +219,7 @@ export default function EmployeeOrdersPage() {
                 {status === 'confirmed' && 'مؤكد'}
                 {status === 'processing' && 'قيد التحضير'}
                 {status === 'shipped' && 'تم الشحن'}
+                {status === 'sold' && ORDER_SOLD_LABEL}
                 {status === 'delivered' && 'تم التسليم'}
                 {status === 'cancelled' && 'ملغي'}
               </button>
@@ -359,7 +365,7 @@ export default function EmployeeOrdersPage() {
                     شحن
                   </button>
                 )}
-                {selectedOrder.status === 'shipped' && (
+                {(selectedOrder.status === 'shipped' || selectedOrder.status === 'sold') && (
                   <button
                     onClick={() => handleUpdateStatus(selectedOrder.id, 'delivered')}
                     className="px-6 py-3 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-700 transition-colors"
