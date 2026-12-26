@@ -202,7 +202,10 @@ export default function EmployeesPage() {
     for (const emp of employees) {
       const s = byEmployee[emp.id] || { advances: 0, repayments: 0, salary_deductions: 0, salary_payments: 0 }
       const baseSalary = emp.monthly_salary || 0
-      const net_salary = baseSalary - s.salary_deductions - s.repayments - s.advances
+      // Même règle que les statistiques du vendeur : seule une retenue validée
+      // baisse le salaire. L'avance reste dans le solde ; la retirer ici aussi
+      // la comptait deux fois une fois remboursée ou retenue.
+      const net_salary = baseSalary - s.salary_deductions
       result[emp.id] = { ...s, net_salary }
     }
 
@@ -563,7 +566,7 @@ export default function EmployeesPage() {
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
           <div>
             <h3 className="text-lg font-bold">ملخص الشهر (المستحقات والسلف)</h3>
-            <p className="text-sm text-gray-600">صافي الراتب = الأجر الشهري - الاقتطاعات - سلف الشهر</p>
+            <p className="text-sm text-gray-600">صافي الراتب = الأجر الشهري - اقتطاعات الشهر. السلفة لا تنقص من الراتب إلا بعد تسجيل اقتطاعها</p>
           </div>
           <div className="flex flex-col md:flex-row gap-3 md:items-center">
             <div>
