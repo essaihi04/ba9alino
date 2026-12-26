@@ -38,6 +38,7 @@ import {
 import { isProductCacheFresh, markProductsChanged, productsChangedAt } from '../lib/productSync'
 import { useCatalogSync } from '../lib/useCatalogSync'
 import { useLiveSync } from '../lib/useLiveSync'
+import { singleCardPerProduct } from '../lib/productUnits'
 import { loadProductPriceRows } from '../lib/productPrices'
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
@@ -1303,7 +1304,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         packagingByPrimaryId[pv.primary_variant_id].push(pv)
       })
 
-      setPackagingVariantsByPrimaryId(packagingByPrimaryId)
       setPackagingVariantsFlat(packagingFlat)
 
       // Stock par PRODUIT (somme des dépôts) — même chiffre que les pages
@@ -1347,7 +1347,13 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             dedupMap.set(key, pv)
           }
         })
-      const dedupedPrimaryVariants = Array.from(dedupMap.values())
+      const { cards: dedupedPrimaryVariants, extraUnits } = singleCardPerProduct(
+        Array.from(dedupMap.values()),
+        packagingFlat,
+        id => productsById.get(id),
+      )
+      extraUnits.forEach((units, mainId) => { packagingByPrimaryId[mainId] = units })
+      setPackagingVariantsByPrimaryId(packagingByPrimaryId)
 
       // Products WITH primary variants
       const productIdsWithPV = new Set(dedupedPrimaryVariants.map((pv: any) => pv.product_id))
@@ -1702,6 +1708,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           return
         }
 
+        // Ancien ticket fait avec une carte en double, masquée depuis : elle avait ses
+        // propres prix (sac entier à 30, pas le kilo à 6,50). Son prix enregistré reste.
+        if (line.from_saved && line.primary_variant_id && !products.some(p => p.primary_variant_id === line.primary_variant_id)) return
+
         const prod = (line.primary_variant_id
           ? products.find(p => p.primary_variant_id === line.primary_variant_id)
           : null) || products.find(p => p.id === line.product_id)
@@ -1814,7 +1824,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     }
 
     if (exactPackagingBarcodeMatch) {
-      const p = products.find(x => x.primary_variant_id === exactPackagingBarcodeMatch.primary_variant_id)
+      const p = (products.find(x => x.primary_variant_id === exactPackagingBarcodeMatch.primary_variant_id) || products.find(x => x.id === exactPackagingBarcodeMatch.product_id))
       if (p) {
         addToInvoice(p, { unitType: exactPackagingBarcodeMatch.unit_type })
         setSearchQuery('')
@@ -1845,7 +1855,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     }
 
     if (partialPackagingBarcodeMatch) {
-      const p = products.find(x => x.primary_variant_id === partialPackagingBarcodeMatch.primary_variant_id)
+      const p = (products.find(x => x.primary_variant_id === partialPackagingBarcodeMatch.primary_variant_id) || products.find(x => x.id === partialPackagingBarcodeMatch.product_id))
       if (p) {
         addToInvoice(p, { unitType: partialPackagingBarcodeMatch.unit_type })
         setSearchQuery('')
@@ -1936,7 +1946,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     })
 
     if (exactPackagingBarcodeMatch) {
-      const p = products.find(x => x.primary_variant_id === exactPackagingBarcodeMatch.primary_variant_id)
+      const p = (products.find(x => x.primary_variant_id === exactPackagingBarcodeMatch.primary_variant_id) || products.find(x => x.id === exactPackagingBarcodeMatch.product_id))
       if (p) {
         addToInvoice(p, { unitType: exactPackagingBarcodeMatch.unit_type })
         setSearchQuery('')

@@ -150,3 +150,54 @@ export function onlyMainRows<T extends { id?: string }>(primaries: T[], activeVa
   const main = primaries.filter(p => !p.id || !byId.has(p.id) || rootOf(byId.get(p.id), byId) === p.id)
   return main.length > 0 ? main : primaries
 }
+
+/**
+ * Une seule carte par produit dans la caisse.
+ *
+ * Des lignes ont perdu leur ligne principale (supprimée ou arrêtée) : la caisse les
+ * prenait pour des articles et montrait le produit deux fois. Seules restent des
+ * cartes à part les vraies variantes : un nom à elles (goût, taille…) ou un autre
+ * code-barres. Les unités de vente des cartes masquées passent sur la carte gardée.
+ */
+export function singleCardPerProduct(
+  cards: any[],
+  variants: any[],
+  productOf: (productId: string) => any,
+): { cards: any[]; extraUnits: Map<string, any[]> } {
+  const extraUnits = new Map<string, any[]>()
+  const byProduct = new Map<string, any[]>()
+  for (const c of cards) byProduct.set(c.product_id, [...(byProduct.get(c.product_id) || []), c])
+  const code = (c: any) => String(c.barcode || '').trim()
+  const out: any[] = []
+
+  for (const [productId, list] of byProduct) {
+    if (list.length === 1) { out.push(list[0]); continue }
+    const product = productOf(productId) || {}
+    // Carte gardée : celle par défaut, sinon celle qui porte les prix de la fiche produit
+    const samePrices = (c: any) => PRICE_TIERS.filter(t => Number(c[t] || 0) > 0 && Number(c[t]) === Number(product[t] || 0)).length
+    const main = [...list].sort((a, b) => Number(!!b.is_default) - Number(!!a.is_default) || samePrices(b) - samePrices(a))[0]
+    const isOther = (c: any) => c !== main && (!isPlainUnitName(c.variant_name) || (!!code(c) && !!code(main) && code(c) !== code(main)))
+    const hidden = list.filter(c => c !== main && !isOther(c))
+    out.push(hidden.length && !code(main) ? { ...main, barcode: hidden.map(code).find(Boolean) || main.barcode } : main, ...list.filter(isOther))
+    if (!hidden.length) continue
+
+    const mine = variants.filter(v => v.product_id === productId)
+    const attached = mine.filter(v => v.primary_variant_id === main.id)
+    const current = attached.length ? attached : mine.filter(v => !v.primary_variant_id)
+    const units = new Set([...current, ...mine.filter(v => v.id === main.id)].map(v => normalizeUnitType(v.unit_type)))
+    const hiddenIds = new Set(hidden.map(c => c.id))
+    const extra: any[] = []
+    for (const v of mine) {
+      const unit = normalizeUnitType(v.unit_type)
+      if (units.has(unit) || !(hiddenIds.has(v.id) || hiddenIds.has(v.primary_variant_id))) continue
+      // Emballage au prix d'une seule unité : la fiche mélange deux prix, son prix
+      // serait recalculé de travers. Mieux vaut ne pas le proposer.
+      const price = (row: any, t: string) => Number(row[t] || 0)
+      if (isPackUnit(unit) && PRICE_TIERS.some(t => price(v, t) > 0 && price(v, t) <= (price(main, t) || price(product, t)))) continue
+      units.add(unit)
+      extra.push(v)
+    }
+    if (extra.length) extraUnits.set(main.id, [...current, ...extra])
+  }
+  return { cards: out, extraUnits }
+}
