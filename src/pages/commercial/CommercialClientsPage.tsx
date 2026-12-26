@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
 import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, Users } from 'lucide-react'
@@ -63,8 +64,11 @@ export default function CommercialClientsPage() {
     loadClients(commercialId)
   }, [navigate])
 
-  const loadClients = async (commercialId: string) => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['clients'], () => { const cid = localStorage.getItem('commercial_id'); if (cid) loadClients(cid, true) }, { intervalMs: 60000 })
+
+  const loadClients = async (commercialId: string, silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Le commercial ne voit que ses clients (créés par lui ou attribués).
       const { data, error } = await supabase

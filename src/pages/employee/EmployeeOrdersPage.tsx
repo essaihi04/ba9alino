@@ -3,6 +3,7 @@ import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { ORDER_SOLD_LABEL, orderStatusBlock } from '../../lib/orderStatus'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { ArrowLeft, Plus, Eye, Clock, CheckCircle, XCircle, Search, Package, Truck } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 import { searchMatches } from '../../utils/searchNormalize'
@@ -53,8 +54,11 @@ export default function EmployeeOrdersPage() {
     loadOrders()
   }, [navigate])
 
-  const loadOrders = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['orders', 'invoices'], () => { loadOrders(true) })
+
+  const loadOrders = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const employeeId = localStorage.getItem('employee_id')
       if (!employeeId) {

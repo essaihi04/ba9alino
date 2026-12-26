@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Plus, Search, Edit2, Trash2, Eye, Wallet, MapPin, Camera } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import ClientLinkButton from '../components/ClientLinkButton'
@@ -53,9 +54,12 @@ export default function ClientsPage() {
     fetchClients()
   }, [])
 
-  const fetchClients = async () => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['clients'], () => { fetchClients(true) })
+
+  const fetchClients = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const { data, error } = await supabase
         .from('clients')
         .select('*')

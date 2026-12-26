@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, isBillableInvoice, newPaymentNumber } from '../../lib/invoiceBalance'
 import { DollarSign, CheckCircle } from 'lucide-react'
@@ -71,8 +72,11 @@ export default function CommercialPaymentsPage() {
     }
   }, [preselectedClientId, clients])
 
-  const loadClients = async (commercialId: string) => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['clients', 'invoices', 'payments'], () => { const cid = localStorage.getItem('commercial_id'); if (cid) loadClients(cid, true) }, { intervalMs: 60000 })
+
+  const loadClients = async (commercialId: string, silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')

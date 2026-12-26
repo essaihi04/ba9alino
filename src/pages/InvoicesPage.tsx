@@ -6,6 +6,7 @@ import ReturnFormModal from '../components/ReturnFormModal'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { markUnpaid, fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
@@ -384,8 +385,11 @@ export default function InvoicesPage() {
     }
   }
 
-  const loadInvoices = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['invoices', 'payments', 'returns', 'orders'], () => { loadInvoices(true) })
+
+  const loadInvoices = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Récupérer les factures avec les paiements
       const { data: invoicesData, error: invoicesError } = await supabase

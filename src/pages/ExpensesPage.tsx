@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, Plus, Trash2, Edit2, DollarSign, TrendingDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
@@ -68,9 +69,12 @@ export default function ExpensesPage() {
     loadExpenses()
   }, [])
 
-  const loadExpenses = async () => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['expenses'], () => { loadExpenses(true) })
+
+  const loadExpenses = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const [expensesRes, txRes, employeesRes] = await Promise.all([
         supabase.from('expenses').select('*'),
         supabase

@@ -4,6 +4,7 @@ import { usePageState } from '../../lib/pageState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ORDER_SOLD_LABEL, isSoldStatus, fetchOrderSale } from '../../lib/orderStatus'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save, Trash2, Search, Truck, User, Wallet, CalendarClock } from 'lucide-react'
 import { fetchOrderBalances, isLegacyOrder, OrderBalance } from '../../lib/invoiceBalance'
 import { normalizeSearch, searchMatches } from '../../utils/searchNormalize'
@@ -92,8 +93,11 @@ export default function CommercialOrdersPage() {
     loadMyClients(commercialId)
   }, [navigate])
 
-  const loadOrders = async (commercialId: string) => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['orders', 'invoices', 'payments'], () => { const cid = localStorage.getItem('commercial_id'); if (cid) loadOrders(cid, true) }, { intervalMs: 60000 })
+
+  const loadOrders = async (commercialId: string, silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data, error } = await supabase
         .from('orders')

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { todayLocal as paymentToday } from '../lib/paymentMeta'
 import { useAuthStore } from '../store/auth'
 import { useInputPad } from '../components/useInputPad'
@@ -305,8 +306,11 @@ export default function PurchasesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [purchaseForm.supplier_id, suppliers])
 
-  const loadPurchases = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['purchases', 'purchase_payments', 'suppliers'], () => { loadPurchases(true); loadSuppliers() })
+
+  const loadPurchases = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data, error } = await supabase
         .from('purchases')

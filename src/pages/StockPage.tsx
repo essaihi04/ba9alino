@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import { Search, Package, TrendingUp, TrendingDown, AlertTriangle, Building, CheckCircle, Plus, Minus, X, Pencil, ShoppingCart } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { useInputPad } from '../components/useInputPad'
 import { WeightField } from '../components/PurchaseLineForm'
 import { searchMatches } from '../utils/searchNormalize'
@@ -132,8 +133,11 @@ export default function StockPage() {
     setPage(1)
   }, [searchTerm, selectedCategory, filterStatus, selectedWarehouse, showAllProducts])
 
-  const loadProducts = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['products', 'warehouse_stock'], () => { loadProducts(true); if (selectedWarehouse) loadWarehouseStock(selectedWarehouse, true) })
+
+  const loadProducts = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Charger TOUS les produits actifs, comme la page Produits. Supabase limite
       // une requête à 1000 lignes par défaut : on boucle par tranches pour ne
@@ -204,8 +208,8 @@ export default function StockPage() {
     }
   }
 
-  const loadWarehouseStock = async (warehouseId: string) => {
-    setLoading(true)
+  const loadWarehouseStock = async (warehouseId: string, silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Source de vérité par dépôt: la table `warehouse_stock`.
       // (La table `stock` chez ce projet est globale et ne possède pas de colonne

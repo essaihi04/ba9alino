@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Plus, Trash2, Search } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
 
@@ -27,8 +28,11 @@ export default function FamiliesPage() {
     description_en: '',
   })
 
-  const loadCategories = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['product_categories'], () => { loadCategories(true) })
+
+  const loadCategories = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       let data: any[] | null = null
       let error: any = null

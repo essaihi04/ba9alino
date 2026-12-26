@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, Plus, Trash2, Edit2, Package, X, Gift } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
 
@@ -135,9 +136,12 @@ export default function PromotionsPage() {
     }
   }
 
-  const fetchPromotions = async () => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['promotions'], () => { fetchPromotions(true) })
+
+  const fetchPromotions = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const { data, error } = await supabase
         .from('promotions')
         .select('*')

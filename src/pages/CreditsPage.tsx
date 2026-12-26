@@ -5,6 +5,7 @@ import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, CreditCard, Eye, ArrowRight, CheckCircle, Search, Filter, ShoppingCart, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { searchMatches } from '../utils/searchNormalize'
 import type { GlobalPaymentResult } from '../lib/globalPayment'
 import GlobalPaymentModal from '../components/GlobalPaymentModal'
@@ -127,8 +128,11 @@ export default function CreditsPage() {
     } catch {}
   }, [selectedClient, loading])
 
-  const loadCredits = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['invoices', 'payments', 'returns', 'clients'], () => { loadCredits(true) })
+
+  const loadCredits = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       console.log('🔄 Loading credits...')
       // Récupérer toutes les factures avec leurs paiements

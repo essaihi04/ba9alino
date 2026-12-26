@@ -3,6 +3,7 @@ import { usePageState } from '../lib/pageState'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, TrendingUp, Package, AlertCircle, CheckCircle, Clock, Filter, Search, DollarSign, Wallet, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { goBack } from '../lib/navigation'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, paymentStateOf, newPaymentNumber } from '../lib/invoiceBalance'
 import { searchMatches } from '../utils/searchNormalize'
@@ -132,9 +133,12 @@ export default function ClientTrackingPage() {
     }
   }, [clientId])
 
-  const fetchClientData = async () => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['invoices', 'payments', 'returns', 'clients'], () => { if (clientId) fetchClientData(true) })
+
+  const fetchClientData = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       
       // Fetch client info
       const { data: clientData, error: clientError } = await supabase

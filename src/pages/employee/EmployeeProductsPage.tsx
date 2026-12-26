@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { fetchStockTotals } from '../../lib/stockMovements'
 import { ArrowLeft, Search, Package, Plus } from 'lucide-react'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
@@ -71,8 +72,11 @@ export default function EmployeeProductsPage() {
     loadProducts()
   }, [navigate])
 
-  const loadProducts = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['products', 'product_variants'], () => { loadProducts(true) })
+
+  const loadProducts = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Pagination complète : sans elle Supabase plafonne à 1000 lignes et les
       // produits au-delà étaient absents (incohérence avec la page des produits).

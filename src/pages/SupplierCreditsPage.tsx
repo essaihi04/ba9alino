@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, CreditCard, DollarSign, AlertCircle, CheckCircle, Clock, Plus, Eye, FileText } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { searchMatches } from '../utils/searchNormalize'
 import GlobalPaymentModal from '../components/GlobalPaymentModal'
 import PaymentHistory, { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
@@ -76,9 +77,12 @@ export default function SupplierCreditsPage() {
     loadData()
   }, [])
 
-  const loadData = async () => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['purchases', 'supplier_payments', 'suppliers'], () => { loadData(true) })
+
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       
       // Load suppliers
       const { data: suppliersData } = await supabase

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { commercialClientsFilter } from '../../lib/commercialClients'
 import CommercialLayout, { CommercialSecondaryNav } from '../../components/commercial/CommercialLayout'
 import { 
@@ -60,8 +61,11 @@ export default function CommercialDashboardPage() {
     loadDashboardData(commercialId)
   }, [navigate])
 
-  const loadDashboardData = async (commercialId: string) => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['orders', 'clients'], () => { const cid = localStorage.getItem('commercial_id'); if (cid) loadDashboardData(cid, true) }, { intervalMs: 60000 })
+
+  const loadDashboardData = async (commercialId: string, silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const today = new Date().toISOString().split('T')[0]
 

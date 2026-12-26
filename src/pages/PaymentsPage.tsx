@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
@@ -85,8 +86,11 @@ export default function PaymentsPage() {
     loadInvoices()
   }, [])
 
-  const loadInvoices = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['invoices', 'payments'], () => { loadInvoices(true) })
+
+  const loadInvoices = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data, error } = await supabase
         .from('invoices')

@@ -3,6 +3,7 @@ import { usePageState } from '../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { Search, Plus, Eye, FileText, Clock, CheckCircle, Package, Truck, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { searchMatches } from '../utils/searchNormalize'
 
 interface DeliveryNote {
@@ -49,9 +50,12 @@ export default function DeliveryNotesPage() {
     fetchDeliveryNotes()
   }, [])
 
-  const fetchDeliveryNotes = async () => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['orders', 'invoices'], () => { fetchDeliveryNotes(true) })
+
+  const fetchDeliveryNotes = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const { data, error } = await supabase
         .from('delivery_notes')
         .select(`

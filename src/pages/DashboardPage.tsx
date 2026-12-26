@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ShoppingCart, DollarSign, AlertCircle, TrendingUp, Package, Users, TrendingDown, CreditCard, FileText, Calendar } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { invoicePaid, invoiceRemaining, isBillableInvoice, hasChequePayment } from '../lib/invoiceBalance'
 import { loadSalesCosts, salesProfit, localDay } from '../lib/salesProfit'
 
@@ -58,8 +59,11 @@ export default function DashboardPage() {
     }
   }, [])
 
-  const fetchDashboardData = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['invoices', 'payments', 'purchases', 'expenses', 'warehouse_stock'], () => { fetchDashboardData(true) })
+
+  const fetchDashboardData = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Dates LOCALES (toISOString() donnait la date UTC : le 1er du mois
       // devenait le dernier jour du mois précédent au Maroc)

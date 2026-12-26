@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { ArrowLeft, Plus, Eye, Search, Phone, MapPin, DollarSign, Camera } from 'lucide-react'
 import { ClientPlaceModal } from '../../components/ClientPlaceFields'
 import { searchMatches } from '../../utils/searchNormalize'
@@ -40,8 +41,11 @@ export default function EmployeeClientsPage() {
     loadClients()
   }, [navigate])
 
-  const loadClients = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['clients'], () => { loadClients(true) })
+
+  const loadClients = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const employeeId = localStorage.getItem('employee_id')
       if (!employeeId) {

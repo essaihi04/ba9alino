@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { Search, Plus, ArrowRight, ArrowLeft, CheckCircle, XCircle, Clock, Trash2, Eye, Edit2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
@@ -134,8 +135,11 @@ export default function StockTransfersPage() {
     }
   }
 
-  const loadTransfers = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['stock_transfers'], () => { loadTransfers(true) })
+
+  const loadTransfers = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // Charger les transferts sans les jointures
       const { data: transfersData, error: transfersError } = await supabase

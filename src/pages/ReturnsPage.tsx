@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Undo2, Plus, X, CheckCircle, XCircle, Ban, Clock, Loader2, History } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import { useBackHandler } from '../lib/navigation'
 import { searchMatches } from '../utils/searchNormalize'
@@ -33,8 +34,11 @@ export default function ReturnsPage() {
   const [showNew, setShowNew] = useState(false)
   const [openId, setOpenId] = usePageState<string | null>('openId', null)
 
-  const load = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['returns'], () => { load(true) })
+
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     const { data, error } = await supabase.from('returns').select('*').order('created_at', { ascending: false })
     if (error) {
       console.error('Retours non chargés:', error)

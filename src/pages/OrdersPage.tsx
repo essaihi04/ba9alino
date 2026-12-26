@@ -10,6 +10,7 @@ import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { Search, Plus, Eye, Edit2, Truck, Package, CheckCircle, XCircle, Clock, Download, FileText, Receipt, Barcode, Save, Trash2, X, DollarSign, Printer, User } from 'lucide-react'
 import { ORDER_SOLD, ORDER_SOLD_LABEL, isSoldStatus, orderStatusBlock, fetchOrderSale } from '../lib/orderStatus'
 import { supabase } from '../lib/supabase'
+import { useLiveSync } from '../lib/useLiveSync'
 import { fetchStockTotals } from '../lib/stockMovements'
 import { useNavigate } from 'react-router-dom'
 import { useInputPad } from '../components/useInputPad'
@@ -471,9 +472,12 @@ export default function OrdersPage() {
     )
   }
 
-  const fetchOrders = async (forceRefresh = false) => {
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['orders', 'invoices', 'payments', 'returns'], () => { fetchOrders(true, true) }, { cacheName: 'orders' })
+
+  const fetchOrders = async (forceRefresh = false, silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
 
       if (!forceRefresh) {
         try {

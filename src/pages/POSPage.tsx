@@ -37,6 +37,7 @@ import {
 } from '../utils/units'
 import { isProductCacheFresh, markProductsChanged, productsChangedAt } from '../lib/productSync'
 import { useCatalogSync } from '../lib/useCatalogSync'
+import { useLiveSync } from '../lib/useLiveSync'
 import { loadProductPriceRows } from '../lib/productPrices'
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
@@ -2820,6 +2821,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // Produit modifié ailleurs (page Produits, autre PC, téléphone) : recharger le
   // catalogue. Les lignes déjà dans la facture gardent leur prix.
   useCatalogSync(() => { loadProducts(true) })
+  // Clients et tickets en attente modifiés sur un autre poste
+  useLiveSync(['clients'], () => { loadClients() })
+  useLiveSync(['invoices'], () => { loadOnHoldInvoices() })
 
   // Dernier coût d'achat de chaque produit (pour afficher le prix d'achat par unité vendue).
   useEffect(() => {

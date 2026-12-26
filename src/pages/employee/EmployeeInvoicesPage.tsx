@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { useLiveSync } from '../../lib/useLiveSync'
 import { invoicePaid, invoiceRemaining } from '../../lib/invoiceBalance'
 import { ArrowLeft, Plus, Eye, Printer, Search } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
@@ -63,8 +64,11 @@ export default function EmployeeInvoicesPage() {
     loadInvoices()
   }, [navigate])
 
-  const loadInvoices = async () => {
-    setLoading(true)
+  // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
+  useLiveSync(['invoices', 'payments'], () => { loadInvoices(true) })
+
+  const loadInvoices = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const employeeId = localStorage.getItem('employee_id')
       if (!employeeId) {
