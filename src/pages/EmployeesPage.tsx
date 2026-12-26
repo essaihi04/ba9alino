@@ -1,9 +1,10 @@
 import { useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
-import { Search, Plus, Trash2, Edit2, Users, CheckCircle, AlertCircle, DollarSign } from 'lucide-react'
+import { Search, Plus, Trash2, Edit2, Users, CheckCircle, AlertCircle, DollarSign, Truck } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import EmployeeTransportModal, { type TransportExpense } from '../components/EmployeeTransportModal'
 import { getCategoryLabelArabic, getTierShortLabel } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
 
@@ -59,6 +60,8 @@ export default function EmployeesPage() {
   const inputPad = useInputPad()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [transactions, setTransactions] = useState<EmployeeTransaction[]>([])
+  const [transportExpenses, setTransportExpenses] = useState<TransportExpense[]>([])
+  const [transportEmployee, setTransportEmployee] = useState<Employee | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
@@ -95,6 +98,7 @@ export default function EmployeesPage() {
   useEffect(() => {
     loadEmployees()
     loadTransactions()
+    loadTransport()
   }, [])
 
   const loadEmployees = async () => {
@@ -128,6 +132,32 @@ export default function EmployeesPage() {
       console.error('Error loading employee transactions:', error)
     }
   }
+
+  // Frais de transport : dépenses « transport » liées à un employé
+  const loadTransport = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('expenses')
+        .select('id, employee_id, date, amount, description, payment_method')
+        .eq('category', 'transport')
+        .not('employee_id', 'is', null)
+        .order('date', { ascending: false })
+
+      if (error) throw error
+      setTransportExpenses((data || []) as TransportExpense[])
+    } catch (error) {
+      console.error('Error loading transport expenses:', error)
+    }
+  }
+
+  const monthlyTransport = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const e of transportExpenses) {
+      if (!e.employee_id || !String(e.date || '').startsWith(`${selectedMonth}-`)) continue
+      map[e.employee_id] = (map[e.employee_id] || 0) + (Number(e.amount) || 0)
+    }
+    return map
+  }, [transportExpenses, selectedMonth])
 
   const advanceBalances = useMemo(() => {
     const map: Record<string, number> = {}
@@ -572,6 +602,9 @@ export default function EmployeesPage() {
                   <div className="text-gray-600">اقتطاعات الشهر</div>
                   <div className="font-bold text-gray-800">{(s?.salary_deductions || 0).toFixed(2)}</div>
 
+                  <div className="text-gray-600">مصاريف النقل</div>
+                  <div className="font-bold text-teal-700">{(monthlyTransport[emp.id] || 0).toFixed(2)}</div>
+
                   <div className="text-gray-600">صافي الراتب</div>
                   <div className="font-bold text-green-700">{(s?.net_salary || 0).toFixed(2)}</div>
 
@@ -680,6 +713,13 @@ export default function EmployeesPage() {
                           <DollarSign className="w-4 h-4" />
                         </button>
                         <button
+                          onClick={() => setTransportEmployee(employee)}
+                          className="text-teal-600 hover:text-teal-800"
+                          title="مصاريف النقل"
+                        >
+                          <Truck className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => handleEdit(employee)}
                           className="text-blue-600 hover:text-blue-800"
                           title="تعديل"
@@ -702,6 +742,16 @@ export default function EmployeesPage() {
           </table>
         </div>
       </div>
+
+      {transportEmployee && (
+        <EmployeeTransportModal
+          employee={transportEmployee}
+          month={selectedMonth}
+          expenses={transportExpenses.filter(e => e.employee_id === transportEmployee.id)}
+          onClose={() => setTransportEmployee(null)}
+          onChanged={loadTransport}
+        />
+      )}
 
       {showTxnModal && selectedEmployee && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">

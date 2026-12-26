@@ -7,6 +7,8 @@ import { usePageState } from '../lib/pageState'
 // - Prime : % saisi par l'admin pour chaque produit et chaque vendeur
 //   (table seller_commission_rates), sur le vendu ou sur l'encaissé.
 // - Mensualité (page Employés) incluse ou non, avances déduites ou non.
+// - Frais de transport (dépenses « transport » de l'employé, page Employés) :
+//   affichés pour la période, et au choix ajoutés au net ou déduits du net.
 // - Impression A4 avec choix des parties à imprimer.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { BarChart3, Printer, RefreshCw, Users } from 'lucide-react'
@@ -25,6 +27,7 @@ type Employee = {
   salary?: number | null
   monthly_salary?: number | null
 }
+type TransportMode = 'show' | 'add' | 'deduct'
 type Preset = 'month' | 'week' | 'year' | 'hire' | 'custom'
 type ProductRow = {
   key: string
@@ -99,6 +102,10 @@ export default function SellerStatsPage() {
   const [ratesTableMissing, setRatesTableMissing] = useState(false)
   const [bulkRate, setBulkRate] = useState('')
   const [advanceBalance, setAdvanceBalance] = useState(0)
+
+  const [transport, setTransport] = useState<{ date: string; amount: number; description: string }[]>([])
+  // Sans choix de l'admin, le net du vendeur ne change pas
+  const [transportMode, setTransportMode] = usePageState<TransportMode>('transportMode', 'show')
 
   const [commissionBase, setCommissionBase] = useState<'sold' | 'collected'>('sold')
   const [includeSalary, setIncludeSalary] = useState(true)
@@ -213,6 +220,19 @@ export default function SellerStatsPage() {
         if ((t as any).transaction_type === 'repayment' || (t as any).transaction_type === 'salary_deduction') adv -= amt
       }
       setAdvanceBalance(Math.max(0, adv))
+
+      const tr = await supabase
+        .from('expenses')
+        .select('date, amount, description')
+        .eq('category', 'transport')
+        .eq('employee_id', employeeId)
+        .gte('date', range.from)
+        .lte('date', range.to)
+        .order('date', { ascending: false })
+      if (tr.error) throw tr.error
+      setTransport((tr.data || []).map((t: any) => ({
+        date: String(t.date || '').slice(0, 10), amount: Number(t.amount) || 0, description: String(t.description || ''),
+      })))
     } catch (e: any) {
       console.error('seller stats load error', e)
       setError(e?.message || String(e))
@@ -267,7 +287,10 @@ export default function SellerStatsPage() {
   }, [balances, productRows, rates, commissionBase, excluded])
 
   const salary = Number(employee?.monthly_salary || employee?.salary || 0)
+  const transportTotal = transport.reduce((s, t) => s + t.amount, 0)
+  const transportShare = totals.sold > 0 ? `${(transportTotal / totals.sold * 100).toFixed(1)}% من المبيعات` : 'د.م'
   const payout = totals.commission + (includeSalary ? salary : 0) - (deductAdvances ? advanceBalance : 0)
+    + (transportMode === 'add' ? transportTotal : transportMode === 'deduct' ? -transportTotal : 0)
 
   const clientDebts = useMemo<ClientDebt[]>(() => {
     const map = new Map<string, ClientDebt>()
@@ -328,6 +351,7 @@ export default function SellerStatsPage() {
         <tr><td style="${td}">طلبات مسلّمة</td><td style="${td}">${realOrders.length}</td><td style="${td}">طلبات غير مسلّمة</td><td style="${td}">${otherOrders.length}</td></tr>
         <tr><td style="${td}">المبيعات</td><td style="${td}">${money(totals.sold)} د.م</td><td style="${td}">المحصّل</td><td style="${td}">${money(totals.paid)} د.م</td></tr>
         <tr><td style="${td}">الديون المتبقية</td><td style="${td}">${money(totals.remaining)} د.م</td><td style="${td}">العمولة</td><td style="${td}">${money(totals.commission)} د.م</td></tr>
+        <tr><td style="${td}">مصاريف النقل</td><td style="${td}" colspan="3">${money(transportTotal)} د.م</td></tr>
       </table>`))
     if (printParts.products) parts.push(sec('المنتجات المباعة', `
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
@@ -351,6 +375,7 @@ export default function SellerStatsPage() {
         <tr><td style="${td}">العمولة (${commissionBase === 'sold' ? 'على المبيعات' : 'على المحصّل'})</td><td style="${td}">${money(totals.commission)} د.م</td></tr>
         ${includeSalary ? `<tr><td style="${td}">الأجرة الثابتة</td><td style="${td}">${money(salary)} د.م</td></tr>` : ''}
         ${deductAdvances ? `<tr><td style="${td}">خصم التسبيقات</td><td style="${td}">- ${money(advanceBalance)} د.م</td></tr>` : ''}
+        ${transportMode !== 'show' ? `<tr><td style="${td}">${transportMode === 'add' ? 'إضافة' : 'خصم'} مصاريف النقل</td><td style="${td}">${transportMode === 'add' ? '+' : '-'} ${money(transportTotal)} د.م</td></tr>` : ''}
         <tr><td style="${td}"><b>الصافي</b></td><td style="${td}"><b>${money(payout)} د.م</b></td></tr>
       </table>
       <div style="margin-top:30px;display:flex;justify-content:space-between;"><div>توقيع البائع: ..............</div><div>توقيع الإدارة: ..............</div></div>`))
@@ -426,13 +451,14 @@ export default function SellerStatsPage() {
       )}
 
       {/* Résumé */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
         {[
           { label: 'طلبات مسلّمة', value: String(realOrders.length), sub: otherOrders.length ? `+${otherOrders.length} غير مسلّمة` : '', color: 'text-indigo-700' },
           { label: 'المبيعات', value: `${money(totals.sold)}`, sub: 'د.م', color: 'text-blue-700' },
           { label: 'المحصّل', value: `${money(totals.paid)}`, sub: 'د.م', color: 'text-green-700' },
           { label: 'الديون المتبقية', value: `${money(totals.remaining)}`, sub: `${clientDebts.length} زبون`, color: 'text-red-700' },
           { label: 'العمولة', value: `${money(totals.commission)}`, sub: commissionBase === 'sold' ? 'على المبيعات' : 'على المحصّل', color: 'text-purple-700' },
+          { label: 'مصاريف النقل', value: `${money(transportTotal)}`, sub: transportShare, color: 'text-teal-700' },
           { label: 'الصافي للبائع', value: `${money(payout)}`, sub: 'د.م', color: 'text-emerald-700' },
         ].map(c => (
           <div key={c.label} className="bg-white rounded-xl shadow p-3">
@@ -463,6 +489,27 @@ export default function SellerStatsPage() {
             <span className="flex items-center gap-2"><input type="checkbox" checked={deductAdvances} onChange={e => setDeductAdvances(e.target.checked)} /> خصم التسبيقات غير المسترجعة</span>
             <span className="font-bold text-red-600">{money(advanceBalance)} د.م</span>
           </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex items-center gap-2">
+              مصاريف النقل
+              <select value={transportMode} onChange={e => setTransportMode(e.target.value as TransportMode)} className="border rounded px-2 py-1">
+                <option value="show">عرض فقط</option>
+                <option value="add">إضافة للصافي</option>
+                <option value="deduct">خصم من الصافي</option>
+              </select>
+            </label>
+            <span className="font-bold text-teal-700">{money(transportTotal)} د.م</span>
+          </div>
+          {transport.length > 0 && (
+            <details className="text-xs text-gray-600">
+              <summary className="cursor-pointer">تفاصيل النقل ({transport.length})</summary>
+              {transport.map((t, i) => (
+                <div key={i} className="flex justify-between gap-2 border-t py-1">
+                  <span>{t.date} — {t.description}</span><span className="font-bold">{money(t.amount)}</span>
+                </div>
+              ))}
+            </details>
+          )}
           <div className="flex items-center justify-between border-t pt-2 text-base">
             <span className="font-bold">الصافي</span>
             <span className="font-bold text-emerald-700">{money(payout)} د.م</span>
@@ -569,7 +616,7 @@ export default function SellerStatsPage() {
           <div><div className="opacity-80">المنتجات المحددة</div><div className="text-lg font-bold">{totals.selectedCount} / {productRows.length}</div></div>
           <div><div className="opacity-80">{commissionBase === 'sold' ? 'مبلغ المبيعات المحددة' : 'المحصّل من المنتجات المحددة'}</div><div className="text-lg font-bold">{money(commissionBase === 'sold' ? totals.selectedAmount : totals.selectedCollected)} د.م</div></div>
           <div><div className="opacity-80">العمولة</div><div className="text-lg font-bold">{money(totals.commission)} د.م</div></div>
-          <div><div className="opacity-80">الأجرة الثابتة</div><div className="text-lg font-bold">{includeSalary ? money(salary) : '—'}{includeSalary ? ' د.م' : ''}</div>{deductAdvances && <div className="text-xs">- تسبيقات {money(advanceBalance)}</div>}</div>
+          <div><div className="opacity-80">الأجرة الثابتة</div><div className="text-lg font-bold">{includeSalary ? money(salary) : '—'}{includeSalary ? ' د.م' : ''}</div>{deductAdvances && <div className="text-xs">- تسبيقات {money(advanceBalance)}</div>}{transportMode !== 'show' && <div className="text-xs">{transportMode === 'add' ? '+' : '-'} نقل {money(transportTotal)}</div>}</div>
           <div className="border-r border-white/40 pr-3"><div className="opacity-80">المجموع النهائي</div><div className="text-2xl font-extrabold">{money(payout)} د.م</div></div>
         </div>
       </div>
