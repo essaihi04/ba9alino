@@ -73,8 +73,16 @@ export default function LoginPage() {
     }
 
     if (role === 'commercial') {
+      // Identifiant = numéro de téléphone : afficher quand même le nom de la fiche
+      let commercialName = displayName
+      if (/^[\d+ ]+$/.test(displayName)) {
+        try {
+          const { data } = await supabase.from('employees').select('name').eq('id', id).maybeSingle()
+          if (data?.name) commercialName = data.name
+        } catch (_) {}
+      }
       localStorage.setItem('commercial_id', id)
-      localStorage.setItem('commercial_name', displayName)
+      localStorage.setItem('commercial_name', commercialName)
       localStorage.setItem('commercial_role', 'commercial')
       setActiveProfile('commercial')
       navigate('/commercial/dashboard', { replace: true })
@@ -91,6 +99,11 @@ export default function LoginPage() {
         }
         if (!empData) {
           const r = await supabase.from('employees').select('id, name, phone').eq('name', displayName).eq('status', 'active').maybeSingle()
+          empData = r.data
+        }
+        if (!empData && id) {
+          // Identifiant différent du nom et du téléphone de la fiche
+          const r = await supabase.from('employees').select('id, name, phone').eq('id', id).maybeSingle()
           empData = r.data
         }
         localStorage.setItem('employee_id', empData?.id || id)

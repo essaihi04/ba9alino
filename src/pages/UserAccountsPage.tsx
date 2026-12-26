@@ -3,6 +3,7 @@ import { usePageState } from '../lib/pageState'
 import { Plus, Search, Edit2, Trash2, Eye, EyeOff, Key, User, Users, Briefcase } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
+import EmployeeAccountModal from '../components/EmployeeAccountModal'
 import { searchMatches } from '../utils/searchNormalize'
 
 interface UserAccount {
@@ -31,6 +32,7 @@ export default function UserAccountsPage() {
     role: 'employee',
     employee_id: ''
   })
+  const [accountFor, setAccountFor] = useState<{ employee: any; existing: { id: string; name: string; role: string } } | null>(null)
   const [showModal, setShowModal] = useState(false)
   const [editingUser, setEditingUser] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
@@ -181,7 +183,7 @@ export default function UserAccountsPage() {
     try {
       const { data, error } = await supabase
         .from('employees')
-        .select('id, name, phone')
+        .select('id, name, phone, role')
         .eq('status', 'active')
         .order('name')
       
@@ -507,6 +509,15 @@ export default function UserAccountsPage() {
                       })() : '-'}
                     </td>
                     <td className="px-4 py-3 text-sm">
+                      {employees.some(e => e.id === a.employee_id) && (
+                        <button
+                          onClick={() => setAccountFor({ employee: employees.find(e => e.id === a.employee_id), existing: { id: a.id, name: a.name, role: a.role } })}
+                          className="text-amber-600 hover:text-amber-800 ml-3"
+                          title="إعادة الإرسال / تغيير كلمة المرور"
+                        >
+                          <Key className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         onClick={() => deleteVirtualAccount(a.id)}
                         className="text-red-600 hover:text-red-800"
@@ -763,6 +774,15 @@ export default function UserAccountsPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {accountFor && (
+        <EmployeeAccountModal
+          key={accountFor.existing.id}
+          employee={accountFor.employee}
+          existing={accountFor.existing}
+          onClose={() => { setAccountFor(null); fetchVirtualAccounts() }}
+        />
       )}
     </div>
   )

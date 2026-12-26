@@ -1,9 +1,11 @@
 import { useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
-import { Search, Plus, Trash2, Edit2, Users, CheckCircle, AlertCircle, DollarSign, Truck } from 'lucide-react'
+import { Search, Plus, Trash2, Edit2, Users, CheckCircle, AlertCircle, DollarSign, Truck, KeyRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
+import EmployeeAccountModal from '../components/EmployeeAccountModal'
+import { accountErrorText, accountRoleFor, createEmployeeAccount, loginFromPhone, newPassword, type AccountInfo } from '../lib/employeeAccount'
 import EmployeeTransportModal, { type TransportExpense } from '../components/EmployeeTransportModal'
 import { getCategoryLabelArabic, getTierShortLabel } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
@@ -71,6 +73,9 @@ export default function EmployeesPage() {
   const [includeRepaymentsInNetSalary, setIncludeRepaymentsInNetSalary] = useState(true)
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
+  // Compte de connexion : créé avec la fiche, ou ouvert depuis la liste
+  const [withAccount, setWithAccount] = useState(true)
+  const [accountFor, setAccountFor] = useState<{ employee: { id: string; name: string; phone: string; role: string }; created: AccountInfo | null } | null>(null)
   const [showTxnModal, setShowTxnModal] = useState(false)
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
   const [formData, setFormData] = useState({
@@ -255,6 +260,9 @@ export default function EmployeesPage() {
     if (saving) return
     setSaving(true)
     try {
+      let newEmployee: { id: string; name: string; phone: string; role: string } | null = null
+      let account: AccountInfo | null = null
+      let accountProblem = ''
       const employeeData: any = {
         name: formData.name,
         phone: formData.phone,
@@ -287,21 +295,37 @@ export default function EmployeesPage() {
 
         if (error) throw error
       } else {
-        const { error } = await supabase
+        const { data: added, error } = await supabase
           .from('employees')
           .insert({
             ...employeeData,
             created_at: new Date().toISOString()
           })
+          .select('id')
+          .single()
 
         if (error) throw error
+
+        const accountRole = accountRoleFor(formData.role)
+        if (withAccount && accountRole && formData.status === 'active') {
+          newEmployee = { id: String(added.id), name: formData.name, phone: formData.phone, role: formData.role }
+          try {
+            account = await createEmployeeAccount(newEmployee.id, accountRole, loginFromPhone(formData.phone), newPassword())
+          } catch (accountError) {
+            console.error('Account creation failed:', accountError)
+            accountProblem = accountErrorText(accountError)
+          }
+        }
       }
 
       setShowAddModal(false)
       setEditingEmployee(null)
       resetForm()
       await loadEmployees()
-      alert('✅ تم حفظ الموظف بنجاح')
+      if (accountProblem) alert(`✅ تم حفظ الموظف، لكن لم يتم إنشاء الحساب: ${accountProblem}`)
+      // Compte créé : identifiants à envoyer. Échec : même fenêtre, pour réessayer.
+      if (newEmployee) setAccountFor({ employee: newEmployee, created: account })
+      else alert('✅ تم حفظ الموظف بنجاح')
     } catch (error) {
       console.error('Error saving employee:', error)
       alert('❌ حدث خطأ أثناء حفظ الموظف')
@@ -464,6 +488,7 @@ export default function EmployeesPage() {
           onClick={() => {
             setEditingEmployee(null)
             resetForm()
+            setWithAccount(true)
             setShowAddModal(true)
           }}
           className="bg-purple-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-purple-700"
@@ -721,6 +746,13 @@ export default function EmployeesPage() {
                           title="مصاريف النقل"
                         >
                           <Truck className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => setAccountFor({ employee, created: null })}
+                          className="text-amber-600 hover:text-amber-800"
+                          title="حساب الدخول"
+                        >
+                          <KeyRound className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleEdit(employee)}
@@ -1040,6 +1072,22 @@ export default function EmployeesPage() {
                 )}
               </div>
 
+              {!editingEmployee && formData.status === 'active' && (
+                accountRoleFor(formData.role) ? (
+                  <label className="flex items-start gap-3 bg-green-50 border border-green-200 rounded-lg p-3 cursor-pointer">
+                    <input type="checkbox" checked={withAccount} onChange={(e) => setWithAccount(e.target.checked)} className="mt-1 w-4 h-4" />
+                    <span className="text-sm">
+                      <b className="block">إنشاء حساب الدخول تلقائيا</b>
+                      <span className="text-gray-600">
+                        الاسم: <span dir="ltr">{loginFromPhone(formData.phone) || 'رقم الهاتف'}</span>. بعد الحفظ يمكنك إرسال الاسم وكلمة المرور عبر واتساب.
+                      </span>
+                    </span>
+                  </label>
+                ) : (
+                  <p className="text-xs text-gray-600 bg-gray-50 border rounded-lg p-3">حساب المسؤول له كل الصلاحيات: أنشئه من صفحة الحسابات.</p>
+                )
+              )}
+
               <div className="flex gap-4 justify-end">
                 <button
                   type="button"
@@ -1063,6 +1111,14 @@ export default function EmployeesPage() {
             </form>
           </div>
         </div>
+      )}
+      {accountFor && (
+        <EmployeeAccountModal
+          key={accountFor.employee.id}
+          employee={accountFor.employee}
+          created={accountFor.created}
+          onClose={() => setAccountFor(null)}
+        />
       )}
       {inputPad.Modal}
     </div>
