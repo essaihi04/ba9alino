@@ -48,6 +48,13 @@ export const mixedPricingOf = (
   return { size, bulk, bulkPrices, piecePrices, reference }
 }
 
+/**
+ * Sac (5kg, 25kg…) enregistré seulement au kilo : toujours vendu au kilo, pour tous
+ * les clients. Un sac entier = 25 كيلو à 3,68 = 92, et le stock baisse de 25 kg.
+ * Un petit paquet (200g) garde la pièce pour le détail.
+ */
+export const alwaysBulk = (mix: MixedPricing): boolean => mix.size > 1
+
 /** Un ancien prix enregistré en « pièce » était-il en fait un prix au kilo ? */
 export const isBulkPrice = (mix: MixedPricing, price: number): boolean =>
   price > 0 && gap(price, mix.reference) < gap(price, mix.reference * mix.size)

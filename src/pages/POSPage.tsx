@@ -41,7 +41,7 @@ import { useLiveSync } from '../lib/useLiveSync'
 import { loadProductPriceRows } from '../lib/productPrices'
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
-import { isBulkPrice, mixedPricingOf, toCardPrice } from '../utils/mixedPrices'
+import { alwaysBulk, isBulkPrice, mixedPricingOf, toCardPrice } from '../utils/mixedPrices'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
 import { resolveSaleClientId, ClientNotResolvedError } from '../lib/generalClient'
 import {
@@ -1692,7 +1692,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         // l'unité du nouveau client. Une quantité déjà saisie garde son unité.
         const mix = mixedPricingFor(line.primary_variant_id, line.product_id)
         if (mix && !line.from_saved && Number(line.quantity) === 1 && ['unit', mix.bulk].includes(normalizeUnitType(line.unit_type))) {
-          line.unit_type = usesPiecePrice(client) ? 'unit' : mix.bulk
+          line.unit_type = usesPiecePrice(client) && !alwaysBulk(mix) ? 'unit' : mix.bulk
         }
         const rememberedPrice = rememberedPriceFor(line.product_id, line.primary_variant_id, line.unit_type)
         if (rememberedPrice && rememberedPrice > 0) {
@@ -2065,6 +2065,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     const mix = mixedPricingFor(primaryVariantId, productId)
     if (mix) {
       const others = units.filter(u => u !== mix.bulk)
+      if (alwaysBulk(mix)) return [mix.bulk, ...others]
       return usesPiecePrice(selectedClient) ? ['unit', mix.bulk, ...others] : [mix.bulk, 'unit', ...others]
     }
     const piece = units.includes('unit') || (isBulkUnit(units[0]) && isSizedPiece(primaryVariantId, productId))
