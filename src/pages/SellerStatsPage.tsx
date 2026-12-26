@@ -10,16 +10,19 @@ import { usePageState } from '../lib/pageState'
 // - Frais de transport (dépenses « transport » de l'employé, page Employés) :
 //   affichés pour la période, et au choix ajoutés au net ou déduits du net.
 // - Impression A4 avec choix des parties à imprimer.
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, Printer, RefreshCw, Users } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchOrderBalances, isLegacyOrder } from '../lib/invoiceBalance'
 import ListSearchInput from '../components/ListSearchInput'
+import SellerAdvancesPanel from '../components/SellerAdvancesPanel'
+import { computeAdvances, resolveSelection, toEmployeeTx, txLabel, type EmployeeTx } from '../lib/employeeAdvances'
 import { searchMatches } from '../utils/searchNormalize'
 
 type Employee = {
   id: string
   name: string
+  advance_limit?: number | null
   role?: string | null
   status?: string | null
   phone?: string | null
@@ -86,6 +89,10 @@ async function fetchAll<T = any>(build: (from: number, to: number) => any, size 
 }
 
 export default function SellerStatsPage() {
+  const [advanceTx, setAdvanceTx] = useState<EmployeeTx[]>([])
+  // Avances cochées → montant à retirer du net (rien de coché au départ)
+  const [advanceDraft, setAdvanceDraft] = useState<Record<string, string>>({})
+  const employeeIdRef = useRef('')
   const [employees, setEmployees] = useState<Employee[]>([])
   const [showAllEmployees, setShowAllEmployees] = usePageState('showAllEmployees', false)
   const [employeeId, setEmployeeId] = useState('')
@@ -101,7 +108,6 @@ export default function SellerStatsPage() {
   const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({})
   const [ratesTableMissing, setRatesTableMissing] = useState(false)
   const [bulkRate, setBulkRate] = useState('')
-  const [advanceBalance, setAdvanceBalance] = useState(0)
 
   const [transport, setTransport] = useState<{ date: string; amount: number; description: string }[]>([])
   // Sans choix de l'admin, le net du vendeur ne change pas
@@ -109,7 +115,6 @@ export default function SellerStatsPage() {
 
   const [commissionBase, setCommissionBase] = useState<'sold' | 'collected'>('sold')
   const [includeSalary, setIncludeSalary] = useState(true)
-  const [deductAdvances, setDeductAdvances] = useState(false)
   const [productSearch, setProductSearch] = useState('')
   // Tous les produits sont sélectionnés par défaut ; on mémorise ceux qu'on décoche
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
@@ -122,7 +127,7 @@ export default function SellerStatsPage() {
     ;(async () => {
       const { data } = await supabase
         .from('employees')
-        .select('id, name, role, status, phone, hire_date, salary, monthly_salary')
+        .select('id, name, role, status, phone, hire_date, salary, monthly_salary, advance_limit')
         .order('name')
       const list = (data || []) as Employee[]
       setEmployees(list)
@@ -146,6 +151,19 @@ export default function SellerStatsPage() {
     if (preset === 'hire') setRange(presetRange('hire', employee?.hire_date))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [employeeId])
+
+  // Autre vendeur : ne jamais garder ses avances ni ses cases cochées
+  employeeIdRef.current = employeeId
+  useEffect(() => { setAdvanceTx([]); setAdvanceDraft({}) }, [employeeId])
+
+  // Avances, crédits et règlements, toutes dates : une dette ancienne reste due
+  const loadAdvances = async (): Promise<EmployeeTx[]> => {
+    const tx = await supabase.from('employee_transactions').select('*').eq('employee_id', employeeId)
+    if (tx.error) throw tx.error
+    const list = toEmployeeTx(tx.data || [])
+    if (employeeIdRef.current === employeeId) setAdvanceTx(list)
+    return list
+  }
 
   const load = async () => {
     if (!employeeId) return
@@ -212,14 +230,7 @@ export default function SellerStatsPage() {
       setRateDrafts({})
       setExcluded(new Set())
 
-      const tx = await supabase.from('employee_transactions').select('transaction_type, amount').eq('employee_id', employeeId)
-      let adv = 0
-      for (const t of tx.data || []) {
-        const amt = Number((t as any).amount) || 0
-        if ((t as any).transaction_type === 'advance') adv += amt
-        if ((t as any).transaction_type === 'repayment' || (t as any).transaction_type === 'salary_deduction') adv -= amt
-      }
-      setAdvanceBalance(Math.max(0, adv))
+      await loadAdvances()
 
       const tr = await supabase
         .from('expenses')
@@ -289,8 +300,15 @@ export default function SellerStatsPage() {
   const salary = Number(employee?.monthly_salary || employee?.salary || 0)
   const transportTotal = transport.reduce((s, t) => s + t.amount, 0)
   const transportShare = totals.sold > 0 ? `${(transportTotal / totals.sold * 100).toFixed(1)}% من المبيعات` : 'د.م'
-  const payout = totals.commission + (includeSalary ? salary : 0) - (deductAdvances ? advanceBalance : 0)
+  const advances = useMemo(() => computeAdvances(advanceTx), [advanceTx])
+  const advanceSelection = resolveSelection(advances.lines, advanceDraft)
+  // Retenues déjà enregistrées dans la période : le net reste juste après confirmation
+  const recordedDeductions = advanceTx
+    .filter(t => t.type === 'salary_deduction' && t.date >= range.from && t.date <= range.to)
+    .reduce((s, t) => s + t.amount, 0)
+  const netBeforeSelection = totals.commission + (includeSalary ? salary : 0) - recordedDeductions
     + (transportMode === 'add' ? transportTotal : transportMode === 'deduct' ? -transportTotal : 0)
+  const payout = netBeforeSelection - advanceSelection.total
 
   const clientDebts = useMemo<ClientDebt[]>(() => {
     const map = new Map<string, ClientDebt>()
@@ -374,9 +392,11 @@ export default function SellerStatsPage() {
       <table style="width:60%;border-collapse:collapse;">
         <tr><td style="${td}">العمولة (${commissionBase === 'sold' ? 'على المبيعات' : 'على المحصّل'})</td><td style="${td}">${money(totals.commission)} د.م</td></tr>
         ${includeSalary ? `<tr><td style="${td}">الأجرة الثابتة</td><td style="${td}">${money(salary)} د.م</td></tr>` : ''}
-        ${deductAdvances ? `<tr><td style="${td}">خصم التسبيقات</td><td style="${td}">- ${money(advanceBalance)} د.م</td></tr>` : ''}
+        ${recordedDeductions > 0 ? `<tr><td style="${td}">اقتطاعات مسجلة في الفترة</td><td style="${td}">- ${money(recordedDeductions)} د.م</td></tr>` : ''}
+        ${advanceSelection.picked.map(x => `<tr><td style="${td}">خصم ${txLabel(x.line)} ${x.line.date}${x.amount < x.line.remaining ? ' (جزئي)' : ''}</td><td style="${td}">- ${money(x.amount)} د.م</td></tr>`).join('')}
         ${transportMode !== 'show' ? `<tr><td style="${td}">${transportMode === 'add' ? 'إضافة' : 'خصم'} مصاريف النقل</td><td style="${td}">${transportMode === 'add' ? '+' : '-'} ${money(transportTotal)} د.م</td></tr>` : ''}
         <tr><td style="${td}"><b>الصافي</b></td><td style="${td}"><b>${money(payout)} د.م</b></td></tr>
+        ${advances.owed > 0 ? `<tr><td style="${td}">الباقي من التسبيقات والكريدي</td><td style="${td}">${money(advances.owed - advanceSelection.total)} د.م</td></tr>` : ''}
       </table>
       <div style="margin-top:30px;display:flex;justify-content:space-between;"><div>توقيع البائع: ..............</div><div>توقيع الإدارة: ..............</div></div>`))
 
@@ -485,10 +505,31 @@ export default function SellerStatsPage() {
             <span className="flex items-center gap-2"><input type="checkbox" checked={includeSalary} onChange={e => setIncludeSalary(e.target.checked)} /> الأجرة الثابتة (صفحة الموظفين)</span>
             <span className="font-bold">{money(salary)} د.م</span>
           </label>
-          <label className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2"><input type="checkbox" checked={deductAdvances} onChange={e => setDeductAdvances(e.target.checked)} /> خصم التسبيقات غير المسترجعة</span>
-            <span className="font-bold text-red-600">{money(advanceBalance)} د.م</span>
-          </label>
+          <SellerAdvancesPanel
+            key={employeeId}
+            employeeId={employeeId}
+            employeeName={employee?.name || ''}
+            limit={Number(employee?.advance_limit) || 0}
+            txs={advanceTx}
+            draft={advanceDraft}
+            setDraft={setAdvanceDraft}
+            netBeforeSelection={netBeforeSelection}
+            range={range}
+            today={ymd(new Date())}
+            reload={loadAdvances}
+          />
+          {recordedDeductions > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span>اقتطاعات مسجلة في هذه الفترة</span>
+              <span className="font-bold text-red-600">- {money(recordedDeductions)} د.م</span>
+            </div>
+          )}
+          {advanceSelection.total > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span>المحدد للخصم (غير مؤكد بعد)</span>
+              <span className="font-bold text-red-600">- {money(advanceSelection.total)} د.م</span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <label className="flex items-center gap-2">
               مصاريف النقل
@@ -616,7 +657,7 @@ export default function SellerStatsPage() {
           <div><div className="opacity-80">المنتجات المحددة</div><div className="text-lg font-bold">{totals.selectedCount} / {productRows.length}</div></div>
           <div><div className="opacity-80">{commissionBase === 'sold' ? 'مبلغ المبيعات المحددة' : 'المحصّل من المنتجات المحددة'}</div><div className="text-lg font-bold">{money(commissionBase === 'sold' ? totals.selectedAmount : totals.selectedCollected)} د.م</div></div>
           <div><div className="opacity-80">العمولة</div><div className="text-lg font-bold">{money(totals.commission)} د.م</div></div>
-          <div><div className="opacity-80">الأجرة الثابتة</div><div className="text-lg font-bold">{includeSalary ? money(salary) : '—'}{includeSalary ? ' د.م' : ''}</div>{deductAdvances && <div className="text-xs">- تسبيقات {money(advanceBalance)}</div>}{transportMode !== 'show' && <div className="text-xs">{transportMode === 'add' ? '+' : '-'} نقل {money(transportTotal)}</div>}</div>
+          <div><div className="opacity-80">الأجرة الثابتة</div><div className="text-lg font-bold">{includeSalary ? money(salary) : '—'}{includeSalary ? ' د.م' : ''}</div>{recordedDeductions + advanceSelection.total > 0 && <div className="text-xs">- تسبيقات وكريدي {money(recordedDeductions + advanceSelection.total)}</div>}{transportMode !== 'show' && <div className="text-xs">{transportMode === 'add' ? '+' : '-'} نقل {money(transportTotal)}</div>}</div>
           <div className="border-r border-white/40 pr-3"><div className="opacity-80">المجموع النهائي</div><div className="text-2xl font-extrabold">{money(payout)} د.م</div></div>
         </div>
       </div>
