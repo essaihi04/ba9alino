@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { isRealSale } from './invoiceBalance'
 import { loadReturnableInvoice } from './returns'
+import { orderCollected } from './orderPayment'
 
 // ─── Statut d'une commande : règle commune ────────────────────────────────
 // Dès qu'une commande est VENDUE en caisse, c'est la vente qui commande : son
@@ -46,6 +47,13 @@ const isFullyReturned = async (saleId: string) => {
 export async function orderStatusBlock(orderId: string, nextStatus: string): Promise<string | null> {
   const sale = await fetchOrderSale(orderId)
   if (!sale) {
+    if (nextStatus === 'cancelled' || nextStatus === 'rejected') {
+      // Annulée avec un encaissement : l'argent resterait compté sans commande
+      const collected = await orderCollected(orderId)
+      if (collected > 0.009) {
+        return `تم تحصيل ${collected.toFixed(2)} MAD على هذا الطلب.\nأرجع المبلغ للعميل، ثم غير حالة الدفع إلى «غير مدفوع» من صفحة الطلبات (تغيير الحالة)، وبعدها ألغ الطلب.`
+      }
+    }
     return isSoldStatus(nextStatus)
       ? 'هذا الطلب لم يتم بيعه بعد. يجب إتمام البيع من الكايس أولا.'
       : null

@@ -185,6 +185,8 @@ export interface OrderBalance {
   dueDate: string | null
   // Vente en caisse de cette commande (numéro affiché sur la commande)
   sale: { id: string; number: string } | null
+  // Date du dernier encaissement
+  lastPaid: string | null
 }
 
 export const computeOrderBalance = (
@@ -207,7 +209,12 @@ export const computeOrderBalance = (
     .map(i => String(i.debt_due_date))
     .sort()
   const sale = invoices.find(isRealSale)
+  const paidOn = [...orderPayments, ...billable.flatMap(i => (i?.payments || []).filter((p: any) => !p?.order_id || p.order_id === i.order_id))]
+    .filter(p => p?.payment_date && String(p?.status || 'completed') === 'completed')
+    .map(p => String(p.payment_date).slice(0, 10))
+    .sort()
   return {
+    lastPaid: paidOn[paidOn.length - 1] || null,
     sale: sale ? { id: String(sale.id), number: String(sale.invoice_number || '') } : null,
     total: round2(total),
     paid,
@@ -233,8 +240,8 @@ export async function fetchOrderBalances(
   const invoicesByOrder = new Map<string, any[]>()
   const paymentsByOrder = new Map<string, any[]>()
 
-  const invSelect = 'id, invoice_number, cash_session_id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status, order_id)'
-  const paySelect = 'order_id, invoice_id, amount, status'
+  const invSelect = 'id, invoice_number, cash_session_id, order_id, total_amount, paid_amount, amount_paid, status, payment_method, debt_due_date, payments(amount, status, order_id, payment_date)'
+  const paySelect = 'order_id, invoice_id, amount, status, payment_date'
   const add = (map: Map<string, any[]>, row: any) => {
     const k = String(row?.order_id)
     const list = map.get(k)

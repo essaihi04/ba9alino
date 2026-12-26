@@ -11,6 +11,8 @@ import { normalizeSearch, searchMatches } from '../../utils/searchNormalize'
 import { unitLabel } from '../../utils/units'
 import { keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
+import OrderPaymentModal from '../../components/OrderPaymentModal'
+import { dayLabel, orderCollected } from '../../lib/orderPayment'
 import ClientSummaryCard, { SummaryClient } from '../../components/ClientSummaryCard'
 
 type OrderStatusFilter = 'all' | 'pending' | 'confirmed' | 'sold' | 'delivered' | 'rejected' | 'cancelled'
@@ -74,6 +76,7 @@ export default function CommercialOrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [orderItems, setOrderItems] = useState<OrderItem[]>([])
   const [showOrderModal, setShowOrderModal] = useState(false)
+  const [payingOrder, setPayingOrder] = useState<Order | null>(null)
   const [loadingItems, setLoadingItems] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [editedItems, setEditedItems] = useState<OrderItem[]>([])
@@ -220,6 +223,13 @@ export default function CommercialOrdersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders, balances])
 
+  // Reste à encaisser (0 : rien à payer, ou commande annulée / refusée)
+  const canCollect = (order: Order) => {
+    if (['cancelled', 'rejected'].includes(order.status)) return false
+    if (isLegacyOrder(order) && (order as any).payment_status === 'paid') return false
+    return (balances.get(order.id)?.remaining || 0) > 0.009
+  }
+
   const matchesPaymentFilter = (order: Order, pf: PaymentFilter) => {
     if (pf === 'all') return true
     const info = payInfoMap.get(order.id)
@@ -235,7 +245,7 @@ export default function CommercialOrdersPage() {
     return order.status === filter
   })
 
-  const renderPayInfo = (info: PayInfo | null | undefined, big = false) => {
+  const renderPayInfo = (info: PayInfo | null | undefined, big = false, lastPaid?: string | null) => {
     if (!info) return null
     const badge = info.state === 'paid'
       ? { text: 'مدفوع', cls: 'bg-green-100 text-green-700' }
@@ -261,6 +271,7 @@ export default function CommercialOrdersPage() {
               : 'موعد الأداء غير محدد'}
           </span>
         )}
+        {lastPaid && <span className="text-gray-600">تاريخ التحصيل: {dayLabel(lastPaid)}</span>}
       </div>
     )
   }
@@ -337,6 +348,13 @@ export default function CommercialOrdersPage() {
       // Vendue entre-temps par l'admin : la modifier ici la rendrait différente de sa vente
       const sale = await fetchOrderSale(selectedOrder.id)
       if (sale) { alert(`هذا الطلب تم بيعه (${sale.invoice_number}). لا يمكن تعديله من هنا، تواصل مع الإدارة.`); return }
+      // Total ramené sous l'argent déjà encaissé : la différence ne serait écrite nulle part
+      const collected = await orderCollected(selectedOrder.id)
+      const editedTotal = editedItems.reduce((s, i) => s + (Number(i.line_total) || 0), 0)
+      if (collected > editedTotal + 0.009) {
+        alert(`تم تحصيل ${collected.toFixed(2)} MAD على هذا الطلب، والمجموع الجديد ${editedTotal.toFixed(2)} MAD.\nتواصل مع الإدارة لإرجاع الفرق أولا.`)
+        return
+      }
       // Get IDs of items to keep
       const keepIds = editedItems.map(item => item.id)
       
@@ -399,6 +417,8 @@ export default function CommercialOrdersPage() {
     try {
       const sale = await fetchOrderSale(selectedOrder.id)
       if (sale) { alert(`هذا الطلب تم بيعه (${sale.invoice_number}). لا يمكن حذفه.`); return }
+      const collected = await orderCollected(selectedOrder.id)
+      if (collected > 0.009) { alert(`تم تحصيل ${collected.toFixed(2)} MAD على هذا الطلب. لا يمكن حذفه، تواصل مع الإدارة.`); return }
       await supabase.from('order_items').delete().eq('order_id', selectedOrder.id)
       await supabase.from('orders').delete().eq('id', selectedOrder.id)
       
@@ -701,10 +721,10 @@ export default function CommercialOrdersPage() {
           filteredOrders.map((order) => {
             const statusBadge = getStatusBadge(order.status)
             return (
+              <div key={order.id} className="bg-white rounded-xl shadow-md hover:shadow-lg transition-shadow">
               <button
-                key={order.id}
                 onClick={() => handleOrderClick(order)}
-                className="w-full bg-white rounded-xl shadow-md p-4 hover:shadow-lg transition-shadow text-right"
+                className="w-full p-4 text-right"
               >
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1">
@@ -739,7 +759,10 @@ export default function CommercialOrdersPage() {
 
                 {/* État de paiement + reste + prochaine échéance */}
                 {payInfoMap.get(order.id) && (
-                  <div className="mt-2">{renderPayInfo(payInfoMap.get(order.id))}</div>
+                  <div className="mt-2">{renderPayInfo(payInfoMap.get(order.id), false, balances.get(order.id)?.lastPaid)}</div>
+                )}
+                {!payInfoMap.get(order.id) && canCollect(order) && (order as any).debt_due_date && (
+                  <p className="mt-2 text-xs text-gray-600">تاريخ الدفع المتوقع: {dayLabel((order as any).debt_due_date)}</p>
                 )}
 
                 {order.status === 'pending' && (
@@ -753,10 +776,33 @@ export default function CommercialOrdersPage() {
                   </div>
                 )}
               </button>
+              {canCollect(order) && (
+                <div className="px-4 pb-4">
+                  <button
+                    type="button"
+                    onClick={() => setPayingOrder(order)}
+                    className="w-full flex items-center justify-center gap-2 border border-green-600 text-green-700 hover:bg-green-50 rounded-lg py-2 text-sm font-bold"
+                  >
+                    <Wallet size={16} /> تحصيل
+                  </button>
+                </div>
+              )}
+              </div>
             )
           })
         )}
       </div>
+
+      {payingOrder && (
+        <OrderPaymentModal
+          order={payingOrder}
+          clientName={payingOrder.clients?.company_name_ar}
+          source="commercial"
+          collectedBy={localStorage.getItem('commercial_id')}
+          onClose={() => setPayingOrder(null)}
+          onSaved={() => { const cid = localStorage.getItem('commercial_id'); return cid ? loadOrders(cid, true) : undefined }}
+        />
+      )}
 
       {/* Order Details Modal */}
       {showOrderModal && selectedOrder && (
@@ -816,7 +862,7 @@ export default function CommercialOrdersPage() {
                     </h3>
                     {info ? (
                       <>
-                        {renderPayInfo(info, true)}
+                        {renderPayInfo(info, true, balances.get(selectedOrder.id)?.lastPaid)}
                         <div className="grid grid-cols-3 gap-2 mt-3 text-center text-xs">
                           <div className="bg-white rounded-lg border p-2">
                             <p className="text-gray-500">المجموع</p>
@@ -835,7 +881,17 @@ export default function CommercialOrdersPage() {
                     ) : (
                       <p className="text-xs text-gray-500">
                         {isSoldStatus(selectedOrder.status) ? 'معلومات الأداء غير متوفرة' : 'لم يتم تسليم الطلب بعد : لا يوجد أداء'}
+                        {!isSoldStatus(selectedOrder.status) && (selectedOrder as any).debt_due_date && ` · تاريخ الدفع المتوقع: ${dayLabel((selectedOrder as any).debt_due_date)}`}
                       </p>
+                    )}
+                    {canCollect(selectedOrder) && !isEditing && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowOrderModal(false); setPayingOrder(selectedOrder) }}
+                        className="mt-3 w-full flex items-center justify-center gap-2 bg-green-600 text-white hover:bg-green-700 rounded-lg py-2 text-sm font-bold"
+                      >
+                        <Wallet size={16} /> تحصيل
+                      </button>
                     )}
                   </div>
                 )

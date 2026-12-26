@@ -380,6 +380,10 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [paymentChosen, setPaymentChosen] = useState(false)
   // Personne qui paie (facultatif), gardée dans l'historique des paiements
   const [paymentPayer, setPaymentPayer] = useState('')
+  // Date de paiement prévue, saisie avec la commande : proposée pour une vente à crédit
+  // Encaissé sur la commande avant la vente (rappelé dans la fenêtre de paiement)
+  const [orderAdvance, setOrderAdvance] = useState<{ orderId: string; paid: number } | null>(null)
+  const orderDueRef = useRef<{ orderId: string; due: string } | null>(null)
   const [paymentDetails, setPaymentDetails] = useState({
     bank_name_ar: '',
     check_number: '',
@@ -577,6 +581,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             .then(({ data: cl }) => { if (cl) setSelectedClient(cl) })
         }
         setPaidAmount(data.paid_amount || 0)
+        setOrderAdvance(data.order_id && Number(data.order_advance) > 0 ? { orderId: String(data.order_id), paid: Number(data.order_advance) } : null)
         setIsEditingCreditInvoice(Boolean(data.is_credit))
         setEditDebtDefault(data.is_credit ? { key: String(newInvoice.id), due: data.debt_due_date || null, remaining: Number(newInvoice.remaining_amount || 0) } : null)
         if (data.order_id) {
@@ -584,6 +589,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           ;(async () => {
             try {
               const { data: ord } = await supabase.from('orders').select('*').eq('id', data.order_id).maybeSingle()
+              orderDueRef.current = (ord as any)?.debt_due_date ? { orderId: String((ord as any).id), due: String((ord as any).debt_due_date).slice(0, 10) } : null
               if (!ord || !isSoldStatus((ord as any).status)) return
               const bal = await fetchOrderBalance(ord as any)
               const storedUnpaid = ['unpaid', 'partial'].includes(String((ord as any).payment_status || ''))
@@ -2602,8 +2608,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   }, 0)
   const remaining = total - paidAmount
 
+  const defaultPaidFor = useRef(total)
   useEffect(() => {
-    // Mettre à jour le montant payé par défaut avec le total
+    // Mettre à jour le montant payé par défaut avec le total, quand il change :
+    // à l'ouverture, cela effaçait le montant déjà payé du bon repris.
+    if (defaultPaidFor.current === total) return
+    defaultPaidFor.current = total
     if (paymentStatus === 'paid') {
       setPaidAmount(total)
     }
@@ -6417,6 +6427,13 @@ ${stockErr?.message || stockErr}`)
               </span>
             </div>
 
+            {orderAdvance && currentInvoice && orderAdvance.orderId === currentInvoice.order_id && (
+              <div className="mb-4 bg-green-50 border border-green-200 rounded-lg p-3 text-center">
+                <p className="text-sm text-gray-700">سبق تحصيل {orderAdvance.paid.toFixed(2)} MAD على هذا الطلب</p>
+                <p className="font-bold text-green-800">المطلوب الآن: {Math.max(0, calculateWithTVA(currentInvoice.total_amount) - orderAdvance.paid).toFixed(2)} MAD</p>
+              </div>
+            )}
+
             <div className="space-y-4 mb-6">
               <button
                 onClick={() => {
@@ -6477,11 +6494,12 @@ ${stockErr?.message || stockErr}`)
                 onClick={() => {
                   setPaymentMethod('debt')
                   setPaymentChosen(true)
-                  setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: '' })
+                  setPaymentDetails({ bank_name_ar: '', check_number: '', check_date: '', debt_due_date: orderDueRef.current && orderDueRef.current.orderId === currentInvoice?.order_id ? orderDueRef.current.due : '' })
                   // Dette : on garde l'avance déjà saisie (paiement partiel), sinon 0
                   if (currentInvoice) {
                     const advance = Math.max(0, Math.min(Number(paidAmount) || 0, currentInvoice.total_amount))
-                    const keep = advance < currentInvoice.total_amount - 0.0001 ? advance : 0
+                    const collected = orderAdvance && orderAdvance.orderId === currentInvoice.order_id ? Math.min(orderAdvance.paid, currentInvoice.total_amount) : 0
+                    const keep = Math.max(advance < currentInvoice.total_amount - 0.0001 ? advance : 0, collected)
                     setCurrentInvoice({
                       ...currentInvoice,
                       status: keep > 0 ? 'partial' : 'credit',
@@ -6563,7 +6581,11 @@ ${stockErr?.message || stockErr}`)
             {paymentChosen && paymentMethod === 'debt' && (
               <div className="space-y-4 mb-6 p-4 bg-orange-50 rounded-lg">
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">تسبيق مدفوع الآن (اختياري)</label>
+                  <label className="block text-sm font-bold text-gray-700 mb-2">
+                    {orderAdvance && orderAdvance.orderId === currentInvoice?.order_id
+                      ? `مجموع المدفوع (منه ${orderAdvance.paid.toFixed(2)} محصلة من قبل)`
+                      : 'تسبيق مدفوع الآن (اختياري)'}
+                  </label>
                   <input
                     type="number"
                     min={0}

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { insertPaymentRow, paymentMetaColumns } from '../lib/paymentMeta'
+import { dayLabel, orderCollected } from '../lib/orderPayment'
 import PaymentMetaFields from '../components/PaymentMetaFields'
 import GlobalPaymentModal, { GlobalPaymentLink } from '../components/GlobalPaymentModal'
 import { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
@@ -579,9 +580,11 @@ export default function OrdersPage() {
                 sale: b.sale,
                 paid_amount: storedPaid ? b.total : b.paid,
                 remaining_amount: storedPaid ? 0 : b.remaining,
+                last_paid: b.lastPaid,
+                due_date: storedPaid ? null : b.dueDate,
               }
             }
-            return { ...order, sale: b.sale, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining }
+            return { ...order, sale: b.sale, payment_status: b.state, paid_amount: b.paid, remaining_amount: b.remaining, last_paid: b.lastPaid, due_date: b.dueDate }
           })
         } catch (balanceError) {
           console.warn('Order balances could not be computed:', balanceError)
@@ -1663,9 +1666,9 @@ export default function OrdersPage() {
       if (sale) {
         const blocked = await orderStatusBlock(selectedOrder.id, newStatus)
         if (blocked) { alert(blocked); return }
-      } else if (newStatus === ORDER_SOLD) {
-        alert(await orderStatusBlock(selectedOrder.id, newStatus))
-        return
+      } else if (newStatus === ORDER_SOLD || newStatus === 'cancelled') {
+        const blocked = await orderStatusBlock(selectedOrder.id, newStatus)
+        if (blocked) { alert(blocked); return }
       } else if (newStatus === 'delivered' && previousStatus !== 'delivered') {
         const orderToSell = selectedOrder
         setShowStatusModal(false)
@@ -2110,6 +2113,8 @@ export default function OrdersPage() {
       const linkedInvoice = await loadLinkedInvoiceForOrder(order)
       const total = Number(order.final_amount || order.total_amount || 0)
       const discountAmount = Number(order.discount_amount || 0)
+      // Argent déjà encaissé avant la vente : la caisse ne réclame que le reste
+      const advance = isSoldStatus(order.status) ? 0 : Math.max(0, await orderCollected(order.id).catch(() => 0))
 
       const posData = {
         invoiceId: linkedInvoice?.id || `temp_order_${order.id}`,
@@ -2124,7 +2129,8 @@ export default function OrdersPage() {
         client_id: order.client_id || null,
         client_name: order.client?.company_name_ar || '',
         total_amount: total,
-        paid_amount: Number(linkedInvoice?.paid_amount || 0),
+        paid_amount: Math.min(Math.max(Number(linkedInvoice?.paid_amount || 0), advance), total),
+        order_advance: advance,
         discount_percent: 0,
         discount_amount: discountAmount,
         payment_method: order.payment_method || 'cash',
@@ -2670,6 +2676,12 @@ export default function OrdersPage() {
                         open={historyOrderId === order.id}
                         onClick={() => setHistoryOrderId(id => id === order.id ? null : order.id)}
                       />
+                      {(order as any).last_paid && (
+                        <p className="text-[11px] text-gray-600 mt-1 whitespace-nowrap">تحصيل: {dayLabel((order as any).last_paid)}</p>
+                      )}
+                      {order.payment_status !== 'paid' && order.status !== 'cancelled' && ((order as any).due_date || (order as any).debt_due_date) && (
+                        <p className="text-[11px] text-orange-700 mt-1 whitespace-nowrap">متوقع: {dayLabel((order as any).due_date || (order as any).debt_due_date)}</p>
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <span className="px-1.5 py-0.5 text-xs rounded-full bg-gray-100 text-gray-800">

@@ -9,6 +9,8 @@ import ListSearchInput from '../../components/ListSearchInput'
 import { CATEGORY_LABELS_AR, getTierShortLabel } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
 import { goBack } from '../../lib/navigation'
+import OrderPaymentFields from '../../components/OrderPaymentFields'
+import { emptyOrderPay, orderPayDue, orderPayError, recordOrderPayment } from '../../lib/orderPayment'
 import { mixedPricingOf } from '../../utils/mixedPrices'
 import { fetchClientLastPrices, clientPriceKey, formatPriceDate, type ClientPriceHit } from '../../lib/clientPriceHistory'
 import {
@@ -164,6 +166,7 @@ export default function CommercialNewOrderPage() {
   const [promotions, setPromotions] = useState<Promotion[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [orderPay, setOrderPay] = useState(() => emptyOrderPay())
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   // Unité affichée sur chaque carte produit (carton, pièce, kilo…)
@@ -916,6 +919,9 @@ export default function CommercialNewOrderPage() {
     const commercialId = localStorage.getItem('commercial_id')
     if (!commercialId) return
 
+    const payProblem = orderPayError(orderPay, promotionSummary.finalTotal)
+    if (payProblem) { alert(payProblem); return }
+
     if (submitting) return
     setSubmitting(true)
     try {
@@ -936,6 +942,7 @@ export default function CommercialNewOrderPage() {
           subtotal: promotionSummary.subtotal,
           tax_amount: 0,
           total_amount: totalAmount,
+          debt_due_date: orderPayDue(orderPay, totalAmount),
           employee_id: commercialId,
           created_by: commercialId,
           source: 'commercial'
@@ -969,11 +976,28 @@ export default function CommercialNewOrderPage() {
 
       if (itemsError) throw itemsError
 
+      // Encaissé à la saisie : la commande existe déjà, un échec ici ne doit pas
+      // la faire ressaisir (elle serait en double).
+      let payFailed = ''
+      if (orderPay.now) {
+        try {
+          await recordOrderPayment({ id: order.id, client_id: selectedClient.id, total_amount: totalAmount }, orderPay,
+            { source: 'commercial', collectedBy: commercialId, fresh: true })
+        } catch (payError: any) {
+          console.error('Order payment failed:', payError)
+          payFailed = payError?.message || 'خطأ غير معروف'
+        }
+      }
+
       // Commande créée : on vide le panier et le brouillon persistant
       setCart([])
       try { localStorage.removeItem(DRAFT_KEY) } catch {}
 
-      alert('✅ تم إنشاء الطلب بنجاح! في انتظار موافقة المسؤول.')
+      alert(payFailed
+        ? `✅ تم إنشاء الطلب، لكن لم يتم تسجيل التحصيل (${payFailed}).\nسجله من زر «تحصيل» في صفحة الطلبات.`
+        : orderPay.now
+          ? '✅ تم إنشاء الطلب وتسجيل التحصيل! في انتظار موافقة المسؤول.'
+          : '✅ تم إنشاء الطلب بنجاح! في انتظار موافقة المسؤول.')
       navigate('/commercial/orders')
     } catch (error) {
       console.error('Error creating order:', error)
@@ -1384,6 +1408,9 @@ export default function CommercialNewOrderPage() {
               )}
             </div>
           )}
+          <div className="mb-3">
+            <OrderPaymentFields value={orderPay} onChange={setOrderPay} remaining={promotionSummary.finalTotal} />
+          </div>
           <SubmitButton
             onClick={handleSubmitOrder}
             loading={submitting}
