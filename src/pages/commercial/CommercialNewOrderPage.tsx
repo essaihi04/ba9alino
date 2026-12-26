@@ -9,6 +9,7 @@ import ListSearchInput from '../../components/ListSearchInput'
 import { CATEGORY_LABELS_AR, getTierShortLabel } from '../../utils/categoryLabels'
 import SubmitButton from '../../components/SubmitButton'
 import { goBack } from '../../lib/navigation'
+import { mixedPricingOf } from '../../utils/mixedPrices'
 import { fetchClientLastPrices, clientPriceKey, formatPriceDate, type ClientPriceHit } from '../../lib/clientPriceHistory'
 import {
   allowsDecimalQuantity,
@@ -591,7 +592,10 @@ export default function CommercialNewOrderPage() {
   const getPriceForTier = (product: Product, tier: string, unit?: string): number => {
     const normalizedTier = String(tier || '').trim().toUpperCase()
     const safeTier = ['A', 'B', 'C', 'D', 'E'].includes(normalizedTier) ? normalizedTier : 'E'
-    const prices = pricesForSaleUnit(unit || defaultUnitOf(product), product.product_variants || [], product)
+    const saleUnit = normalizeUnitType(unit || defaultUnitOf(product))
+    // Prix détail (E) saisi pour le sac entier : ramené au kilo quand on vend au kilo
+    const mix = mixedPricingOf(product.name_ar, saleUnitsOf(product), product)
+    const prices = mix && saleUnit === mix.bulk ? mix.bulkPrices : pricesForSaleUnit(saleUnit, product.product_variants || [], product)
     const order = [safeTier, 'E', 'A', 'B', 'C', 'D']
     for (const t of order) {
       const v = Number((prices as any)[`price_${t.toLowerCase()}`]) || 0

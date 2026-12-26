@@ -41,6 +41,7 @@ import { useLiveSync } from '../lib/useLiveSync'
 import { loadProductPriceRows } from '../lib/productPrices'
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
+import { isBulkPrice, mixedPricingOf, toCardPrice } from '../utils/mixedPrices'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
 import { resolveSaleClientId, ClientNotResolvedError } from '../lib/generalClient'
 import {
@@ -252,6 +253,8 @@ const linesHaveSeveralDays = (lines?: { added_at?: string | null; deleted?: bool
 
 const isHeldTicket = (inv: any) => inv?.status === 'draft' && !inv?.cash_session_id && !inv?.order_id
 
+type ClientPriceHits = Record<string, Array<{ price: number; date: string | null; invoiceId: string; invoiceNumber: string }>>
+
 export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -291,7 +294,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // Dernier prix pratiqué pour le client sélectionné, par produit/variante/unité,
   // déduit de l'historique de ses ventes (invoices.items). Un ref pour être lu
   // sans closure périmée dans addToInvoice. Clé : clientPriceKey().
-  const clientLastPricesRef = useRef<{ clientId: string | null; prices: Record<string, number> }>({ clientId: null, prices: {} })
+  const clientLastPricesRef = useRef<{ clientId: string | null; prices: Record<string, number>; byKey: ClientPriceHits }>({ clientId: null, prices: {}, byKey: {} })
   // Historique affiché sous chaque ligne du ticket : derniers prix vendus à ce
   // client pour ce produit / unité (avec date et n° de facture), cliquables.
   const [clientPriceHistory, setClientPriceHistory] = useState<{
@@ -1512,7 +1515,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   // les prix nuls sont ignorés. Renvoie la table (aussi mise dans le ref).
   const loadClientLastPrices = async (clientId: string | null | undefined): Promise<Record<string, number>> => {
     if (!clientId) {
-      clientLastPricesRef.current = { clientId: null, prices: {} }
+      clientLastPricesRef.current = { clientId: null, prices: {}, byKey: {} }
       setClientPriceHistory({ clientId: null, byKey: {} })
       return {}
     }
@@ -1551,15 +1554,36 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     } catch (e) {
       console.warn('Chargement des derniers prix du client impossible:', e)
     }
-    clientLastPricesRef.current = { clientId, prices }
+    clientLastPricesRef.current = { clientId, prices, byKey }
     setClientPriceHistory({ clientId, byKey })
     return prices
+  }
+
+  // Fiche au kilo (gros) et à la pièce (détail) : d'anciennes ventes au kilo sont
+  // enregistrées en « pièce ». Leur prix compte pour le kilo, jamais pour un sac.
+  const clientHitsFor = (byKey: ClientPriceHits, productId: string, primaryVariantId?: string | null, unitType?: string | null) => {
+    const unit = normalizeUnitType(unitType)
+    const own = byKey[clientPriceKey(productId, primaryVariantId, unitType)] || []
+    const mix = mixedPricingFor(primaryVariantId, productId)
+    if (!mix) return own
+    if (unit === 'unit') return own.filter(h => !isBulkPrice(mix, h.price))
+    if (unit !== mix.bulk) return own
+    const asPiece = byKey[clientPriceKey(productId, primaryVariantId, 'unit')] || []
+    return [...own, ...asPiece]
+      .filter(h => isBulkPrice(mix, h.price))
+      .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
+  }
+
+  const rememberedPriceFor = (productId: string, primaryVariantId?: string | null, unitType?: string | null): number | undefined => {
+    const mem = clientLastPricesRef.current
+    if (!mixedPricingFor(primaryVariantId, productId)) return mem.prices[clientPriceKey(productId, primaryVariantId, unitType)]
+    return clientHitsFor(mem.byKey, productId, primaryVariantId, unitType)[0]?.price
   }
 
   const getRememberedClientPrice = (productId: string, primaryVariantId?: string | null, unitType?: string | null) => {
     const mem = clientLastPricesRef.current
     if (!selectedClient?.id || mem.clientId !== selectedClient.id) return undefined
-    return mem.prices[clientPriceKey(productId, primaryVariantId, unitType)]
+    return rememberedPriceFor(productId, primaryVariantId, unitType)
   }
 
   // Dernière vente de ce produit (même unité) à ce client, hors facture en cours
@@ -1611,7 +1635,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
   const lastClientSaleFor = (line: InvoiceLine) => {
     if (!selectedClient?.id || clientPriceHistory.clientId !== selectedClient.id) return null
-    const hits = clientPriceHistory.byKey[clientPriceKey(line.product_id, (line as any).primary_variant_id, line.unit_type)] || []
+    const hits = clientHitsFor(clientPriceHistory.byKey, line.product_id, (line as any).primary_variant_id, line.unit_type)
     const currentId = String(currentInvoice?.id || '')
     return hits.find(h => h.invoiceId !== currentId) || null
   }
@@ -1641,7 +1665,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     setSelectedClient(client)
 
     if (currentInvoice) {
-      const remembered = await loadClientLastPrices(client?.id)
+      await loadClientLastPrices(client?.id)
       const newTier = (client.subscription_tier || '').trim().toUpperCase()
       const getFirstNz = (arr: number[]) => arr.find(p => Number(p) > 0) || 0
       const tierPrice = (prod: any, tier: string): number => {
@@ -1664,7 +1688,13 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         if (line.pricing_tier && line.pricing_tier !== 'auto') return
 
         // Dernier prix pratiqué pour ce client en priorité (point 12).
-        const rememberedPrice = remembered[clientPriceKey(line.product_id, line.primary_variant_id, line.unit_type)]
+        // Ligne juste ajoutée (quantité 1) d'une fiche kilo / pièce : elle passe à
+        // l'unité du nouveau client. Une quantité déjà saisie garde son unité.
+        const mix = mixedPricingFor(line.primary_variant_id, line.product_id)
+        if (mix && !line.from_saved && Number(line.quantity) === 1 && ['unit', mix.bulk].includes(normalizeUnitType(line.unit_type))) {
+          line.unit_type = usesPiecePrice(client) ? 'unit' : mix.bulk
+        }
+        const rememberedPrice = rememberedPriceFor(line.product_id, line.primary_variant_id, line.unit_type)
         if (rememberedPrice && rememberedPrice > 0) {
           line.unit_price = rememberedPrice
           line.original_unit_price = rememberedPrice
@@ -1987,9 +2017,24 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     (primaryVariantId ? products.find(p => p.primary_variant_id === primaryVariantId) : undefined) ||
     (productId ? products.find(p => p.id === productId) : undefined)
 
+  // Fiche dont le gros est au kilo et le détail à la pièce (utils/mixedPrices)
+  const mixedPricingFor = (primaryVariantId?: string | null, productId?: string) => {
+    const base = baseProductFor(primaryVariantId, productId)
+    return base ? mixedPricingOf(base.name_ar, availableSaleUnits(saleVariantsFor(primaryVariantId, productId)), base) : null
+  }
+
+  /** Client au détail (niveau E, ou sans niveau) : prix de la pièce entière. */
+  const usesPiecePrice = (client: any) => {
+    const raw = String(client?.subscription_tier || client?.subscription_tier_old || '').trim().toUpperCase()
+    return !['A', 'B', 'C', 'D', 'BASIC'].includes(raw)
+  }
+
   // Prix A..E d'une unité de vente (règle commune : utils/units). Un carton sans
   // prix saisi vaut prix de la pièce × nombre de pièces.
   const getPricingForPrimaryAndUnitType = (primaryVariantId: string, unitType: string, productId?: string) => {
+    const mix = mixedPricingFor(primaryVariantId, productId)
+    if (mix && normalizeUnitType(unitType) === 'unit') return mix.piecePrices
+    if (mix && normalizeUnitType(unitType) === mix.bulk) return mix.bulkPrices
     const { proposed: _proposed, ...prices } = pricesForSaleUnit(
       unitType,
       saleVariantsFor(primaryVariantId, productId),
@@ -2017,6 +2062,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const getAvailableUnitTypes = (primaryVariantId: string, productId?: string) => {
     const vs = saleVariantsFor(primaryVariantId, productId)
     const units = availableSaleUnits(vs)
+    const mix = mixedPricingFor(primaryVariantId, productId)
+    if (mix) {
+      const others = units.filter(u => u !== mix.bulk)
+      return usesPiecePrice(selectedClient) ? ['unit', mix.bulk, ...others] : [mix.bulk, 'unit', ...others]
+    }
     const piece = units.includes('unit') || (isBulkUnit(units[0]) && isSizedPiece(primaryVariantId, productId))
     if (!piece) return units
     const pricedBulk = (u: string) =>
@@ -2026,8 +2076,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   }
 
   const defaultSaleUnitFor = (primaryVariantId: string, productId?: string) => {
-    const units = getAvailableUnitTypes(primaryVariantId, productId)
-    return units.includes('unit') ? 'unit' : units[0] || 'unit'
+    return getAvailableUnitTypes(primaryVariantId, productId)[0] || 'unit'
   }
 
   // Coût d'achat d'une unité de vente, toujours dans l'unité vendue :
@@ -2065,10 +2114,14 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     primaryVariantId: string,
     unitType: string,
     tier: 'A' | 'B' | 'C' | 'D' | 'E',
-    price: number
+    enteredPrice: number
   ) => {
     const field = `price_${tier.toLowerCase()}`
-    const unit = normalizeUnitType(unitType)
+    // Fiche kilo / pièce : A..D restent au kilo et E à la pièce
+    const mix = mixedPricingFor(primaryVariantId, productId)
+    const convert = mix && ['unit', mix.bulk].includes(normalizeUnitType(unitType))
+    const unit = convert ? mix.bulk : normalizeUnitType(unitType)
+    const price = convert ? toCardPrice(mix, unitType, tier, enteredPrice) : enteredPrice
     const vs = saleVariantsFor(primaryVariantId, productId)
     if (isBaseSaleUnit(unit, vs)) {
       const priceRows = primaryVariantId ? await loadProductPriceRows(productId) : null
@@ -3610,7 +3663,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Les prix de cette vente deviennent le « dernier prix » du client
       // (affiché sous les lignes du prochain ticket) : recharger l'historique.
       if (clientId) {
-        clientLastPricesRef.current = { clientId: null, prices: {} }
+        clientLastPricesRef.current = { clientId: null, prices: {}, byKey: {} }
         loadClientLastPrices(clientId).catch(() => {})
       }
 
