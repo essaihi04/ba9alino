@@ -8,6 +8,18 @@
 const CHANGED_AT_KEY = 'ba9alino:products-changed-at'
 const CACHE_KEY_PARTS = ['pos_products_cache', 'products_page_cache', 'commercial_new_order_cache', 'ba9alino_products_v3']
 
+const PRODUCT_TABLES = ['products', 'product_variants', 'product_primary_variants', 'product_categories', 'warehouse_stock']
+const STOCK_FUNCTIONS = ['apply_stock_movement', 'set_stock_level', 'sync_reference_stock', 'complete_stock_transfer_simple']
+
+/** Cette requête modifie-t-elle un produit, son prix, ses unités ou son stock ? */
+export const isProductWrite = (url: string, method: string): boolean => {
+  const m = method.toUpperCase()
+  if (m === 'GET' || m === 'HEAD') return false
+  const path = url.split('?')[0].split('/rest/v1/')[1]
+  if (!path) return false
+  return path.startsWith('rpc/') ? STOCK_FUNCTIONS.includes(path.slice(4)) : PRODUCT_TABLES.includes(path)
+}
+
 export const markProductsChanged = () => {
   try {
     const keys: string[] = []

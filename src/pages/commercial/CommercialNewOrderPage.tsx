@@ -19,7 +19,8 @@ import {
   tierPricesOf,
   unitLabel,
 } from '../../utils/units'
-import { isProductCacheFresh, onProductsChanged } from '../../lib/productSync'
+import { isProductCacheFresh } from '../../lib/productSync'
+import { useCatalogSync } from '../../lib/useCatalogSync'
 import { idbGet, idbSet } from '../../lib/offline/idb'
 import { isBrowserOffline } from '../../lib/offline/network'
 
@@ -397,10 +398,10 @@ export default function CommercialNewOrderPage() {
   }
 
   // Produit modifié ailleurs (page Produits, caisse) : recharger sans cache.
-  useEffect(() => onProductsChanged(() => {
+  useCatalogSync(() => {
     const cid = localStorage.getItem('commercial_id')
-    if (cid) loadData(cid, true)
-  }), [])
+    if (cid) loadData(cid, true, true)
+  }, { intervalMs: 120000, isBusy: () => loadingRef.current })
 
   // Reload on tab focus (debounced via loadingRef)
   useEffect(() => {
@@ -414,10 +415,12 @@ export default function CommercialNewOrderPage() {
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [])
 
-  const loadData = async (commercialId: string, forceRefresh = false) => {
+  const loadData = async (commercialId: string, forceRefresh = false, silent = false) => {
     if (loadingRef.current) return
     loadingRef.current = true
-    setLoading(true)
+    const loadStartedAt = Date.now()
+    // `silent` : rafraîchissement automatique, la liste reste affichée
+    if (!silent) setLoading(true)
     try {
       if (!forceRefresh) {
         if (
@@ -532,7 +535,7 @@ export default function CommercialNewOrderPage() {
       setClients(clientsData)
       setPromotions(promotionsData)
       writeCommercialCache({
-        ts: Date.now(),
+        ts: loadStartedAt,
         commercialId,
         products: enriched,
         categories: categoriesData,

@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { offlineFetch } from './offline/offlineFetch'
+import { isProductWrite, markProductsChanged } from './productSync'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -7,8 +8,21 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 // offlineFetch : les dernières données lues sont gardées sur l'appareil pour
 // consulter toutes les pages sans connexion (les modifications ne sont pas
 // concernées)
+//
+// Toute écriture réussie sur un produit, une unité de vente ou le stock, d'où
+// qu'elle vienne (caisse, produits, achats, stock…), prévient les autres pages.
+const appFetch: typeof fetch = async (input: any, init?: RequestInit) => {
+  const res = await offlineFetch(input, init)
+  if (res.ok) {
+    const url = input instanceof Request ? input.url : String(input)
+    const method = String(init?.method || (input instanceof Request ? input.method : '') || 'GET')
+    if (isProductWrite(url, method)) markProductsChanged()
+  }
+  return res
+}
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  global: { fetch: offlineFetch },
+  global: { fetch: appFetch },
 })
 export { createClient }
 

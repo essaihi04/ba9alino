@@ -5,6 +5,8 @@ import { supabase } from '../../lib/supabase'
 import { Search, Package } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import { normalizeSearch, searchMatches } from '../../utils/searchNormalize'
+import { useCatalogSync } from '../../lib/useCatalogSync'
+import { allowsDecimalQuantity, normalizeUnitType, tierPricesOf } from '../../utils/units'
 
 const PAGE_SIZE = 60
 
@@ -56,10 +58,10 @@ export default function CommercialProductsPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const loadingRef = useRef(false)
 
-  const loadAll = async () => {
+  const loadAll = async (silent = false) => {
     if (loadingRef.current) return
     loadingRef.current = true
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       // 0) Fetch employee's allowed_price_tiers
       const commercialId = localStorage.getItem('commercial_id')
@@ -137,25 +139,25 @@ export default function CommercialProductsPage() {
         supabase.from('promotions').select('*').eq('is_active', true).order('created_at', { ascending: false })
       ])
 
-      // Build variant lookup map
-      const variantMap = new Map<string, any>()
-      for (const v of allVariants) {
-        if (!variantMap.has(v.product_id)) variantMap.set(v.product_id, v)
+      const variantMap = new Map<string, any[]>()
+      for (const raw of allVariants) {
+        const v = { ...raw, unit_type: normalizeUnitType(raw.unit_type) }
+        variantMap.set(v.product_id, [...(variantMap.get(v.product_id) || []), v])
       }
 
       const visibleProducts = allProducts.filter((p: any) => p.is_active_for_commercial !== false)
 
-      // Enrich products with variant prices
+      // Mêmes prix que « طلب جديد » : ceux du produit ; à défaut ceux de sa pièce
+      // (ou kilo). Avant : ceux d'une unité au hasard, parfois le carton.
       const enriched = visibleProducts.map((p: any) => {
-        const v = variantMap.get(p.id)
+        const vs = variantMap.get(p.id) || []
+        const own = tierPricesOf(p)
+        const baseRow = vs.find((v: any) => v.unit_type === 'unit') || vs.find((v: any) => allowsDecimalQuantity(v.unit_type)) || vs[0]
+        const prices = Object.values(own).some(x => x > 0) ? own : tierPricesOf(baseRow)
         return {
           ...p,
-          price_a: v?.price_a || p.price_a || 0,
-          price_b: v?.price_b || p.price_b || 0,
-          price_c: v?.price_c || p.price_c || 0,
-          price_d: v?.price_d || p.price_d || 0,
-          price_e: v?.price_e || p.price_e || 0,
-          stock: Number(p.stock) > 0 ? Number(p.stock) : (Number(v?.stock) || 0),
+          ...prices,
+          stock: Number(p.stock) > 0 ? Number(p.stock) : Math.max(0, ...vs.map((v: any) => Number(v.stock) || 0)),
         }
       })
 
@@ -179,6 +181,9 @@ export default function CommercialProductsPage() {
     }
     loadAll()
   }, [navigate])
+
+  // Produit modifié ailleurs (page Produits, caisse, autre appareil)
+  useCatalogSync(() => { loadAll(true) }, { intervalMs: 120000, isBusy: () => loadingRef.current })
 
   // Reload on tab focus (debounced via loadingRef)
   useEffect(() => {

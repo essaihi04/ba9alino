@@ -35,7 +35,9 @@ import {
   saleBaseFactor,
   unitLabel,
 } from '../utils/units'
-import { isProductCacheFresh, markProductsChanged, onProductsChanged, productsChangedAt } from '../lib/productSync'
+import { isProductCacheFresh, markProductsChanged, productsChangedAt } from '../lib/productSync'
+import { useCatalogSync } from '../lib/useCatalogSync'
+import { loadProductPriceRows } from '../lib/productPrices'
 import { computePurchaseLots, lastBaseCosts, type PurchaseLot } from '../utils/purchaseLots'
 import { parseSizeFromName } from '../utils/purchaseSuggest'
 import { SALE_UNIT_ICONS } from '../components/SaleUnitsEditor'
@@ -1092,7 +1094,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     }
   }
 
+  const productsLoadSeqRef = useRef(0)
   const loadProducts = async (forceRefresh = false) => {
+    // Heure prise AVANT la lecture : un produit modifié pendant le chargement
+    // rend ce cache périmé. Et une lecture ancienne n'écrase pas une plus récente.
+    const startedAt = Date.now()
+    const seq = ++productsLoadSeqRef.current
     try {
       console.time('⏱️ POS loadProducts total')
 
@@ -1255,6 +1262,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       console.timeEnd('⏱️ fetch catalogue (parallel)')
       console.log(`📦 ${allProducts.length} products fetched`)
 
+      if (seq !== productsLoadSeqRef.current) return
       const productIds = allProducts.map(p => p.id)
       if (productIds.length === 0) {
         setProducts([])
@@ -1382,12 +1390,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       try {
         sessionStorage.setItem(
           cacheKey,
-          JSON.stringify({ ts: Date.now(), products: nextProducts, packagingByPrimaryId, packagingFlat })
+          JSON.stringify({ ts: startedAt, products: nextProducts, packagingByPrimaryId, packagingFlat })
         )
       } catch (cacheWriteError) {
         console.warn('POS products cache write error:', cacheWriteError)
       }
-      idbSet(cacheKey, { ts: Date.now(), products: nextProducts, packagingByPrimaryId, packagingFlat })
+      idbSet(cacheKey, { ts: startedAt, products: nextProducts, packagingByPrimaryId, packagingFlat })
       console.timeEnd('⏱️ POS loadProducts total')
     } catch (error) {
       console.error('Error loading products:', error)
@@ -2056,6 +2064,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     const unit = normalizeUnitType(unitType)
     const vs = saleVariantsFor(primaryVariantId, productId)
     if (isBaseSaleUnit(unit, vs)) {
+      const priceRows = primaryVariantId ? await loadProductPriceRows(productId) : null
       const target = primaryVariantId
         ? supabase.from('product_primary_variants').update({ [field]: price }).eq('id', primaryVariantId).select('id')
         : supabase.from('products').update({ [field]: price }).eq('id', productId).select('id')
@@ -2065,7 +2074,14 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Garder les lignes « unité de base » des unités de vente alignées.
       let q = supabase.from('product_variants').update({ [field]: price }).eq('product_id', productId).eq('unit_type', unit)
       if (primaryVariantId) q = q.eq('primary_variant_id', primaryVariantId)
-      await q
+      const aligned = await q
+      if (aligned.error) throw aligned.error
+      // Même prix dans la page Produits (et chez le commercial), qui lisent la
+      // fiche : avant, un prix changé en caisse n'y apparaissait pas.
+      if (priceRows && !priceRows.mixed && priceRows.main?.id === primaryVariantId) {
+        const card = await supabase.from('products').update({ [field]: price }).eq('id', productId)
+        if (card.error) throw card.error
+      }
     } else {
       const match = vs.find(v => normalizeUnitType(v.unit_type) === unit)
       if (!match?.id) throw new Error(`${unitLabel(unit)} غير موجودة في وحدات البيع لهذا المنتج`)
@@ -2801,10 +2817,9 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     setShowEditInvoiceLineModal(true)
   }
 
-  // Produit modifié dans un autre onglet (page Produits…) : recharger le catalogue.
-  useEffect(() => onProductsChanged(() => { loadProducts(true) }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [])
+  // Produit modifié ailleurs (page Produits, autre PC, téléphone) : recharger le
+  // catalogue. Les lignes déjà dans la facture gardent leur prix.
+  useCatalogSync(() => { loadProducts(true) })
 
   // Dernier coût d'achat de chaque produit (pour afficher le prix d'achat par unité vendue).
   useEffect(() => {

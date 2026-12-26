@@ -5,6 +5,8 @@ import ProductUnitsModal from '../components/ProductUnitsModal'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import SaleUnitsEditor from '../components/SaleUnitsEditor'
 import { isProductCacheFresh, productsChangedAt, markProductsChanged } from '../lib/productSync'
+import { forgetCatalogStamp, useCatalogSync } from '../lib/useCatalogSync'
+import { saveProductPrice } from '../lib/productPrices'
 import { newSaleUnitRow, saveSaleUnits, validateSaleUnits } from '../lib/saleUnits'
 import { onlyMainRows } from '../lib/productUnits'
 import { baseSaleUnit, isPackUnit, normalizeUnitType, tierPricesOf, unitLabel, type PriceTier } from '../utils/units'
@@ -205,6 +207,14 @@ export default function ProductsPage() {
     }
   }, [])
 
+  // Prix en cours de saisie dans le tableau (ou pas encore enregistré)
+  const priceEditBusy = () =>
+    Object.keys(priceSaveTimersRef.current).length > 0 ||
+    Boolean((document.activeElement as HTMLElement | null)?.dataset?.field)
+
+  // Produit modifié ailleurs (caisse, autre PC, téléphone) : la liste suit.
+  useCatalogSync(() => { loadProducts(true, true) }, { isBusy: priceEditBusy })
+
   useEffect(() => {
     if (!showAddModal) return
     // autofocus for USB barcode scanners (they type then press Enter)
@@ -233,8 +243,8 @@ export default function ProductsPage() {
     )
   }
 
-  const writeProductsCache = (productsToCache: Product[]) => {
-    productsMemoryCache = { ts: Date.now(), products: productsToCache }
+  const writeProductsCache = (productsToCache: Product[], ts = Date.now()) => {
+    productsMemoryCache = { ts, products: productsToCache }
 
     if (productsCacheDisabledRef.current) return
 
@@ -265,8 +275,12 @@ export default function ProductsPage() {
     }
   }
 
-  const loadProducts = async (forceRefresh = false) => {
-    setLoading(true)
+  const productsLoadSeqRef = useRef(0)
+  // `silent` : rafraîchissement automatique, la liste reste affichée
+  const loadProducts = async (forceRefresh = false, silent = false) => {
+    const loadStartedAt = Date.now()
+    const seq = ++productsLoadSeqRef.current
+    if (!silent) setLoading(true)
     try {
       const startedAt = performance.now()
 
@@ -417,8 +431,11 @@ export default function ProductsPage() {
           }
         })
 
+        // Une lecture plus récente est partie, ou un prix est en cours de saisie
+        if (seq !== productsLoadSeqRef.current) return
+        if (silent && priceEditBusy()) { forgetCatalogStamp(); return } // repris au prochain passage
         setProducts(enriched)
-        writeProductsCache(enriched)
+        writeProductsCache(enriched, loadStartedAt)
       } else {
         setProducts([])
         productsMemoryCache = { ts: Date.now(), products: [] }
@@ -431,7 +448,7 @@ export default function ProductsPage() {
         console.error('Error loading products:', error)
       }
     } finally {
-      setLoading(false)
+      if (seq === productsLoadSeqRef.current) setLoading(false)
     }
   }
 
@@ -970,61 +987,11 @@ export default function ProductsPage() {
     }
   }
 
-  // Propage un prix modifié dans la page Produits vers les variantes utilisées
-  // à la vente : la variante primaire par défaut (lue par la caisse/POS) et la
-  // variante d'unité de base (quantity_contained <= 1, lue par le commercial).
-  // Sans cela, changer le prix ici ne se reflète pas en caisse ni chez le commercial.
-  const propagatePriceToVariants = async (
-    productId: string,
-    field: 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e',
-    priceVal: number
-  ) => {
-    try {
-      // Variante primaire par défaut → prix affiché en caisse (POS)
-      const { data: primaries } = await supabase
-        .from('product_primary_variants')
-        .select('id, is_default')
-        .eq('product_id', productId)
-        .eq('is_active', true)
-      if (primaries && primaries.length > 0) {
-        const target = (primaries as any[]).find(v => v.is_default) || primaries[0]
-        await supabase
-          .from('product_primary_variants')
-          .update({ [field]: priceVal } as any)
-          .eq('id', (target as any).id)
-      }
-
-      // Variante(s) d'unité de base → prix lu par le commercial (on ne touche
-      // pas aux variantes d'emballage type carton, quantity_contained > 1)
-      const { data: variants } = await supabase
-        .from('product_variants')
-        .select('id, quantity_contained')
-        .eq('product_id', productId)
-        .eq('is_active', true)
-      const baseIds = (variants as any[] || [])
-        .filter(v => !v.quantity_contained || Number(v.quantity_contained) <= 1)
-        .map(v => v.id)
-      if (baseIds.length > 0) {
-        await supabase
-          .from('product_variants')
-          .update({ [field]: priceVal } as any)
-          .in('id', baseIds)
-      }
-    } catch (error) {
-      console.error('Error propagating price to variants:', error)
-    }
-  }
-
   const handleEditPrice = async () => {
     if (!selectedProduct || !editPrice) return
 
     try {
-      await supabase
-        .from('products')
-        .update({ price_a: parseFloat(editPrice) })
-        .eq('id', selectedProduct.id)
-
-      await propagatePriceToVariants(selectedProduct.id, 'price_a', parseFloat(editPrice))
+      await saveProductPrice(selectedProduct.id, 'price_a', parseFloat(editPrice))
 
       markProductsChanged()
       await loadProducts(true)
@@ -1065,20 +1032,15 @@ export default function ProductsPage() {
         newValue = parseFloat(value) || 0
       }
       
-      const { error } = await supabase
-        .from('products')
-        .update({ [field]: newValue })
-        .eq('id', productId)
-      
-      if (error) throw error
-
-      // Répercuter le prix sur les variantes vendues (caisse + commercial)
-      if (field !== 'name_ar' && field !== 'stock') {
-        await propagatePriceToVariants(
-          productId,
-          field as 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e',
-          newValue as number
-        )
+      if (field === 'name_ar' || field === 'stock') {
+        const { error } = await supabase
+          .from('products')
+          .update({ [field]: newValue })
+          .eq('id', productId)
+        if (error) throw error
+      } else {
+        // Prix : aussi sur les lignes vendues (caisse + commercial)
+        await saveProductPrice(productId, field as 'price_a' | 'price_b' | 'price_c' | 'price_d' | 'price_e', newValue as number)
       }
 
       // Update local state
@@ -1798,24 +1760,15 @@ export default function ProductsPage() {
     priceSaveTimersRef.current[key] = setTimeout(async () => {
       delete priceSaveTimersRef.current[key]
       try {
-        const { error } = await supabase
-          .from('products')
-          .update({ [priceField]: numValue })
-          .eq('id', productId)
-
-        if (error) {
-          console.error('Error updating price:', error)
-          alert(`❌ خطأ في تحديث السعر: ${error.message}`)
-          return
-        }
-
-        await propagatePriceToVariants(productId, priceField, numValue)
-
+        const { mixed } = await saveProductPrice(productId, priceField, numValue)
         // Caisse et commercial gardent les produits en cache : les prévenir.
         markProductsChanged()
-      } catch (error) {
+        if (mixed) {
+          alert('⚠️ تم حفظ الثمن في بطاقة المنتج، لكن الصندوق يبيع هذا المنتج بوحدة أخرى (كيلو / كرتون) بثمن مختلف.\nافتح « الوحدات والأثمنة » لهذا المنتج، راجع ثمن كل وحدة ثم اضغط « حفظ ».')
+        }
+      } catch (error: any) {
         console.error('Error updating price:', error)
-        alert(`❌ خطأ في تحديث السعر: ${error instanceof Error ? error.message : 'Erreur inconnue'}`)
+        alert(`❌ خطأ في تحديث السعر: ${error?.message || 'Erreur inconnue'}`)
       }
     }, 600)
   }
