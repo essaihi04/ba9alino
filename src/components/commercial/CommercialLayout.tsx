@@ -55,12 +55,9 @@ export default function CommercialLayout({
     navigate('/login')
   }
 
-  // 100dvh : hauteur visible réelle (sans la barre du navigateur mobile), sinon la barre du bas est cachée
+  // Hauteur réelle de l'écran et bords du téléphone : voir .h-screen dans index.css
   return (
-    <div className="flex flex-col h-screen bg-gray-100 overflow-hidden" style={{ height: '100dvh' }} dir="rtl">
-      {/* ── Status bar spacer (mobile) ── */}
-      <div className="bg-emerald-700 h-safe-top" style={{ height: 'env(safe-area-inset-top, 0px)' }} />
-
+    <div className="flex flex-col h-screen bg-gray-100 overflow-hidden" dir="rtl">
       {/* ── Top Header ── */}
       <div className="bg-gradient-to-r from-emerald-600 to-emerald-700 text-white shadow-lg flex-shrink-0">
         <div className="flex items-center justify-between px-4 py-3">
@@ -120,7 +117,6 @@ export function CommercialBottomNav({ fixed = false }: { fixed?: boolean }) {
     <div className={fixed ? 'fixed bottom-0 inset-x-0 z-40' : ''} dir="rtl">
     <div
       className="flex-shrink-0 bg-white border-t border-gray-200 shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
-      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className="flex items-end justify-around px-2 pt-2 pb-2">
         {bottomNavItems.map((item) => {

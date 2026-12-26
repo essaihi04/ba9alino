@@ -2556,7 +2556,7 @@ export default function OrdersPage() {
       {/* Orders Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px]">
+          <table className="phone-cards w-full min-w-[1000px]">
             <thead className="bg-gray-50 border-b">
               <tr>
                 <th className="px-2 py-2 text-right text-xs font-medium text-gray-500 uppercase w-10">

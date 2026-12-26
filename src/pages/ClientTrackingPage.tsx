@@ -552,7 +552,7 @@ export default function ClientTrackingPage() {
       {/* Invoices Table */}
       <div className="bg-white border border-gray-200 rounded overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+          <table className="phone-cards w-full text-xs">
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-2 py-1.5 text-right font-medium text-gray-700">رقم الفاتورة</th>

@@ -81,7 +81,7 @@ export default function CreditNotesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="phone-cards w-full">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200">
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">رقم البونة</th>

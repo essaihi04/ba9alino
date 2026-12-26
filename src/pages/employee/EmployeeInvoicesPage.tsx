@@ -240,7 +240,7 @@ export default function EmployeeInvoicesPage() {
             <div className="text-center py-12 text-gray-500">لا توجد فواتير</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="phone-cards w-full">
                 <thead className="bg-gray-50 border-b-2 border-gray-200">
                   <tr>
                     <th className="px-6 py-4 text-right text-sm font-bold text-gray-700">رقم الفاتورة</th>

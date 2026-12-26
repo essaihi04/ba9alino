@@ -385,6 +385,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   
   // Nouvelle facture en cours
   const [currentInvoice, setCurrentInvoice] = useState<Invoice | null>(() => savedTicket?.invoice || null)
+  // Téléphone debout : un seul panneau à la fois (produits / facture). Une
+  // commande ouverte dans la caisse montre d'abord sa facture.
+  const [phonePanel, setPhonePanel] = useState<'products' | 'invoice'>('products')
+  useEffect(() => {
+    if (currentInvoice?.order_id) setPhonePanel('invoice')
+  }, [currentInvoice?.order_id])
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [onHoldInvoices, setOnHoldInvoices] = useState<Invoice[]>([])
   const holdingRef = useRef(false)
@@ -4176,9 +4182,31 @@ ${stockErr?.message || stockErr}`)
     : ''
 
   return (
-    <div className="h-screen flex gap-4 overflow-hidden relative" dir="rtl">
+    <div className="h-screen flex flex-col md:flex-row gap-2 md:gap-4 phone:gap-2 overflow-hidden relative" dir="rtl">
+      <div className="md:hidden flex-shrink-0 flex gap-2 px-2 pt-2">
+        {([['products', 'المنتجات'], ['invoice', `الفاتورة (${currentInvoice?.lines?.length || 0})`]] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setPhonePanel(key)}
+            className={`flex-1 py-2.5 rounded-lg font-bold text-sm ${phonePanel === key ? 'bg-green-600 text-white' : 'bg-white text-gray-700'}`}
+          >
+            {label}
+          </button>
+        ))}
+        {cashSession && (
+          <button
+            type="button"
+            onClick={() => setShowSessionDashboard(!showSessionDashboard)}
+            className="px-3 rounded-lg bg-white font-bold"
+            title="لوحة الجلسة"
+          >
+            📊
+          </button>
+        )}
+      </div>
       {cashSession && showSessionDashboard && (
-        <div className="absolute top-3 left-3 z-50 bg-white rounded-xl shadow-lg p-4 w-[360px]">
+        <div className="absolute top-3 left-3 z-50 bg-white rounded-xl shadow-lg p-4 w-[360px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100%-1.5rem)] overflow-y-auto">
           <div className="flex items-center justify-between mb-2">
             <div className="text-sm font-bold text-gray-800">👤 {cashierName}</div>
             <div className="text-sm font-bold text-gray-800">🏬 {warehouseName}</div>
@@ -4226,7 +4254,7 @@ ${stockErr?.message || stockErr}`)
       {cashSession && !showSessionDashboard && (
         <button
           onClick={() => setShowSessionDashboard(true)}
-          className="absolute top-3 left-3 z-50 bg-white hover:bg-gray-50 border border-gray-200 rounded-xl shadow-lg px-4 py-3 font-bold"
+          className="absolute top-3 left-3 z-50 hidden md:block phone:md:top-1 phone:md:left-1 phone:md:px-2 phone:md:py-1 phone:md:text-xs bg-white hover:bg-gray-50 border border-gray-200 rounded-xl shadow-lg px-4 py-3 font-bold"
         >
           📊 إظهار لوحة الجلسة
         </button>
@@ -4406,8 +4434,8 @@ ${stockErr?.message || stockErr}`)
         </div>
       )}
       {/* Liste des produits */}
-      <div className="flex-1 bg-white rounded-xl shadow-lg p-4 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between mb-3">
+      <div className={`flex-1 min-h-0 bg-white rounded-xl shadow-lg p-4 phone:p-2 flex-col overflow-hidden ${phonePanel === 'products' ? 'flex' : 'hidden md:flex'}`}>
+        <div className="flex items-center justify-between gap-2 mb-3 phone:mb-1">
           <button
             // La caisse est la page d'arrivée après connexion : « retour » suivait
             // l'historique et pouvait ramener à l'écran de connexion. Comme avant :
@@ -4458,7 +4486,7 @@ ${stockErr?.message || stockErr}`)
           <OfflineModeToggle />
           <OfflineStatusBadge />
         </div>
-        {!isEmployeeMode && <QuickLinks compact className="mb-2 pb-1" />}
+        {!isEmployeeMode && <QuickLinks compact className="mb-2 pb-1 phone:hidden" />}
 
         {/* Catégories */}
         <div className="mb-2">
@@ -4619,7 +4647,7 @@ ${stockErr?.message || stockErr}`)
       <div
         ref={invoicePanelRef}
         tabIndex={-1}
-        className="w-[440px] bg-white rounded-xl shadow-lg p-3 flex flex-col overflow-auto"
+        className={`w-full flex-1 min-h-0 md:flex-none md:w-[440px] phone:md:w-[360px] bg-white rounded-xl shadow-lg p-3 flex-col overflow-auto ${phonePanel === 'invoice' ? 'flex' : 'hidden md:flex'}`}
       >
         {/* EN-TÊTE FACTURE */}
         {currentInvoice ? (
@@ -5048,7 +5076,7 @@ ${stockErr?.message || stockErr}`)
             </div>
 
             {/* BOUTONS ACTIONS */}
-            <div className="mt-4 space-y-2 sticky bottom-0 bg-white pt-2">
+            <div className="mt-4 space-y-2 sticky phone:md:static bottom-0 bg-white pt-2">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => {

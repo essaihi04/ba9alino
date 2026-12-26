@@ -5,6 +5,10 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        // Téléphone debout ou couché (même condition que src/lib/phoneTables.ts)
+        phone: { raw: 'screen and (max-width: 767px), screen and (max-height: 560px) and (max-width: 1100px)' },
+      },
       colors: {
         indigo: {
           50: '#f0f4ff',

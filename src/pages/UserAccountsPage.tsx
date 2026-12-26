@@ -482,7 +482,7 @@ export default function UserAccountsPage() {
           <div className="text-gray-500 text-sm">لا توجد حسابات بسيطة بعد</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="phone-cards w-full">
               <thead className="bg-gray-50 border-b">
                 <tr>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">الاسم</th>

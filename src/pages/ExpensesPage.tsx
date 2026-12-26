@@ -392,7 +392,7 @@ export default function ExpensesPage() {
       {/* Expenses Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="phone-cards w-full">
             <thead className="bg-gray-50 border-b">
               <tr>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">التاريخ</th>

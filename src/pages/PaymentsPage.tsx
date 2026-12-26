@@ -580,7 +580,7 @@ export default function PaymentsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="phone-cards w-full">
               <thead className="bg-gradient-to-r from-green-600 to-green-700 text-white">
                 <tr>
                   <th className="px-6 py-4 text-right font-bold">رقم الفاتورة</th>

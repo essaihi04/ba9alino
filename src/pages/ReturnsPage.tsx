@@ -109,7 +109,7 @@ export default function ReturnsPage() {
         ) : filtered.length === 0 ? (
           <div className="py-12 text-center text-gray-400">لا توجد مرتجعات</div>
         ) : (
-          <table className="w-full text-sm">
+          <table className="phone-cards w-full text-sm">
             <thead className="bg-gray-50 text-gray-700">
               <tr>
                 <th className="px-3 py-2 text-right">رقم الإرجاع</th>

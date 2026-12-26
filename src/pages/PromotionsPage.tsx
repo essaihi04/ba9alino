@@ -388,7 +388,7 @@ export default function PromotionsPage() {
           <div className="p-8 text-center text-gray-500">لا توجد عروض</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="phone-cards w-full">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200">
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">العرض</th>

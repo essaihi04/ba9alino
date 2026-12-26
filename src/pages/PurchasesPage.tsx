@@ -3,6 +3,7 @@ import { usePageState } from '../lib/pageState'
 import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useLiveSync } from '../lib/useLiveSync'
+import PhoneFilterToggle from '../components/PhoneFilterToggle'
 import { todayLocal as paymentToday } from '../lib/paymentMeta'
 import { useAuthStore } from '../store/auth'
 import { useInputPad } from '../components/useInputPad'
@@ -141,6 +142,7 @@ export default function PurchasesPage() {
   const [filterFrom, setFilterFrom] = usePageState('filterFrom', '')
   const [filterTo, setFilterTo] = usePageState('filterTo', '')
   const [filterOverdue, setFilterOverdue] = usePageState('filterOverdue', false)
+  const [phoneFilters, setPhoneFilters] = useState(false)
   // Onglets : factures d'achat / historique d'achat par produit
   const [pageTab, setPageTab] = usePageState<'invoices' | 'history'>('pageTab', 'invoices')
   // Toutes les lignes d'achat (historique + rappel du dernier prix)
@@ -2617,8 +2619,8 @@ ${stockErr?.message || stockErr}`)
 
       {pageTab === 'invoices' && (<>
       {/* البحث */}
-      <div className="sticky top-0 z-20 bg-white rounded-xl shadow-lg p-6">
-        <div className="relative">
+      <div className={`sticky top-0 z-20 bg-white rounded-xl shadow-lg p-6 phone:p-3 ${phoneFilters ? '' : 'phone-folded'}`}>
+        <div className="relative phone-keep">
           <Search className="absolute right-3 top-3 text-gray-400" size={20} />
           <input
             type="text"
@@ -2630,6 +2632,9 @@ ${stockErr?.message || stockErr}`)
         </div>
 
         {/* Filtres */}
+        <div className="phone-keep phone:mt-2">
+          <PhoneFilterToggle open={phoneFilters} onToggle={() => setPhoneFilters(v => !v)} count={activeFilterCount} />
+        </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
           <select value={filterSupplier} onChange={(e) => setFilterSupplier(e.target.value)} className="p-2 border-2 border-gray-200 rounded-lg text-sm">
             <option value="">كل الموردين</option>
@@ -2679,7 +2684,7 @@ ${stockErr?.message || stockErr}`)
         </div>
 
         {/* Totaux de la sélection */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-center">
+        <div className="phone-keep grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-center">
           <div className="bg-gray-50 rounded-lg p-2">
             <p className="text-xs text-gray-500">عدد الفواتير</p>
             <p className="font-bold">{filteredPurchases.length}</p>
@@ -2711,7 +2716,7 @@ ${stockErr?.message || stockErr}`)
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="phone-cards w-full">
               <thead className="bg-white text-black border-b">
                 <tr>
                   <th className="px-6 py-4 text-right font-bold">رقم الفاتورة</th>

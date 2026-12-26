@@ -1249,7 +1249,7 @@ export default function CommercialNewOrderPage() {
       {cart.length > 0 && (
         <button
           onClick={() => setShowCartSummary(!showCartSummary)}
-          style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
+          style={{ bottom: 'calc(5.5rem + var(--edge-bottom, 0px))' }}
           className="fixed right-4 z-50 bg-green-600 text-white rounded-full shadow-xl p-4 flex items-center gap-2 hover:bg-green-700 transition-colors"
         >
           <ShoppingCart size={24} />
@@ -1262,7 +1262,7 @@ export default function CommercialNewOrderPage() {
 
       {/* Cart Summary - Expandable from floating button */}
       {showCartSummary && cart.length > 0 && (
-        <div style={{ bottom: 'calc(10rem + env(safe-area-inset-bottom, 0px))', maxHeight: '60dvh' }}
+        <div style={{ bottom: 'calc(10rem + var(--edge-bottom, 0px))', maxHeight: '60dvh' }}
         className="fixed right-4 left-4 md:left-auto md:w-[28rem] bg-white border-2 border-green-200 rounded-xl p-4 shadow-2xl z-40 max-h-[70vh] overflow-y-auto" dir="rtl">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">

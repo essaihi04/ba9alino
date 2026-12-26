@@ -2237,7 +2237,7 @@ export default function ProductsPage() {
               </div>
             )}
             <div className="flex-1 overflow-auto">
-            <table className="w-full border border-gray-200 border-collapse">
+            <table className="phone-cards w-full border border-gray-200 border-collapse">
               <thead className="bg-gray-100 text-black sticky top-0 z-10">
                 <tr>
                   <th className="px-2 py-1 text-right font-bold text-xs border border-gray-200">

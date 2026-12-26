@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useLiveSync } from '../lib/useLiveSync'
+import PhoneFilterToggle from '../components/PhoneFilterToggle'
 import { markUnpaid, fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
 import { useInputPad } from '../components/useInputPad'
 import SalesPeriodReport from '../components/SalesPeriodReport'
@@ -164,6 +165,7 @@ export default function InvoicesPage() {
   const [filterPeriod, setFilterPeriod] = usePageState<string>('filterPeriod', 'all')
   const [dateFrom, setDateFrom] = usePageState('dateFrom', '')
   const [dateTo, setDateTo] = usePageState('dateTo', '')
+  const [phoneFilters, setPhoneFilters] = useState(false)
   // Bon consulté dans le panneau latéral (rouvert au retour sur la page)
   const [panelInvoiceId, setPanelInvoiceId] = usePageState<string | null>('panelInvoiceId', null)
   // Rapport de période : s'ouvre quand on choisit une date ou une période
@@ -773,8 +775,8 @@ export default function InvoicesPage() {
 
       {/* Filtres et recherche compactes */}
       <div className="sticky top-0 z-20 bg-white rounded-lg shadow p-3">
-        <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-9 gap-2">
-          <div className="relative md:col-span-2">
+        <div className={`grid grid-cols-2 md:grid-cols-4 lg:grid-cols-9 gap-2 ${phoneFilters ? '' : 'phone-folded'}`}>
+          <div className="relative col-span-2 phone-keep">
             <Search className="absolute right-2 top-2 text-gray-400" size={16} />
             <input
               type="text"
@@ -894,11 +896,16 @@ export default function InvoicesPage() {
 
           <button
               onClick={() => navigate('/pos')}
-              className="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg font-bold transition-all duration-200 transform hover:scale-105 flex items-center justify-center gap-1"
+              className="phone-keep bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg font-bold transition-all duration-200 transform hover:scale-105 flex items-center justify-center gap-1"
             >
               <Plus size={16} />
               بيع جديد
             </button>
+          <PhoneFilterToggle
+            open={phoneFilters}
+            onToggle={() => setPhoneFilters(v => !v)}
+            count={[filterStatus, filterPaymentMethod, filterEmployee, filterWarehouse, filterClient, filterAmountRange, filterPeriod].filter(v => v !== 'all').length + (dateFrom ? 1 : 0) + (dateTo ? 1 : 0)}
+          />
         </div>
         <div className="flex items-center justify-between mt-2 text-xs text-gray-600">
           <span>نتائج التصفية: {filteredInvoices.length}</span>
@@ -965,7 +972,7 @@ export default function InvoicesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto w-full pb-2">
-            <table className="w-full table-fixed text-xs">
+            <table className="phone-cards w-full table-fixed min-w-[1100px] text-xs">
               <colgroup>
                 <col style={{ width: '3%' }} />
                 <col style={{ width: '10%' }} />

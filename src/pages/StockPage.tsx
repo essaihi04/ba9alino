@@ -658,7 +658,7 @@ ${e?.message || ''}`)
       {/* Familles + recherche + filtres - une seule ligne */}
       <div className="sticky top-0 z-20 bg-white rounded-xl shadow-lg p-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
-          <label className="md:col-span-1 text-sm font-bold text-gray-800">العائلات</label>
+          <label className="phone:hidden md:col-span-1 text-sm font-bold text-gray-800">العائلات</label>
           <select
             value={selectedCategory || ''}
             onChange={(e) => setSelectedCategory(e.target.value || null)}
@@ -767,7 +767,7 @@ ${e?.message || ''}`)
           </div>
         ) : (
           <div>
-            <table className="w-full table-fixed text-xs">
+            <table className="phone-cards w-full table-fixed text-xs">
               <colgroup>
                 <col className="w-[4%]" />
                 <col className="w-[31%]" />

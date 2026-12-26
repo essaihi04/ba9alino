@@ -245,7 +245,7 @@ export default function CommercialOrdersManagementPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="phone-cards w-full">
               <thead className="bg-gray-50 border-b-2 border-gray-200">
                 <tr>
                   <th className="px-6 py-4 text-right text-sm font-bold text-gray-700">رقم الطلب</th>

@@ -208,7 +208,7 @@ export default function BonSidePanel({ kind, id, onClose, onPrev, onNext, positi
   const title = kind === 'invoice' ? 'فاتورة' : 'طلب'
 
   return (
-    <div className={`fixed inset-0 ${elevated ? 'z-[70]' : 'z-50'} flex`} dir="rtl">
+    <div className={`fixed inset-0 phone:pt-[3.25rem] ${elevated ? 'z-[70]' : 'z-50'} flex`} dir="rtl">
       {/* Zone à côté du panneau : la liste reste visible, un clic ferme */}
       <div className="flex-1 bg-black/30" onClick={onClose} />
       <aside className="w-full max-w-xl h-full bg-white shadow-2xl flex flex-col">

@@ -218,3 +218,141 @@ tr:hover {
   padding-bottom: 0.25rem;
   box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, 0.25);
 }
+
+/* ==========================================================================
+   Bords du téléphone (heure, batterie, boutons Android, encoche) : l'app Android
+   dessine la page dessous. Capacitor donne ces marges en --safe-area-inset-*,
+   les navigateurs récents en env(). 0 sur ordinateur : rien ne change.
+   ========================================================================== */
+:root {
+  --edge-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --edge-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+  --edge-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --edge-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+}
+@supports (height: 100dvh) {
+  #root {
+    padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+  }
+  .h-screen {
+    height: calc(100dvh - var(--edge-top) - var(--edge-bottom));
+  }
+  .min-h-screen {
+    min-height: calc(100dvh - var(--edge-top) - var(--edge-bottom));
+  }
+  /* Fenêtres : le fond couvre tout l'écran, le contenu reste entre les bords */
+  .fixed.inset-0 {
+    border-style: solid;
+    border-color: transparent;
+    border-width: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+  }
+  .fixed.inset-0.items-center.justify-center > .bg-white {
+    max-height: calc(96dvh - var(--edge-top) - var(--edge-bottom));
+  }
+  .fixed.bottom-0 { bottom: var(--edge-bottom); }
+  .fixed.bottom-4 { bottom: calc(1rem + var(--edge-bottom)); }
+  .fixed.left-4 { left: calc(1rem + var(--edge-left)); }
+}
+
+/* ==========================================================================
+   Téléphone, debout ou couché (même condition que src/lib/phoneTables.ts)
+   ========================================================================== */
+@media screen and (max-width: 767px), screen and (max-height: 560px) and (max-width: 1100px) {
+  /* La barre de recherche / filtres défile avec la page au lieu de cacher la liste */
+  main .sticky.top-0.z-20:not(.fixed *) {
+    position: static;
+  }
+  main.p-4 {
+    padding: 0.5rem;
+    padding-bottom: 5rem;
+  }
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 0;
+  }
+  /* Fenêtres : sous la barre du haut (elle reste au-dessus pour « العودة ») */
+  header ~ main .fixed.inset-0.items-center.justify-center {
+    padding: 3.5rem 0.5rem 0.25rem;
+  }
+  header ~ main .fixed.inset-0.items-center.justify-center > .bg-white {
+    max-height: calc(100dvh - 3.75rem - var(--edge-top) - var(--edge-bottom));
+  }
+  /* Filtres repliés */
+  .phone-folded > :not(.phone-keep) {
+    display: none;
+  }
+
+  /* Tableaux en cartes : une ligne = une carte, chaque valeur avec son nom */
+  table.phone-cards {
+    display: block;
+    min-width: 0;
+  }
+  table.phone-cards > thead,
+  table.phone-cards > colgroup {
+    display: none;
+  }
+  table.phone-cards > tbody {
+    display: block;
+  }
+  table.phone-cards > tbody > tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem;
+    border: 0;
+    border-bottom: 6px solid #e2e8f0;
+  }
+  table.phone-cards > tbody > tr > td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 0.875rem;
+  }
+  table.phone-cards > tbody > tr > td[data-cell='field']::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    color: #64748b;
+    font-weight: 400;
+  }
+  table.phone-cards > tbody > tr > td[data-cell='title'],
+  table.phone-cards > tbody > tr > td[data-cell='actions'],
+  table.phone-cards > tbody > tr > td[data-cell='full'] {
+    grid-column: 1 / -1;
+  }
+  table.phone-cards > tbody > tr > td[data-cell='title'] {
+    font-weight: 700;
+    padding-left: 2.5rem;
+  }
+  table.phone-cards > tbody > tr > td[data-cell='empty'] {
+    display: none;
+  }
+  table.phone-cards > tbody > tr > td .truncate {
+    white-space: normal;
+  }
+  /* Case à cocher : coin de la carte */
+  table.phone-cards > tbody > tr > td[data-cell='plain']:has(> input[type='checkbox']) {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+    z-index: 1;
+  }
+  table.phone-cards > tbody > tr > td > input[type='checkbox'] {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+  table.phone-cards > tbody > tr > td[data-cell='actions'] > div {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}

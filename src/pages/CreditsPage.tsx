@@ -6,6 +6,7 @@ import { AlertCircle, Clock, DollarSign, User, Calendar, TrendingUp, FileText, C
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useLiveSync } from '../lib/useLiveSync'
+import PhoneFilterToggle from '../components/PhoneFilterToggle'
 import { searchMatches } from '../utils/searchNormalize'
 import type { GlobalPaymentResult } from '../lib/globalPayment'
 import GlobalPaymentModal from '../components/GlobalPaymentModal'
@@ -97,6 +98,7 @@ export default function CreditsPage() {
   const [periodFilter, setPeriodFilter] = usePageState<'all' | 'today' | '7days' | '30days' | 'month' | 'custom'>('periodFilter', 'all')
   const [dateFrom, setDateFrom] = usePageState('dateFrom', '')
   const [dateTo, setDateTo] = usePageState('dateTo', '')
+  const [phoneFilters, setPhoneFilters] = useState(false)
   // Bon consulté dans le panneau latéral, et la liste (filtrée) dans laquelle
   // on navigue avec précédent / suivant
   const [panelInvoiceId, setPanelInvoiceId] = usePageState<string | null>('panelInvoiceId', null)
@@ -712,8 +714,8 @@ export default function CreditsPage() {
 
       {/* Filtres */}
       <div className="sticky top-0 z-20 bg-white rounded-lg shadow p-2">
-        <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-2">
-          <div className="relative md:col-span-2">
+        <div className={`grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2 ${phoneFilters ? '' : 'phone-folded'}`}>
+          <div className="relative col-span-2 phone-keep">
             <Search className="absolute right-2 top-2 text-gray-400" size={14} />
             <input
               type="text"
@@ -776,6 +778,11 @@ export default function CreditsPage() {
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
           />
+          <PhoneFilterToggle
+            open={phoneFilters}
+            onToggle={() => setPhoneFilters(v => !v)}
+            count={[filterAmount, filterDays, filterStatus, periodFilter].filter(v => v !== 'all').length + (dateFrom ? 1 : 0) + (dateTo ? 1 : 0)}
+          />
         </div>
         <div className="flex items-center justify-between mt-2 text-xs text-gray-600">
           <div className="flex items-center gap-1">
@@ -803,7 +810,7 @@ export default function CreditsPage() {
       {/* Liste des clients avec dettes */}
       <div className="bg-white rounded-lg shadow overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+          <table className="phone-cards w-full text-xs">
             <thead className="bg-gray-100 text-black">
               <tr>
                 <th className="px-2 py-1.5 text-right font-bold">العميل</th>
