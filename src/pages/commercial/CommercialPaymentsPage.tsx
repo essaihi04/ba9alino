@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useLiveSync } from '../../lib/useLiveSync'
-import { commercialClientsFilter } from '../../lib/commercialClients'
+import { keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, isBillableInvoice, newPaymentNumber } from '../../lib/invoiceBalance'
 import { DollarSign, CheckCircle } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
@@ -55,7 +55,7 @@ export default function CommercialPaymentsPage() {
       return
     }
 
-    loadClients(commercialId)
+    loadClients()
   }, [navigate])
 
   // Client présélectionné via ?client=<id> (bouton « تسجيل دفعة » de la fiche client)
@@ -73,20 +73,20 @@ export default function CommercialPaymentsPage() {
   }, [preselectedClientId, clients])
 
   // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
-  useLiveSync(['clients', 'invoices', 'payments'], () => { const cid = localStorage.getItem('commercial_id'); if (cid) loadClients(cid, true) }, { intervalMs: 60000 })
+  useLiveSync(['clients', 'invoices', 'payments'], () => { if (localStorage.getItem('commercial_id')) loadClients(true) }, { intervalMs: 60000 })
 
-  const loadClients = async (commercialId: string, silent = false) => {
+  const loadClients = async (silent = false) => {
     if (!silent) setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('*')
-        .or(commercialClientsFilter(commercialId))
+        .not(...realClientsOnly)
         .order('company_name_ar')
 
       if (error) throw error
       console.log('Clients loaded for payments:', data?.length, 'clients')
-      setClients(data || [])
+      setClients(keepRealClients(data as Client[] | null))
     } catch (error) {
       console.error('Error loading clients:', error)
     } finally {

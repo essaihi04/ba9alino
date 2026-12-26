@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { commercialClientsFilter } from '../../lib/commercialClients'
+import { keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import { ShoppingCart, Plus, Minus, Package, Flame, Users, ChevronDown, X } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import { searchMatches } from '../../utils/searchNormalize'
@@ -90,17 +90,15 @@ export default function CommercialPromotionsPage() {
 
   const loadClients = async () => {
     try {
-      const commercialId = localStorage.getItem('commercial_id')
-      if (!commercialId) return
-      // Seulement les clients du commercial
+      if (!localStorage.getItem('commercial_id')) return
       const { data, error } = await supabase
         .from('clients')
         .select('id, company_name_ar, subscription_tier, is_active')
-        .or(commercialClientsFilter(commercialId))
+        .not(...realClientsOnly)
         .order('company_name_ar')
       if (error) throw error
       // is_active est NULL pour beaucoup de clients : ne pas les exclure.
-      setClients(((data || []) as Client[]).filter((c: any) => c.is_active !== false))
+      setClients(keepRealClients(data as Client[] | null).filter((c: any) => c.is_active !== false))
     } catch (error) {
       console.error('Error loading clients:', error)
     }

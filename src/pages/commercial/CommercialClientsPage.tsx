@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { usePageState } from '../../lib/pageState'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useLiveSync } from '../../lib/useLiveSync'
-import { commercialClientsFilter } from '../../lib/commercialClients'
+import { clientSellerId, isOwnClient, keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import { getCategoryLabelArabic } from '../../utils/categoryLabels'
-import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, Users } from 'lucide-react'
+import { Search, Plus, Phone, MapPin, Image as ImageIcon, MapPinOff, UserCheck, Users } from 'lucide-react'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import SubmitButton from '../../components/SubmitButton'
 import ClientLinkButton from '../../components/ClientLinkButton'
@@ -24,13 +24,26 @@ interface Client {
   address?: string
   city?: string
   subscription_tier: string
-  created_by?: string
+  created_by?: string | null
+  commercial_id?: string | null
   created_at: string
 }
+
+interface Seller {
+  id: string
+  name: string
+  status?: string | null
+}
+
+// Filtre par vendeur : tous, sans vendeur, ou l'identifiant d'un vendeur
+const ALL_SELLERS = 'all'
+const NO_SELLER = 'none'
 
 export default function CommercialClientsPage() {
   const navigate = useNavigate()
   const [clients, setClients] = useState<Client[]>([])
+  const [sellers, setSellers] = useState<Seller[]>([])
+  const [sellerFilter, setSellerFilter] = usePageState('sellerFilter', ALL_SELLERS)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [searchQuery, setSearchQuery] = usePageState('searchQuery', '')
@@ -61,28 +74,43 @@ export default function CommercialClientsPage() {
       return
     }
 
-    loadClients(commercialId)
+    loadClients()
+    loadSellers()
   }, [navigate])
 
   // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
-  useLiveSync(['clients'], () => { const cid = localStorage.getItem('commercial_id'); if (cid) loadClients(cid, true) }, { intervalMs: 60000 })
+  useLiveSync(['clients'], () => { if (localStorage.getItem('commercial_id')) loadClients(true) }, { intervalMs: 60000 })
 
-  const loadClients = async (commercialId: string, silent = false) => {
+  const loadClients = async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      // Le commercial ne voit que ses clients (créés par lui ou attribués).
+      // Tous les clients : admin, ce vendeur et les autres vendeurs.
       const { data, error } = await supabase
         .from('clients')
         .select('*')
-        .or(commercialClientsFilter(commercialId))
+        .not(...realClientsOnly)
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      setClients(data || [])
+      setClients(keepRealClients(data as Client[] | null))
     } catch (error) {
       console.error('Error loading clients:', error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadSellers = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('employees')
+        .select('id, name, status')
+        .eq('role', 'commercial')
+        .order('name')
+      if (error) throw error
+      setSellers((data || []) as Seller[])
+    } catch (error) {
+      console.error('Error loading sellers:', error)
     }
   }
 
@@ -214,13 +242,36 @@ export default function CommercialClientsPage() {
     }
   }
 
+  const myId = localStorage.getItem('commercial_id')
+  const sellerNames = useMemo(() => new Map(sellers.map(s => [s.id, s.name])), [sellers])
+  const sellerCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const c of clients) {
+      const key = clientSellerId(c, sellerNames) || NO_SELLER
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+    return counts
+  }, [clients, sellerNames])
+  // Moi d'abord, puis les vendeurs actifs ; un ancien vendeur reste s'il a des clients
+  const sellerChips = [
+    { id: ALL_SELLERS, label: 'الكل', count: clients.length },
+    ...sellers
+      .filter(s => s.id === myId || s.status === 'active' || sellerCounts.has(s.id))
+      .sort((a, b) => Number(b.id === myId) - Number(a.id === myId))
+      .map(s => ({ id: s.id, label: s.id === myId ? 'عملائي' : s.name, count: sellerCounts.get(s.id) || 0 })),
+    { id: NO_SELLER, label: 'بدون بائع', count: sellerCounts.get(NO_SELLER) || 0 },
+  ]
+  // Filtre mémorisé d'un vendeur qui n'existe plus : tout afficher
+  const activeSeller = sellerChips.some(c => c.id === sellerFilter) ? sellerFilter : ALL_SELLERS
+
   const filteredClients = clients.filter(client =>
+    (activeSeller === ALL_SELLERS || (clientSellerId(client, sellerNames) || NO_SELLER) === activeSeller) &&
     searchMatches(searchQuery, client.company_name_ar, (client as any).company_name_en, client.contact_person_name, client.contact_person_phone, (client as any).address, (client as any).city)
   )
 
   return (
     <CommercialLayout
-      title="عملائي"
+      title="العملاء"
       subtitle={`${clients.length} عميل`}
       headerRight={
         <button
@@ -244,6 +295,24 @@ export default function CommercialClientsPage() {
             placeholder="ابحث عن عميل..."
           />
         </div>
+        {sellers.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pt-2">
+            {sellerChips.map(chip => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setSellerFilter(chip.id)}
+                className={`flex-shrink-0 px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
+                  activeSeller === chip.id
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-gray-600 border-gray-200'
+                }`}
+              >
+                {chip.label} ({chip.count})
+              </button>
+            ))}
+          </div>
+        )}
         </div>
         {/* Clients List */}
         <div className="space-y-2">
@@ -263,7 +332,10 @@ export default function CommercialClientsPage() {
             </button>
           </div>
         ) : (
-          filteredClients.map((client) => (
+          filteredClients.map((client) => {
+            const sellerId = clientSellerId(client, sellerNames)
+            const own = isOwnClient(client, myId)
+            return (
             <div
               key={client.id}
               className="bg-white rounded-xl shadow-md p-4 hover:shadow-lg transition-shadow"
@@ -295,27 +367,36 @@ export default function CommercialClientsPage() {
                     <span>{client.address}</span>
                   </div>
                 )}
+                {sellerId && (
+                  <div className="flex items-center gap-2 text-emerald-700">
+                    <UserCheck size={16} />
+                    <span>البائع: {sellerNames.get(sellerId)}</span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-3 pt-3 border-t grid grid-cols-2 gap-2">
                 <button
                   onClick={() => navigate(`/commercial/orders/new?client=${client.id}`)}
-                  className="bg-green-600 text-white py-2 rounded-lg font-medium hover:bg-green-700 transition-colors"
+                  className={`bg-green-600 text-white py-2 rounded-lg font-medium hover:bg-green-700 transition-colors ${own ? '' : 'col-span-2'}`}
                 >
                   طلب جديد
                 </button>
-                <button
-                  onClick={() => navigate(`/commercial/clients/${client.id}/edit`)}
-                  className="bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors"
-                >
-                  تعديل البيانات
-                </button>
+                {own && (
+                  <button
+                    onClick={() => navigate(`/commercial/clients/${client.id}/edit`)}
+                    className="bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors"
+                  >
+                    تعديل البيانات
+                  </button>
+                )}
                 <div className="col-span-2 flex justify-center">
                   <ClientLinkButton client={client} />
                 </div>
               </div>
             </div>
-          ))
+            )
+          })
         )}
       </div>
 

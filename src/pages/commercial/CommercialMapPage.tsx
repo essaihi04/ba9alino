@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { commercialClientsFilter } from '../../lib/commercialClients'
+import { isOwnClient, keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import { ArrowLeft, MapPin, Navigation, Phone, Plus } from 'lucide-react'
 import { goBack } from '../../lib/navigation'
 import ListSearchInput from '../../components/ListSearchInput'
@@ -16,7 +16,8 @@ interface Client {
   gps_lat?: number
   gps_lng?: number
   subscription_tier: string
-  commercial_id?: string
+  commercial_id?: string | null
+  created_by?: string | null
 }
 
 export default function CommercialMapPage() {
@@ -34,7 +35,7 @@ export default function CommercialMapPage() {
       return
     }
 
-    loadClients(commercialId)
+    loadClients()
     getUserLocation()
   }, [navigate])
 
@@ -54,17 +55,17 @@ export default function CommercialMapPage() {
     }
   }
 
-  const loadClients = async (commercialId: string) => {
+  const loadClients = async () => {
     setLoading(true)
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('*')
-        .or(commercialClientsFilter(commercialId))
+        .not(...realClientsOnly)
         .order('company_name_ar')
 
       if (error) throw error
-      setClients(data || [])
+      setClients(keepRealClients(data as Client[] | null))
     } catch (error) {
       console.error('Error loading clients:', error)
     } finally {
@@ -229,12 +230,14 @@ export default function CommercialMapPage() {
                     <h3 className="font-bold text-gray-700">{client.company_name_ar}</h3>
                     <p className="text-sm text-gray-500">{client.contact_person_name}</p>
                   </div>
-                  <button
-                    onClick={() => navigate(`/commercial/clients/${client.id}/edit`)}
-                    className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700"
-                  >
-                    إضافة موقع
-                  </button>
+                  {isOwnClient(client, localStorage.getItem('commercial_id')) && (
+                    <button
+                      onClick={() => navigate(`/commercial/clients/${client.id}/edit`)}
+                      className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700"
+                    >
+                      إضافة موقع
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

@@ -9,7 +9,7 @@ import { Plus, Clock, CheckCircle, XCircle, AlertCircle, Package, Edit2, X, Save
 import { fetchOrderBalances, isLegacyOrder, OrderBalance } from '../../lib/invoiceBalance'
 import { normalizeSearch, searchMatches } from '../../utils/searchNormalize'
 import { unitLabel } from '../../utils/units'
-import { commercialClientsFilter } from '../../lib/commercialClients'
+import { keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import CommercialLayout from '../../components/commercial/CommercialLayout'
 import ClientSummaryCard, { SummaryClient } from '../../components/ClientSummaryCard'
 
@@ -90,7 +90,7 @@ export default function CommercialOrdersPage() {
     }
 
     loadOrders(commercialId)
-    loadMyClients(commercialId)
+    loadMyClients()
   }, [navigate])
 
   // Changement fait ailleurs (autre PC, téléphone) : la liste suit toute seule
@@ -130,15 +130,15 @@ export default function CommercialOrdersPage() {
     }
   }
 
-  const loadMyClients = async (commercialId: string) => {
+  const loadMyClients = async () => {
     try {
       const { data, error } = await supabase
         .from('clients')
         .select('id, company_name_ar, contact_person_phone, city, address, subscription_tier')
-        .or(commercialClientsFilter(commercialId))
+        .not(...realClientsOnly)
         .order('company_name_ar')
       if (error) throw error
-      setMyClients((data || []) as SummaryClient[])
+      setMyClients(keepRealClients(data as SummaryClient[] | null))
     } catch (error) {
       console.error('Error loading clients:', error)
     }

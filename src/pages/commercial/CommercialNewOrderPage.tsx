@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { commercialClientsFilter } from '../../lib/commercialClients'
+import { keepRealClients, realClientsOnly } from '../../lib/commercialClients'
 import { ArrowLeft, Camera, Plus, Minus, ShoppingCart, User, Check, Package, Navigation, MapPin, Image as ImageIcon, MessageCircle, ChevronDown, Trash2 } from 'lucide-react'
 import { useInputPad } from '../../components/useInputPad'
 import { normalizeSearch, recordMatches, searchMatches } from '../../utils/searchNormalize'
@@ -146,8 +146,8 @@ export default function CommercialNewOrderPage() {
     window.addEventListener('resize', update)
     return () => { ro?.disconnect(); window.removeEventListener('resize', update) }
   }, [])
-  // v2 : l'ancien cache contenait TOUS les clients (avant le filtre par commercial)
-  const CACHE_KEY = 'commercial_new_order_cache_v2'
+  // v3 : tous les clients (le cache v2 ne contenait que ceux du vendeur)
+  const CACHE_KEY = 'commercial_new_order_cache_v3'
   const CACHE_TTL_MS = 2 * 60 * 1000
   // Brouillon de panier persistant : survit à la fermeture de l'app (WebView
   // détruite par Android). On garde le panier et le client sélectionné.
@@ -491,7 +491,7 @@ export default function CommercialNewOrderPage() {
         fetchAllPages('products', 'id, name_ar, sku, price, price_a, price_b, price_c, price_d, price_e, stock, category_id, image_url, is_active_for_commercial', [{ col: 'is_active', val: true }]),
         fetchAllPages('product_variants', 'id, product_id, price_a, price_b, price_c, price_d, price_e, stock, unit_type, quantity_contained', [{ col: 'is_active', val: true }]),
         supabase.from('product_categories').select('id, name_ar').eq('is_active', true).order('name_ar'),
-        supabase.from('clients').select('*').or(commercialClientsFilter(commercialId)).order('company_name_ar'),
+        supabase.from('clients').select('*').not(...realClientsOnly).order('company_name_ar'),
         supabase.from('promotions').select('*').eq('is_active', true).order('created_at', { ascending: false })
       ])
 
@@ -527,7 +527,7 @@ export default function CommercialNewOrderPage() {
       })
 
       const categoriesData = (catRes.data || []) as Category[]
-      const clientsData = (clientsRes.data || []) as Client[]
+      const clientsData = keepRealClients(clientsRes.data as Client[] | null)
       const promotionsData = (promotionsRes.data || []) as Promotion[]
 
       setProducts(enriched)

@@ -20,7 +20,7 @@ const bottomNavItems = [
   { path: '/commercial/dashboard', icon: Home, label: 'الرئيسية' },
   { path: '/commercial/orders', icon: ShoppingCart, label: 'طلباتي' },
   { path: '/commercial/orders/new', icon: Plus, label: 'طلب جديد', isAction: true },
-  { path: '/commercial/clients', icon: Users, label: 'عملائي' },
+  { path: '/commercial/clients', icon: Users, label: 'العملاء' },
   { path: '/commercial/performance', icon: BarChart3, label: 'أدائي' },
 ]
 
