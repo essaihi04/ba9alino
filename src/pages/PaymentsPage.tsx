@@ -315,7 +315,7 @@ export default function PaymentsPage() {
       }
 
       let { error: paymentError } = await insertPaymentRow('payments', paymentData)
-      if (paymentError) {
+      if (paymentError && paymentError.code !== 'INVOICE_CANCELLED') {
         // Colonnes de détail absentes sur certaines installations : réessayer sans
         console.warn('Payment insert with details failed, retrying minimal:', paymentError)
         const minimal: any = {

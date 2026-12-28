@@ -1790,7 +1790,7 @@ export default function OrdersPage() {
 
       let { error: paymentInsertError } = await insertPaymentRow('payments', paymentPayload)
 
-      if (paymentInsertError && paymentData.payment_method === 'check') {
+      if (paymentInsertError && paymentInsertError.code !== 'INVOICE_CANCELLED' && paymentData.payment_method === 'check') {
         // Colonnes de détail du chèque absentes sur certaines installations
         const { check_bank, check_deposit_date, ...minimal } = paymentPayload
         void check_bank; void check_deposit_date

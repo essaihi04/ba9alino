@@ -205,14 +205,6 @@ interface Invoice {
   payment_method?: string
 }
 
-interface Draft {
-  id: string
-  client_id: string | null
-  client_name: string | null
-  items: CartItem[]
-  total: number
-  created_at: string
-}
 
 interface Employee {
   id: string
@@ -298,9 +290,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const WAREHOUSE_KEY = isEmployeeMode ? 'employee_pos_warehouse_id' : 'pos_warehouse_id'
   const PRODUCTS_CACHE_KEY_PREFIX = isEmployeeMode ? 'employee_pos_products_cache_v2' : 'pos_products_cache_v2'
   const PRODUCTS_CACHE_TTL_MS = 2 * 60 * 1000
-  // Brouillon du panier en cours : survit à la fermeture de l'app (WebView
-  // détruite par Android). Distinct des "mises en attente" (pos_drafts).
-  const CART_DRAFT_KEY = isEmployeeMode ? 'employee_pos_cart_draft' : 'pos_cart_draft'
   // Ticket en cours (facture de la caisse : lignes, client, montant payé, bon
   // repris…) : survit à la sortie de la page et au rechargement. Effacé à la
   // fin de la vente ou quand le ticket est vidé.
@@ -316,7 +305,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
-  const [cart, setCart] = useState<CartItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [selectedClient, setSelectedClient] = useState<any>(null)
@@ -357,9 +345,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [clientPlaceBusy, setClientPlaceBusy] = useState(false)
   const [placeClient, setPlaceClient] = useState<any>(null)
   const [clientSearchQuery, setClientSearchQuery] = useState('')
-  const [paymentStatus, setPaymentStatus] = useState<'paid' | 'partial' | 'credit'>('paid')
   const [paidAmount, setPaidAmount] = useState<number>(() => Number(savedTicket?.paidAmount) || 0)
-  const [drafts, setDrafts] = useState<Draft[]>([])
   const [showDraftsModal, setShowDraftsModal] = useState(false)
   // Vente reprise pour modification : retour produit par produit (mêmes règles
   // que la page Ventes). returned : quantité déjà rendue par produit + unité.
@@ -369,10 +355,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
   const [separateLines, setSeparateLines] = useState(() => {
     try { return localStorage.getItem('pos_separate_lines') === '1' } catch { return false }
   })
-  const [showEditItemModal, setShowEditItemModal] = useState(false)
-  const [editingItem, setEditingItem] = useState<CartItem | null>(null)
-  const [editQuantity, setEditQuantity] = useState('')
-  const [editPrice, setEditPrice] = useState('')
   const [showEditInvoiceLineModal, setShowEditInvoiceLineModal] = useState(false)
   const [editingInvoiceLine, setEditingInvoiceLine] = useState<InvoiceLine | null>(null)
   const [editLineQuantity, setEditLineQuantity] = useState('')
@@ -2548,47 +2530,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     }
   }, [currentInvoice?.total_amount, currentInvoice?.status])
 
-  const addToCart = (product: Product) => {
-    const existing = cart.find(item => item.id === product.id && !item.deleted)
-    if (existing) {
-      setCart(cart.map(item =>
-        item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-      ))
-    } else {
-      setCart([...cart, { ...product, quantity: 1, deleted: false }])
-    }
-  }
-
-  const updateQuantity = (productId: string, delta: number) => {
-    setCart(cart.map(item => {
-      if (item.id === productId) {
-        const newQty = item.quantity + delta
-        return newQty > 0 ? { ...item, quantity: newQty } : item
-      }
-      return item
-    }).filter(item => item.quantity > 0))
-  }
-
-  const removeFromCart = (productId: string) => {
-    setCart(cart.map(item =>
-      item.id === productId ? { ...item, deleted: true } : item
-    ))
-  }
-
-  const restoreFromCart = (productId: string) => {
-    setCart(cart.map(item =>
-      item.id === productId ? { ...item, deleted: false } : item
-    ))
-  }
-
-  const clearCart = () => {
-    if (cart.length === 0) return
-    if (confirm('هل تريد بالتأكيد تفريغ السلة؟')) {
-      setCart([])
-      setSelectedClient(null)
-      setPaidAmount(0)
-    }
-  }
 
   const handleAddClient = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -2638,97 +2579,49 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     }
   }
 
-  const total = cart.reduce((sum, item) => {
-    if (item.deleted) return sum
-    return sum + (getProductPrice(item) * item.quantity)
-  }, 0)
-  const remaining = total - paidAmount
-
-  const defaultPaidFor = useRef(total)
+  // « المبلغ المدفوع » appartient toujours au ticket affiché. Avant, un ancien
+  // panier gardé sur l'appareil (ticket repris de « قائمة الانتظار ») remettait SON
+  // total ici : une commande non payée s'affichait payée, et une vente en dette
+  // enregistrait une avance que le client n'avait jamais donnée.
   useEffect(() => {
-    // Mettre à jour le montant payé par défaut avec le total, quand il change :
-    // à l'ouverture, cela effaçait le montant déjà payé du bon repris.
-    if (defaultPaidFor.current === total) return
-    defaultPaidFor.current = total
-    if (paymentStatus === 'paid') {
-      setPaidAmount(total)
-    }
-  }, [total, paymentStatus])
+    setPaidAmount(Number(currentInvoice?.paid_amount) || 0)
+  }, [currentInvoice])
+  useEffect(() => {
+    try { ['pos_cart_draft', 'employee_pos_cart_draft'].forEach(k => localStorage.removeItem(k)) } catch {}
+  }, [])
 
-  const putOnHold = async () => {
-    if (cart.length === 0) return
-
-    const draft: Draft = {
-      id: crypto.randomUUID(),
-      client_id: selectedClient?.id || null,
-      client_name: selectedClient?.company_name_ar || selectedClient?.client_name || null,
-      items: [...cart],
-      total: total,
-      created_at: new Date().toISOString()
-    }
-
-    const updatedDrafts = [draft, ...drafts]
-    setDrafts(updatedDrafts)
-    localStorage.setItem('pos_drafts', JSON.stringify(updatedDrafts))
-
-    // Clear cart
-    setCart([])
-    setSelectedClient(null)
-    setPaidAmount(0)
-
-    alert('Vente mise en attente avec succès!')
+  // Choisir « نقدي » / « شيك » marque le ticket payé. Fenêtre fermée ou vente
+  // refusée : le ticket redevient comme avant, sinon il restait « payé » sans argent.
+  const beforePaymentRef = useRef<{ id: string; status: Invoice['status']; paid: number } | null>(null)
+  const undoPaymentChoice = () => {
+    const b = beforePaymentRef.current
+    beforePaymentRef.current = null
+    if (!b) return
+    setCurrentInvoice(prev => prev && String(prev.id) === b.id
+      ? { ...prev, status: b.status, paid_amount: b.paid, remaining_amount: prev.total_amount - b.paid }
+      : prev)
   }
-
-  const resumeDraft = (draft: Draft) => {
-    setCart(draft.items || [])
-    setSelectedClient(clients.find(c => c.id === draft.client_id) || null)
-    setPaidAmount(0)
-    setShowDraftsModal(false)
-
-    // Remove from drafts
-    const updatedDrafts = drafts.filter(d => d.id !== draft.id)
-    setDrafts(updatedDrafts)
-    localStorage.setItem('pos_drafts', JSON.stringify(updatedDrafts))
+  const closePaymentModal = () => {
+    setShowPaymentTypeModal(false)
+    undoPaymentChoice()
   }
 
   const resumeInvoice = (invoice: Invoice) => {
     // Set current invoice from on hold invoice
-    setCurrentInvoice({ ...invoice, held: true, base_total: undefined })
+    // Un ticket en attente n'est pas encaissé : « payé en entier » venait du mode
+    // de paiement essayé avant l'attente. Une avance partielle saisie est gardée.
+    const heldPaid = Number(invoice.paid_amount) || 0
+    const paid = heldPaid >= Number(invoice.total_amount || 0) - 0.009 ? 0 : heldPaid
+    setCurrentInvoice({ ...invoice, status: 'draft', paid_amount: paid, remaining_amount: Number(invoice.total_amount || 0) - paid, held: true, base_total: undefined })
     setInvoiceNumber(invoice.invoice_number)
     
-    // Convert Invoice lines to Cart items
-    const cartItems = (invoice.lines || []).map(line => ({
-      id: line.product_id,
-      name_ar: line.product_name_ar,
-      price_a: line.unit_price,
-      price_b: line.unit_price,
-      price_c: line.unit_price,
-      price_d: line.unit_price,
-      price_e: line.unit_price,
-      stock: 0, // Will be updated when product is loaded
-      quantity: line.quantity,
-      customPrice: line.customPrice,
-      image_url: line.image_url,
-      is_gift: line.is_gift,
-      discount_percent: line.discount_percent,
-      original_unit_price: line.original_unit_price
-    }))
-    
-    setCart(cartItems)
     setSelectedClient(clients.find(c => c.id === invoice.client_id) || null)
-    // Set paid amount to the invoice's paid amount, not 0
-    setPaidAmount(invoice.paid_amount || 0)
+    setPaidAmount(paid)
     setShowDraftsModal(false)
 
     // Remove from on hold invoices
     const updatedInvoices = onHoldInvoices.filter(inv => inv.id !== invoice.id)
     setOnHoldInvoices(updatedInvoices)
-  }
-
-  const deleteDraft = (draftId: string) => {
-    const updatedDrafts = drafts.filter(d => d.id !== draftId)
-    setDrafts(updatedDrafts)
-    localStorage.setItem('pos_drafts', JSON.stringify(updatedDrafts))
   }
 
   const deleteInvoice = async (invoiceId: string) => {
@@ -2745,13 +2638,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     if (error) { alert(`❌ تعذر الحذف: ${error.message}`); return }
     setOnHoldInvoices(prev => prev.filter(inv => inv.id !== invoiceId))
   }
-
-  useEffect(() => {
-    const savedDrafts = localStorage.getItem('pos_drafts')
-    if (savedDrafts) {
-      setDrafts(JSON.parse(savedDrafts))
-    }
-  }, [])
 
   // --- Ticket en cours : client à restaurer, puis sauvegarde automatique ---
   const ticketClientPendingRef = useRef<string | null>(savedTicket?.clientId || null)
@@ -2783,90 +2669,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       }))
     } catch {}
   }, [currentInvoice, selectedClient, paidAmount, returnToOrdersAfterSale, returnToPath, orderEmployeeId, isEditingCreditInvoice, editDebtDefault])
-
-  // --- Restauration du panier en cours après fermeture de l'app ---
-  const cartRestoredRef = useRef(false)
-  const cartDraftReadyRef = useRef(false)
-
-  useEffect(() => {
-    if (cartRestoredRef.current) return
-    try {
-      const raw = localStorage.getItem(CART_DRAFT_KEY)
-      if (!raw) {
-        cartRestoredRef.current = true
-        cartDraftReadyRef.current = true
-        return
-      }
-      const draft = JSON.parse(raw)
-      // Restaurer le panier tout de suite (autonome), sans écraser un panier
-      // déjà rempli (ex. reprise d'une commande / mise en attente)
-      if (Array.isArray(draft.items) && draft.items.length > 0) {
-        setCart((prev) => (prev.length > 0 ? prev : draft.items))
-      }
-      if (typeof draft.paidAmount === 'number') {
-        setPaidAmount(draft.paidAmount)
-      }
-      // Le client nécessite la liste des clients pour être résolu
-      if (draft.clientId && clients.length > 0) {
-        const client = clients.find((c: any) => c.id === draft.clientId)
-        if (client) setSelectedClient(client)
-        cartRestoredRef.current = true
-        cartDraftReadyRef.current = true
-      } else if (!draft.clientId) {
-        cartRestoredRef.current = true
-        cartDraftReadyRef.current = true
-      }
-      // Si clientId présent mais clients pas encore chargés : on ré-essaiera
-      // au prochain rendu (ready reste false pour ne pas écraser le brouillon)
-    } catch {
-      cartRestoredRef.current = true
-      cartDraftReadyRef.current = true
-    }
-  }, [clients])
-
-  // Sauvegarde auto du panier en cours (panier + client + montant payé)
-  useEffect(() => {
-    if (!cartDraftReadyRef.current) return
-    try {
-      if (cart.length > 0) {
-        localStorage.setItem(
-          CART_DRAFT_KEY,
-          JSON.stringify({
-            items: cart,
-            clientId: selectedClient?.id || null,
-            paidAmount,
-            ts: Date.now(),
-          })
-        )
-      } else {
-        localStorage.removeItem(CART_DRAFT_KEY)
-      }
-    } catch {}
-  }, [cart, selectedClient, paidAmount])
-
-  const handleEditItemConfirm = () => {
-    if (!editingItem) return
-
-    const newQty = parseInt(editQuantity)
-    const newPrice = parseFloat(editPrice)
-
-    if (newQty > 0 && !isNaN(newQty) && newPrice > 0 && !isNaN(newPrice)) {
-      setCart(cart.map(item =>
-        item.id === editingItem.id ? { ...item, quantity: newQty, customPrice: newPrice } : item
-      ))
-      setShowEditItemModal(false)
-      setEditingItem(null)
-      setEditQuantity('')
-      setEditPrice('')
-    }
-  }
-
-  const handleEditItemCancel = () => {
-    setShowEditItemModal(false)
-    setEditingItem(null)
-    setEditQuantity('')
-    setEditPrice('')
-  }
 
   const handleEditInvoiceLineConfirm = () => {
     if (!currentInvoice || !editingInvoiceLine) return
@@ -3015,12 +2817,6 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     await loadProducts(true)
   }
 
-  const openEditItemModal = (item: CartItem) => {
-    setEditingItem(item)
-    setEditQuantity(item.quantity.toString())
-    setEditPrice((item.customPrice || getProductPrice(item)).toFixed(2))
-    setShowEditItemModal(true)
-  }
 
   const toggleGiftLine = (lineId: string) => {
     if (!currentInvoice) return
@@ -5977,76 +5773,6 @@ ${stockErr?.message || stockErr}`)
         </div>
       )}
 
-      {/* Modal d'édition de produit */}
-      {showEditItemModal && editingItem && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => handleEditItemCancel()}>
-          <div className="bg-white rounded-xl p-6 w-[400px]" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold">{editingItem.name_ar}</h3>
-              <button onClick={handleEditItemCancel} className="text-gray-500 hover:text-gray-700">
-                <X size={24} />
-              </button>
-            </div>
-            
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-1">الكمية</label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    inputPad.open({
-                      title: 'الكمية',
-                      mode: 'number',
-                      initialValue: editQuantity || '1',
-                      min: 1,
-                      onConfirm: (v) => setEditQuantity(String(parseInt(v) || 1)),
-                    })
-                  }
-                  className="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:border-green-500 focus:outline-none bg-white text-left font-bold"
-                >
-                  {editQuantity || '1'}
-                </button>
-              </div>
-              
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-1">الثمن (MAD)</label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    inputPad.open({
-                      title: 'الثمن (MAD)',
-                      mode: 'decimal',
-                      dir: 'ltr',
-                      initialValue: editPrice || '0',
-                      min: 0,
-                      onConfirm: (v) => setEditPrice((parseFloat(v) || 0).toFixed(2)),
-                    })
-                  }
-                  className="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:border-green-500 focus:outline-none bg-white text-left font-bold"
-                >
-                  {editPrice || '0.00'}
-                </button>
-              </div>
-              
-              <div className="flex gap-2">
-                <button
-                  onClick={handleEditItemConfirm}
-                  className="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded-lg font-bold transition-colors"
-                >
-                  تأكيد
-                </button>
-                <button
-                  onClick={handleEditItemCancel}
-                  className="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 py-2 px-4 rounded-lg font-bold transition-colors"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modal de confirmation de vente - Affichage comme facture BA9ALINO */}
       {showConfirmationModal && currentInvoice && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => setShowConfirmationModal(false)}>
@@ -6226,6 +5952,7 @@ ${stockErr?.message || stockErr}`)
                     setCurrentInvoice({ ...currentInvoice, status: 'credit', paid_amount: 0 })
                     setPaidAmount(0)
                   }
+                  if (currentInvoice) beforePaymentRef.current = { id: String(currentInvoice.id), status: currentInvoice.status, paid: Number(currentInvoice.paid_amount) || 0 }
                   setPaymentPayer(''); setPaymentChosen(!!editDebtDefault)
                   setShowPaymentTypeModal(true)
                 }}
@@ -6534,7 +6261,7 @@ ${stockErr?.message || stockErr}`)
 
       {/* Popup نوع الأداء */}
       {showPaymentTypeModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[70]" onClick={() => setShowPaymentTypeModal(false)}>
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[70]" onClick={closePaymentModal}>
           <div className="bg-white rounded-2xl shadow-2xl w-[420px] max-w-[92vw] max-h-[95vh] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-6">
               <span className="inline-block bg-gray-200 text-gray-800 font-bold px-4 py-2 rounded-md">
@@ -6763,6 +6490,8 @@ ${stockErr?.message || stockErr}`)
 
                   setShowPaymentTypeModal(false)
                   await processSaleAfterTVA()
+                  // Vente faite : le ticket est vide, rien ne change
+                  undoPaymentChoice()
                 }}
                 className="flex-1 bg-green-600 hover:bg-green-700 text-white py-4 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-3"
               >
@@ -6770,7 +6499,7 @@ ${stockErr?.message || stockErr}`)
                 تأكيد البيع
               </SubmitButton>
               <button
-                onClick={() => setShowPaymentTypeModal(false)}
+                onClick={closePaymentModal}
                 className="flex-1 bg-red-600 hover:bg-red-700 text-white py-4 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-3"
               >
                 <X size={20} />

@@ -43,6 +43,16 @@ const META_COLUMNS = ['paid_by_name', 'recorded_by_name', 'received_by']
 // Enregistre un paiement. Si la base n'a pas encore les nouvelles colonnes, le
 // paiement est enregistré sans elles plutôt que refusé.
 export async function insertPaymentRow(table: PaymentTable, row: Record<string, any>): Promise<{ error: any | null }> {
+  // Facture annulée entre-temps (page restée ouverte) : le paiement la remettait
+  // « payée » et comptait deux fois l'argent d'une facture en double.
+  if (table === 'payments' && row.invoice_id && String(row.status || 'completed') === 'completed') {
+    const { data: inv } = await supabase.from('invoices').select('status, invoice_number').eq('id', row.invoice_id).maybeSingle()
+    if (['cancelled', 'canceled'].includes(String((inv as any)?.status || ''))) {
+      const message = `الفاتورة ${(inv as any).invoice_number || ''} ملغاة، لا يمكن تسجيل دفعة عليها. حدث الصفحة.`
+      alert(`❌ ${message}`)
+      return { error: { message, code: 'INVOICE_CANCELLED' } }
+    }
+  }
   let payload = { ...row }
   for (;;) {
     const { error } = await supabase.from(table).insert(payload)
