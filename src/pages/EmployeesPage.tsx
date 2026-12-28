@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import EmployeeAccountModal from '../components/EmployeeAccountModal'
-import { accountErrorText, accountRoleFor, createEmployeeAccount, loginFromPhone, newPassword, type AccountInfo } from '../lib/employeeAccount'
+import { accountErrorText, accountRoleFor, createEmployeeAccount, loginFromPhone, passwordFromName, type AccountInfo } from '../lib/employeeAccount'
 import EmployeeTransportModal, { type TransportExpense } from '../components/EmployeeTransportModal'
 import { getCategoryLabelArabic, getTierShortLabel } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
@@ -310,7 +310,7 @@ export default function EmployeesPage() {
         if (withAccount && accountRole && formData.status === 'active') {
           newEmployee = { id: String(added.id), name: formData.name, phone: formData.phone, role: formData.role }
           try {
-            account = await createEmployeeAccount(newEmployee.id, accountRole, loginFromPhone(formData.phone), newPassword())
+            account = await createEmployeeAccount(newEmployee.id, accountRole, loginFromPhone(formData.phone), passwordFromName(formData.name))
           } catch (accountError) {
             console.error('Account creation failed:', accountError)
             accountProblem = accountErrorText(accountError)

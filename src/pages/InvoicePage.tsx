@@ -1122,6 +1122,7 @@ export default function InvoicePage() {
                   onClick={() => {
                     const posData = {
                       invoiceId: editingInvoiceId,
+                      invoice_number: loadedInvoice?.invoice_number,
                       client_id: loadedInvoice?.client_id || order?.client_id || order?.client?.id || null,
                       client_name: loadedInvoice?.client_name || invoiceData.clientInfo.name || '',
                       total_amount: loadedInvoice?.total_amount ?? invoiceData.totalAmount ?? 0,

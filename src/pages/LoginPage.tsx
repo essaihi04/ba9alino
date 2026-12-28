@@ -5,7 +5,7 @@ import { LogIn } from 'lucide-react'
 import { useAuthStore } from '../store/auth'
 import { useSuperAdminStore } from '../store/superAdmin'
 import { setCurrentOrg, clearCurrentOrg } from '../lib/withOrg'
-import { setActiveProfile, getActiveProfile, routeProfile, profileForRole, PROFILE_HOME } from '../lib/activeProfile'
+import { setActiveProfile, setAdminSwitch, getActiveProfile, routeProfile, profileForRole, PROFILE_HOME } from '../lib/activeProfile'
 import { isOfflineModeOn } from '../lib/offline/mode'
 import { supabase } from '../lib/supabase'
 
@@ -43,6 +43,7 @@ export default function LoginPage() {
   const finalizeLogin = async (row: LoginRow, normalizedName: string) => {
     // Nouvelle connexion : pas de filtres / positions hérités d'un autre compte
     clearPageStates()
+    setAdminSwitch(null)
     const role = profileForRole(row.role)
     const displayName = String(row.name || normalizedName)
     const id = String(row.id || '')

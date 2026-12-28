@@ -7,6 +7,7 @@ import { goBack } from '../lib/navigation'
 import { ADMIN_MENU } from '../lib/adminMenu'
 import QuickLinks from './QuickLinks'
 import { OfflineModeToggle } from './OfflineModeControls'
+import { OpenCommercialSpace } from './SpaceSwitch'
 import DesktopInstallButton from './DesktopInstallButton'
 import { useScrollMemory } from '../lib/pageState'
 
@@ -63,6 +64,7 @@ export default function Layout({ children }: LayoutProps) {
             {!isDashboard && <QuickLinks className="hidden md:flex flex-1 min-w-0 mx-3" />}
             <div className="flex items-center gap-2">
               <DesktopInstallButton />
+              <OpenCommercialSpace />
               <button
                 onClick={() => navigate('/profile')}
                 className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors"

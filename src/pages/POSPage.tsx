@@ -3608,28 +3608,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         invoice = updateRes.data
         invoiceError = updateRes.error
 
-        // If invoice doesn't exist anymore (406/PGRST116), create a new one
+        // Facture introuvable : ne JAMAIS en créer une autre (la vente se
+        // retrouvait en double quand la modification était faite hors ligne).
         if (invoiceError && (invoiceError as any).code === 'PGRST116') {
-          console.log('Invoice not found, creating new one instead of updating')
-          const insertRes = await supabase
-            .from('invoices')
-            .insert(buildInvoiceInsert(invoiceNumber, true))
-            .select()
-            .single()
-
-          invoice = insertRes.data
-          invoiceError = insertRes.error
-
-          if (invoiceError && String(invoiceError?.message || '').toLowerCase().includes('discount')) {
-            const retryNoDiscounts = await supabase
-              .from('invoices')
-              .insert(buildInvoiceInsert(invoiceNumber, false))
-              .select()
-              .single()
-            invoice = retryNoDiscounts.data
-            invoiceError = retryNoDiscounts.error
-          }
-        } else if (invoiceError && String(invoiceError?.message || '').toLowerCase().includes('discount')) {
+          throw new Error('الفاتورة الأصلية غير موجودة. لم يتم إنشاء فاتورة ثانية.')
+        }
+        if (invoiceError && String(invoiceError?.message || '').toLowerCase().includes('discount')) {
           const retryUpdate = await supabase
             .from('invoices')
             .update(buildInvoiceUpdate(invoiceNumber, false))

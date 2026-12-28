@@ -19,6 +19,12 @@ export const loginFromPhone = (phone: string) => {
   return international?.startsWith('212') ? `0${international.slice(3)}` : String(phone || '').replace(/\D/g, '')
 }
 
+/** Mot de passe proposé : premier mot du nom + 2027 (« Omar aftis » → omar2027). */
+export const passwordFromName = (name: string) => {
+  const first = String(name || '').trim().split(/\s+/)[0].toLowerCase()
+  return first.length >= 2 ? `${first}2027` : newPassword()
+}
+
 /** 8 caractères au hasard, sans ceux qui se confondent (0/o, 1/l/i). */
 export const newPassword = () => {
   const letters = 'abcdefghjkmnpqrstuvwxyz23456789'

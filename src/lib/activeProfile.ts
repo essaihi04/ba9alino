@@ -27,7 +27,22 @@ export function setActiveProfile(profile: ActiveProfile) {
   try { localStorage.setItem(KEY, profile) } catch {}
 }
 
+// Admin passé dans l'espace commercial sans se déconnecter (son identifiant).
+// Effacé à chaque connexion et déconnexion : un commercial qui se connecte sur
+// un appareil où traîne une session admin n'a jamais le bouton de retour.
+const SWITCH_KEY = 'admin_in_commercial'
+export function setAdminSwitch(userId: string | null) {
+  try {
+    if (userId) localStorage.setItem(SWITCH_KEY, userId)
+    else localStorage.removeItem(SWITCH_KEY)
+  } catch {}
+}
+export function getAdminSwitch(): string | null {
+  try { return localStorage.getItem(SWITCH_KEY) } catch { return null }
+}
+
 export function clearActiveProfile() {
+  setAdminSwitch(null)
   try { localStorage.removeItem(KEY) } catch {}
 }
 

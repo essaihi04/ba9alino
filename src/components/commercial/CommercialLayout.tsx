@@ -3,6 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { closeTopLayer, goBack } from '../../lib/navigation'
 import { useScrollMemory } from '../../lib/pageState'
 import { clearActiveProfile } from '../../lib/activeProfile'
+import { useAuthStore } from '../../store/auth'
+import { BackToAdmin, useAdminInCommercial } from '../SpaceSwitch'
 import { OfflineModeToggle } from '../OfflineModeControls'
 import { Home, ShoppingCart, Users, BarChart3, Plus, Gift, MapPin, DollarSign, LogOut, Camera, Package } from 'lucide-react'
 
@@ -45,7 +47,10 @@ export default function CommercialLayout({
     else goBack(navigate, '/commercial/dashboard')
   }
 
-  const handleLogout = () => {
+  const isAdmin = useAdminInCommercial()
+  const handleLogout = async () => {
+    // Admin entré ici : fermer aussi sa session admin
+    if (isAdmin) await useAuthStore.getState().logout()
     localStorage.removeItem('commercial_id')
     localStorage.removeItem('commercial_name')
     localStorage.removeItem('commercial_role')
@@ -78,6 +83,7 @@ export default function CommercialLayout({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <BackToAdmin />
             {headerRight}
             {!showBack && <OfflineModeToggle light />}
             {!showBack && (

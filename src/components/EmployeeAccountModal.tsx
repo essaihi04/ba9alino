@@ -5,7 +5,7 @@ import { useBackHandler } from '../lib/navigation'
 import { whatsappPhone } from '../lib/clientLink'
 import {
   accountErrorText, accountMessage, accountRoleFor, accountWhatsAppUrl, createEmployeeAccount,
-  findEmployeeAccount, loginFromPhone, newPassword, resetEmployeePassword, type AccountInfo, type EmployeeAccount,
+  findEmployeeAccount, loginFromPhone, newPassword, passwordFromName, resetEmployeePassword, type AccountInfo, type EmployeeAccount,
 } from '../lib/employeeAccount'
 import SubmitButton from './SubmitButton'
 
@@ -22,7 +22,7 @@ export default function EmployeeAccountModal({ employee, created, existing, onCl
   const [account, setAccount] = useState<EmployeeAccount | null | undefined>(existing)
   const [loadError, setLoadError] = useState('')
   const [login, setLogin] = useState(() => loginFromPhone(employee.phone))
-  const [password, setPassword] = useState(newPassword)
+  const [password, setPassword] = useState(() => passwordFromName(employee.name))
   const [busy, setBusy] = useState(false)
   const role = accountRoleFor(employee.role)
   const hasPhone = !!whatsappPhone(employee.phone)

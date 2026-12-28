@@ -297,7 +297,16 @@ export async function enqueueWrite(url: string, method: string, headers: Headers
     } else if (!rpc && method === 'PATCH') {
       const { u } = parseRestUrl(url)
       const patch = body ? (() => { try { return JSON.parse(body!) } catch { return {} } })() : {}
-      if (wantsRepresentation) rows = (await findCachedRows(name, filtersOf(u))).map(r => ({ ...r, ...patch, updated_at: now }))
+      if (wantsRepresentation) {
+        const filters = filtersOf(u)
+        let found = await findCachedRows(name, filters)
+        if (!found.length) found = (await pendingRowsFor(url)) || []
+        // Ligne absente de la copie locale : elle existe quand même sur le
+        // serveur. Répondre « introuvable » faisait créer une 2e facture.
+        const id = filters.find(f => f.col === 'id' && f.op === 'eq')?.val
+        if (!found.length && id) found = [{ id }]
+        rows = found.map(r => ({ ...r, ...patch, updated_at: now }))
+      }
     } else if (!rpc && method === 'DELETE') {
       const { u } = parseRestUrl(url)
       if (wantsRepresentation) rows = await findCachedRows(name, filtersOf(u))
