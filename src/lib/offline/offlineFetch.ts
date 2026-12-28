@@ -9,6 +9,7 @@
 // sans connexion sont gardées et renvoyées au retour du réseau (un seul poste).
 
 import { DATA_CACHE, enqueueWrite, hasPendingWritesSync, isQueueableWrite, pendingRowsFor, syncWriteQueue } from './writeQueue'
+import { prepareInsert, sendInsert } from './safeInsert'
 import { mirrorTableTime, queryMirror } from './mirror'
 import { isOfflineModeOn } from './mode'
 const MAX_ENTRIES = 4000
@@ -79,6 +80,26 @@ async function fromCache(key: Request): Promise<Response | null> {
 }
 
 export const offlineFetch: typeof fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  // Ajout : identifiant fixé avant l'envoi, un renvoi ne crée pas de doublon
+  if (!(input instanceof Request)) {
+    const h = new Headers(init?.headers || undefined)
+    const insert = prepareInsert(String(input), String(init?.method || 'GET').toUpperCase(), h, init?.body)
+    if (insert) {
+      if (!isOfflineModeOn()) return sendInsert(insert, init, h)
+      const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false
+      if (offlineNow || hasPendingWritesSync()) {
+        const res = await enqueueWrite(insert.url, 'POST', h, insert.body)
+        if (!offlineNow) syncWriteQueue().catch(() => {})
+        return res
+      }
+      try {
+        return await sendInsert(insert, init, h)
+      } catch (e) {
+        if (!isNetworkFailure(e)) throw e
+        return enqueueWrite(insert.url, 'POST', h, insert.body)
+      }
+    }
+  }
   // Mode hors ligne non activé sur cet appareil : réseau seul, rien n'est gardé
   if (!isOfflineModeOn()) return fetch(input as any, init)
 const req = input instanceof Request ? input : null

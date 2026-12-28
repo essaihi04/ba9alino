@@ -142,7 +142,7 @@ export async function loadReturnableInvoice(invoiceId: string) {
 
   const { data: prev, error: prevErr } = await supabase
     .from('returns')
-    .select('id, status, items, settlement')
+    .select('id, status, items, settlement, return_number, created_at')
     .eq('invoice_id', invoiceId)
     .in('status', ['pending', 'validated'])
   if (prevErr) throw prevErr
@@ -195,6 +195,7 @@ export async function loadReturnableInvoice(invoiceId: string) {
   return {
     invoice: inv as any,
     lines,
+    previous: (prev || []) as any[],
     remaining: isBillableInvoice(inv) ? invoiceRemaining(inv) : 0,
   }
 }
@@ -252,7 +253,7 @@ export async function createReturn(params: {
   if (lines.length === 0) throw new Error('اختر منتوجا واحدا على الأقل للإرجاع')
 
   // Contrôle : jamais plus que ce qui reste à rendre de la vente
-  const { invoice, lines: returnable } = await loadReturnableInvoice(params.invoiceId)
+  const { invoice, lines: returnable, previous } = await loadReturnableInvoice(params.invoiceId)
   const byKey = new Map(returnable.map(l => [l.key, l]))
   for (const l of lines) {
     const r = byKey.get(returnLineKey(l))
@@ -270,6 +271,15 @@ export async function createReturn(params: {
     total: round2(Number(l.quantity) * Number(l.unit_price)),
   }))
   const total = round2(clean.reduce((s, l) => s + l.total, 0))
+
+  // Même retour (mêmes produits, mêmes quantités) déjà fait il y a moins d'une
+  // heure sur cette vente : le stock et la dette bougeraient deux fois
+  const signature = (items: any[]) => items.map(i => `${returnLineKey(i)}=${Number(i.quantity)}`).sort().join('|')
+  const twin = previous.find(r => r.settlement !== 'ticket' && Array.isArray(r.items) &&
+    Date.now() - new Date(r.created_at).getTime() < 3600_000 && signature(r.items) === signature(clean))
+  if (twin && !confirm(`⚠️ نفس الإرجاع مسجل قبل قليل (${twin.return_number}) بنفس المنتجات والكميات.\nهل هو إرجاع ثان فعلا؟`)) {
+    throw new Error('تم الإلغاء: الإرجاع مسجل من قبل')
+  }
   const actor = await currentActor()
 
   let inserted: any = null

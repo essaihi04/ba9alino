@@ -8,7 +8,8 @@ import PaymentMetaFields from '../components/PaymentMetaFields'
 import { syncReferenceStock } from '../lib/stockMovements'
 import { idbGet, idbSet } from '../lib/offline/idb'
 import { isBrowserOffline, isNetworkError } from '../lib/offline/network'
-import { queueOfflineSale } from '../lib/offline/salesQueue'
+import { getOfflineSales, queueOfflineSale, syncOfflineSales } from '../lib/offline/salesQueue'
+import { getPendingWrites, newId, syncWriteQueue } from '../lib/offline/writeQueue'
 import { isOfflineModeOn } from '../lib/offline/mode'
 import OfflineStatusBadge from '../components/OfflineStatusBadge'
 import { OfflineModeToggle } from '../components/OfflineModeControls'
@@ -188,6 +189,12 @@ interface Invoice {
   remaining_amount: number
   created_at: string
   validated_at?: string
+  /** Envoi déjà commencé : mêmes identifiants si la vente est confirmée à nouveau */
+  sale_try?: { uid: string; pay: string; wrote?: boolean; before?: number; stockBefore?: boolean }
+  /** Total enregistré au moment de l'ouverture (vente changée ailleurs entre-temps ?) */
+  base_total?: number
+  /** Repris de la liste d'attente */
+  held?: boolean
   /** Vente ou commande rouverte pour modification */
   is_edit?: boolean
   enable_tva?: boolean
@@ -252,6 +259,26 @@ const shortLineDate = (d?: string | null) => {
 const linesHaveSeveralDays = (lines?: { added_at?: string | null; deleted?: boolean }[]) =>
   new Set((lines || []).filter(l => !l.deleted && l.added_at).map(l => lineDay(l.added_at))).size > 1
 
+// Le serveur répond vraiment, et les modifications gardées sur l'appareil y sont
+const serverIsReady = async (): Promise<boolean> => {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 8000)
+    try {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/invoices?select=id&limit=1`, {
+        headers: { apikey: key, Authorization: `Bearer ${data.session?.access_token || key}` },
+        signal: ctl.signal,
+        cache: 'no-store',
+      })
+      if (res.status >= 500) return false
+    } finally { clearTimeout(timer) }
+  } catch { return false }
+  if ((await getPendingWrites()).length > 0) await syncWriteQueue()
+  if ((await getOfflineSales()).length > 0) await syncOfflineSales()
+  return (await getPendingWrites()).length === 0
+}
 const isHeldTicket = (inv: any) => inv?.status === 'draft' && !inv?.cash_session_id && !inv?.order_id
 
 type ClientPriceHits = Record<string, Array<{ price: number; date: string | null; invoiceId: string; invoiceNumber: string }>>
@@ -558,6 +585,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           order_number: data.order_number || null,
           status: 'draft' as const,
           is_edit: true,
+          ...(isSavedInvoiceId(data.invoiceId) && !data.order_id && data.total_amount != null ? { base_total: Number(data.total_amount) } : {}),
           lines: invoiceLines,
           subtotal: loadedSubtotal,
           total_amount: loadedTotal,
@@ -854,21 +882,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         .from('payments')
         .select('amount, payment_method, status')
         .eq('cash_session_id', sessionId)
-        .eq('status', 'completed')
+        .in('status', ['completed', 'refunded'])
 
       if (paymentsError) throw paymentsError
+      // Argent rendu au client : il est sorti du tiroir
+      const signed = (p: any) => (p.status === 'refunded' ? -1 : 1) * Number(p.amount || 0)
 
       const totalCash = (paymentsData || [])
         .filter((p: any) => p.payment_method === 'cash')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
+        .reduce((sum: number, p: any) => sum + signed(p), 0)
 
       const totalCard = (paymentsData || [])
         .filter((p: any) => p.payment_method === 'card')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
+        .reduce((sum: number, p: any) => sum + signed(p), 0)
 
       const totalTransfer = (paymentsData || [])
         .filter((p: any) => p.payment_method === 'bank_transfer')
-        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
+        .reduce((sum: number, p: any) => sum + signed(p), 0)
 
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('invoices')
@@ -1766,6 +1796,11 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Convert items from JSON to InvoiceLine format
       const processedData = (data || []).map(invoice => ({
         ...invoice,
+        // Montant vide en base : la caisse s'arrêtait (écran blanc) à la reprise
+        subtotal: Number(invoice.subtotal ?? invoice.total_amount ?? 0),
+        total_amount: Number(invoice.total_amount || 0),
+        paid_amount: Number(invoice.paid_amount || 0),
+        remaining_amount: Number(invoice.remaining_amount ?? (Number(invoice.total_amount || 0) - Number(invoice.paid_amount || 0))),
         lines: (invoice.items || []).map((item: any, index: number) => ({
           id: `line-${index}-${Date.now()}`,
           product_id: item.product_id,
@@ -2657,7 +2692,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
   const resumeInvoice = (invoice: Invoice) => {
     // Set current invoice from on hold invoice
-    setCurrentInvoice(invoice)
+    setCurrentInvoice({ ...invoice, held: true, base_total: undefined })
     setInvoiceNumber(invoice.invoice_number)
     
     // Convert Invoice lines to Cart items
@@ -3272,6 +3307,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     const normalizedMethod = paymentMethod === 'cash' ? 'cash' : paymentMethod === 'check' ? 'check' : 'credit'
 
     const invoiceRow: Record<string, any> = {
+      ...(isSavedInvoiceId(refs.saleId) ? { id: refs.saleId } : {}),
       invoice_number: refs.invoiceNumber,
       order_id: null,
       order_number: null,
@@ -3372,10 +3408,20 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
     setProcessingSale(true)
     // Références fixées AVANT tout envoi : si la connexion coupe en cours de
     // route, la vente mise en attente garde les mêmes numéros (pas de doublon).
+    // Gardées avec le ticket : une vente confirmée à nouveau après une erreur (ou
+    // après la fermeture de l'application) reprend les mêmes.
+    const saleTry = currentInvoice.sale_try || { uid: newId(), pay: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}` }
+    currentInvoice.sale_try = saleTry
+    const keepSaleTry = () => {
+      try {
+        const t = JSON.parse(localStorage.getItem(TICKET_KEY) || 'null')
+        if (t?.invoice) localStorage.setItem(TICKET_KEY, JSON.stringify({ ...t, invoice: { ...t.invoice, sale_try: saleTry } }))
+      } catch {}
+    }
     const offlineRefs = {
-      saleId: (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : `${Date.now()}-${Math.floor(Math.random() * 1e9)}`,
+      saleId: saleTry.uid,
       invoiceNumber: String(currentInvoice.invoice_number || `INV-${Date.now()}`),
-      paymentNumber: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      paymentNumber: saleTry.pay,
     }
     const canQueueOffline = isNewSaleForOffline(currentInvoice)
     // Vente entièrement enregistrée sur le serveur (facture, paiement, stock)
@@ -3394,6 +3440,13 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       return
     }
     try {
+      // Commande ou vente reprise : il faut l'état RÉEL du serveur. « Connecté »
+      // au wifi ne suffit pas : la copie locale répondait à sa place et la vente
+      // était modifiée à partir d'anciennes données.
+      if (!canQueueOffline && !(await serverIsReady())) {
+        alert('⚠️ الخادم لا يجيب الآن. بيع الطلبيات أو تعديل فاتورة سابقة يحتاج إلى الاتصال بالخادم.\nلم يتم تسجيل أي شيء، والتذكرة محفوظة: أعد المحاولة عند رجوع الاتصال.')
+        return
+      }
       // Déterminer le client
       // Client choisi, sinon celui de la commande / facture reprise. Avant :
       // une commande ouverte dans la caisse était vendue à « عميل عام » (la
@@ -3422,6 +3475,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       // Commande déjà facturée (ticket resté ouvert, autre poste, double clic) : on
       // met à jour SA facture. Avant, une deuxième facture était créée et le stock
       // sortait deux fois.
+      let orderIdTaken = false
       if (currentInvoice.order_id && !isSavedInvoiceId(currentInvoice.id)) {
         const { data: orderInvoices, error: orderInvoicesError } = await supabase
           .from('invoices')
@@ -3429,6 +3483,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           .eq('order_id', currentInvoice.order_id)
           .order('created_at', { ascending: false })
         if (orderInvoicesError) throw orderInvoicesError
+        orderIdTaken = (orderInvoices || []).some((inv: any) => inv.id === currentInvoice.order_id)
         const active = (orderInvoices || []).filter((inv: any) => !['cancelled', 'canceled'].includes(String(inv.status || '')))
         const known: any = active.find((inv: any) => inv.cash_session_id) || active[0]
         if (known) {
@@ -3438,6 +3493,16 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
             invoiceNumber = known.invoice_number
             offlineRefs.invoiceNumber = known.invoice_number
           }
+        }
+      }
+      // Envoi précédent arrivé malgré l'erreur affichée : on termine CETTE vente
+      if (saleTry.wrote && !isSavedInvoiceId(currentInvoice.id)) {
+        const { data: sent, error: sentError } = await supabase.from('invoices').select('id, invoice_number').eq('id', saleTry.uid).maybeSingle()
+        if (sentError) throw sentError
+        if (sent) {
+          currentInvoice.id = sent.id
+          invoiceNumber = sent.invoice_number || invoiceNumber
+          offlineRefs.invoiceNumber = invoiceNumber
         }
       }
       const rawInvoiceIdEarly = String(currentInvoice.id || '')
@@ -3475,12 +3540,29 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           : null
       }
       if (isEditingExistingEarly) {
-        const { data: existingRow } = await supabase
+        const { data: existingRow, error: existingRowError } = await supabase
           .from('invoices')
           .select('id, status, order_id, items, total_amount, paid_amount, amount_paid, payment_method, warehouse_id, cash_session_id, employee_id, invoice_date, payments(amount, status, order_id)')
           .eq('id', rawInvoiceIdEarly)
           .maybeSingle()
+        if (existingRowError) throw existingRowError
         existingInvoiceRow = existingRow || null
+        const st = String(existingRow?.status || '')
+        if (!existingRow || ['cancelled', 'canceled'].includes(st)) {
+          alert(existingRow
+            ? '❌ هذه الفاتورة ملغاة، لا يمكن تعديلها أو بيعها من جديد. أنشئ فاتورة جديدة.'
+            : '❌ هذه الفاتورة لم تعد موجودة. لم يتم تسجيل أي شيء.')
+          return
+        }
+        if (!saleTry.wrote) {
+          if (currentInvoice.held && !isHeldTicket(existingRow)) {
+            alert('❌ هذه الفاتورة المنتظرة بيعت من قبل على جهاز آخر. لم يتم تسجيل أي شيء.')
+            return
+          }
+          const nowTotal = Number(existingRow.total_amount || 0)
+          if (currentInvoice.base_total != null && Math.abs(nowTotal - currentInvoice.base_total) > 0.01 &&
+            !confirm(`⚠️ هذه الفاتورة تغيرت على جهاز آخر بعد أن فتحتها.\nالمجموع عند الفتح: ${currentInvoice.base_total.toFixed(2)} MAD\nالمجموع الآن: ${nowTotal.toFixed(2)} MAD\nإذا تابعت، ستعوض نسختك التغييرات الأخرى. هل تريد المتابعة؟`)) return
+        }
         // Déjà payé selon la règle commune (paiements faits ailleurs inclus)
         alreadyPaid = existingRow ? invoicePaid(existingRow) : 0
       }
@@ -3502,6 +3584,15 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         alreadyPaid = Math.max(alreadyPaid, paymentsNet(rows))
       }
 
+      // Nouvel essai après une erreur : la facture était peut-être déjà marquée
+      // payée sans que l'argent soit inscrit. On repart de ce qui était payé avant.
+      if (saleTry.wrote && saleTry.before != null) {
+        const { data: donePay, error: donePayError } = await supabase.from('payments').select('id').eq('payment_number', saleTry.pay).limit(1).maybeSingle()
+        if (donePayError) throw donePayError
+        if (!donePay) alreadyPaid = Math.max(saleTry.before, paymentsNet(existingInvoiceRow?.payments || []))
+      }
+      const paidBefore = alreadyPaid
+
       // Fixer explicitement paid_amount selon le mode de paiement avant de sauvegarder
       const isDebtSale = paymentMethod === 'debt'
       // Facture avec TVA : le montant dû et enregistré est le TTC (avant, le
@@ -3515,6 +3606,14 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       if (ticketHasReturns && alreadyPaid > totalDue + 0.009) {
         alert(`❌ الزبون دفع ${alreadyPaid.toFixed(2)} MAD والمجموع بعد المرتجع ${totalDue.toFixed(2)} MAD.\nسجل البيع بدون سطر المرتجع، ثم استعمل زر « إرجاع » لإرجاع الفرق نقدا أو كرصيد.`)
         return
+      }
+      // Vente baissée sous le montant déjà payé : l'argent rendu doit être inscrit
+      // (avant, il ne l'était nulle part et la caisse ne tombait pas juste)
+      const overpaid = ticketHasReturns ? 0 : Math.round((alreadyPaid - totalDue) * 100) / 100
+      let refundNow = 0
+      if (overpaid > 0.009) {
+        if (confirm(`الزبون دفع ${alreadyPaid.toFixed(2)} MAD والمجموع الجديد ${totalDue.toFixed(2)} MAD.\nهل أرجعت له الفرق ${overpaid.toFixed(2)} MAD نقدا؟ (موافق = يسجل خروج المبلغ من الصندوق)`)) refundNow = overpaid
+        else if (!confirm(`حفظ التعديل بدون تسجيل إرجاع ${overpaid.toFixed(2)} MAD؟`)) return
       }
       const tvaFields = enableTVA
         ? { tax_rate: tvaRate, tax_amount: Math.round((totalDue - totalHT) * 100) / 100 }
@@ -3595,6 +3694,24 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
       let invoice: any = null
       let invoiceError: any = null
+      // La facture créée automatiquement avec une commande (page Commandes) n'est
+      // pas une vente : elle n'a jamais déduit de stock (pas de session de caisse,
+      // commande pas encore livrée). On ne la prend donc pas comme base, sinon la
+      // première vente de la commande déduisait 0 (lignes identiques).
+      // Pareil pour un ticket « en attente » : il n'a encore rien sorti du stock.
+      const deductedBefore = Boolean(existingInvoiceRow) && !isHeldTicket(existingInvoiceRow) && !(
+        currentInvoice.order_id &&
+        !existingInvoiceRow?.cash_session_id &&
+        !orderWasDeliveredBefore
+      )
+      // Nouvel essai : ce que la vente avait sorti du stock AVANT le premier envoi
+      if (saleTry.stockBefore == null) saleTry.stockBefore = deductedBefore
+      saleTry.wrote = true
+      saleTry.before = paidBefore
+      keepSaleTry()
+      // Vente d'une commande : identifiant = celui de la commande. Deux appareils
+      // qui la vendent en même temps ne peuvent pas créer deux factures.
+      const newInvoiceId = currentInvoice.order_id && !orderIdTaken ? String(currentInvoice.order_id) : saleTry.uid
 
       if (isEditingExistingInvoice) {
         const updatePayload = buildInvoiceUpdate(invoiceNumber, true)
@@ -3631,7 +3748,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
       } else {
         const insertRes = await supabase
           .from('invoices')
-          .insert(buildInvoiceInsert(invoiceNumber, true))
+          .insert({ id: newInvoiceId, ...buildInvoiceInsert(invoiceNumber, true) })
           .select()
           .single()
 
@@ -3641,7 +3758,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         if (invoiceError && String(invoiceError?.message || '').toLowerCase().includes('discount')) {
           const retryNoDiscounts = await supabase
             .from('invoices')
-            .insert(buildInvoiceInsert(invoiceNumber, false))
+            .insert({ id: newInvoiceId, ...buildInvoiceInsert(invoiceNumber, false) })
             .select()
             .single()
           invoice = retryNoDiscounts.data
@@ -3649,13 +3766,17 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         }
       }
 
+      if (!isEditingExistingInvoice && invoiceError && String(invoiceError.message || '').includes('_pkey')) {
+        alert('❌ هذا الطلب بيع الآن على جهاز آخر. لم يتم إنشاء فاتورة ثانية. افتح الطلب من جديد للتحقق.')
+        return
+      }
       if (!isEditingExistingInvoice && invoiceError && (invoiceError as any).code === '23505') {
         invoiceNumber = `INV-${Date.now()}-${Math.floor(Math.random() * 1000)}`
         offlineRefs.invoiceNumber = invoiceNumber
 
         const retry = await supabase
           .from('invoices')
-          .insert(buildInvoiceInsert(invoiceNumber, !String(invoiceError?.message || '').toLowerCase().includes('discount')))
+          .insert({ id: newInvoiceId, ...buildInvoiceInsert(invoiceNumber, !String(invoiceError?.message || '').toLowerCase().includes('discount')) })
           .select()
           .single()
 
@@ -3762,6 +3883,23 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
         if (paymentError) throw paymentError
       }
+      if (refundNow > 0 && invoice?.id) {
+        const { error: refundError } = await insertPaymentRow('payments', {
+          invoice_id: invoice.id,
+          client_id: clientId,
+          payment_number: offlineRefs.paymentNumber,
+          amount: refundNow,
+          payment_method: 'cash',
+          payment_date: new Date().toISOString(),
+          status: 'refunded',
+          order_id: currentInvoice.order_id || null,
+          cash_session_id: cashSession.id,
+          collected_by: cashSession.employee_id,
+          notes: `فرق تعديل الفاتورة ${invoiceNumber}`,
+          ...paymentMetaColumns(paymentPayer),
+        })
+        if (refundError) throw refundError
+      }
 
       if (currentInvoice.order_id) {
         const activeLines = currentInvoice.lines?.filter(line => !line.deleted) || []
@@ -3858,16 +3996,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
         return out
       }
 
-      // La facture créée automatiquement avec une commande (page Commandes) n'est
-      // pas une vente : elle n'a jamais déduit de stock (pas de session de caisse,
-      // commande pas encore livrée). On ne la prend donc pas comme base, sinon la
-      // première vente de la commande déduisait 0 (lignes identiques).
-      // Pareil pour un ticket « en attente » : il n'a encore rien sorti du stock.
-      const existingInvoiceDeductedStock = Boolean(existingInvoiceRow) && !isHeldTicket(existingInvoiceRow) && !(
-        currentInvoice.order_id &&
-        !existingInvoiceRow?.cash_session_id &&
-        !orderWasDeliveredBefore
-      )
+      const existingInvoiceDeductedStock = saleTry.stockBefore === true
 
       // Stock unifié : la base retire/rend seulement l'ÉCART entre ce que la
       // facture a déjà sorti du stock et ses lignes actuelles (reprise, ligne
@@ -3894,7 +4023,7 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
           await queueOfflineSale({
             id: offlineRefs.saleId,
             created_at: new Date().toISOString(),
-            invoice: { ...buildInvoiceInsert(invoiceNumber, true) },
+            invoice: { id: invoice.id, ...buildInvoiceInsert(invoiceNumber, true) },
             client_id: clientId || null,
             total: totalForQueue,
             paid: paidForQueue,

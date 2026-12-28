@@ -60,8 +60,15 @@ const notify = () => {
 // Liste en mémoire (rapide) + copie IndexedDB
 let queueMem: QueuedWrite[] | null = null
 let chain: Promise<any> = Promise.resolve()
+// Verrou partagé entre les onglets ; la file est relue à chaque fois (un autre
+// onglet a pu la changer : sans cela il remettait des écritures déjà envoyées)
+const withTabLock = <T,>(name: string, fn: () => Promise<T>): Promise<T> => {
+  const locks = typeof navigator !== 'undefined' ? (navigator as any).locks : null
+  return locks?.request ? locks.request(name, fn) : fn()
+}
 const locked = <T,>(fn: () => Promise<T>): Promise<T> => {
-  const p = chain.then(fn, fn)
+  const run = () => withTabLock('ba9alino-write-queue', () => { queueMem = null; return fn() })
+  const p = chain.then(run, run)
   chain = p.catch(() => {})
   return p
 }
@@ -70,7 +77,8 @@ async function loadQueue(): Promise<QueuedWrite[]> {
   if (queueMem) return queueMem
   const q = await idbGet<QueuedWrite[]>(QUEUE_KEY)
   queueMem = Array.isArray(q) ? q : []
-  if (queueMem.length === 0) {
+  // Copie de secours : seulement si la file a disparu (pas si elle est vide)
+  if (!Array.isArray(q)) {
     try {
       const b = JSON.parse(localStorage.getItem(QUEUE_KEY + '_backup') || '[]')
       if (Array.isArray(b) && b.length) queueMem = b
@@ -82,7 +90,9 @@ async function loadQueue(): Promise<QueuedWrite[]> {
 async function saveQueue(q: QueuedWrite[]) {
   queueMem = q
   await idbSet(QUEUE_KEY, q)
-  try { localStorage.setItem(QUEUE_KEY + '_backup', JSON.stringify(q)) } catch {}
+  try { localStorage.setItem(QUEUE_KEY + '_backup', JSON.stringify(q)) } catch {
+    try { localStorage.removeItem(QUEUE_KEY + '_backup') } catch {} // jamais de copie périmée
+  }
   notify()
 }
 
@@ -339,7 +349,12 @@ export const isWriteSyncRunning = () => syncing
 
 export type WriteSyncResult = { sent: number; failed: number; pending: number; offline: boolean }
 
+// Un seul onglet envoie à la fois
 export async function syncWriteQueue(): Promise<WriteSyncResult> {
+  return withTabLock('ba9alino-write-sync', sendWriteQueue)
+}
+
+async function sendWriteQueue(): Promise<WriteSyncResult> {
   if (syncing) return { sent: 0, failed: 0, pending: (await loadQueue()).length, offline: false }
   syncing = true
   notify()
@@ -351,7 +366,7 @@ export async function syncWriteQueue(): Promise<WriteSyncResult> {
     const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string
 
     while (true) {
-      const q = await loadQueue()
+      const q = await locked(loadQueue)
       const w = q[0]
       if (!w) break
       let res: Response
@@ -370,7 +385,7 @@ export async function syncWriteQueue(): Promise<WriteSyncResult> {
       if (!ok) {
         errText = await res.text().catch(() => '')
         // Ajout déjà arrivé au serveur (renvoi après coupure) : rien à refaire
-        if ((w.method === 'POST' || w.method === 'PUT') && !w.rpc && (res.status === 409 || errText.includes('23505'))) ok = true
+        if ((w.method === 'POST' || w.method === 'PUT') && !w.rpc && res.status === 409 && /_pkey/.test(errText)) ok = true
         // Jeton expiré : on le renouvelle une fois puis on réessaie
         else if (res.status === 401) {
           try {

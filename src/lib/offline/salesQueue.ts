@@ -118,7 +118,12 @@ async function pushSale(sale: OfflineSale) {
 
   // 1. Facture : déjà créée lors d'un envoi précédent ?
   let invoiceId: string | null = null
-  {
+  if (sale.invoice.id) {
+    const { data, error } = await supabase.from('invoices').select('id').eq('id', sale.invoice.id).maybeSingle()
+    if (error) throw error
+    invoiceId = data?.id || null
+  }
+  if (!invoiceId) {
     let q = supabase.from('invoices').select('id').eq('invoice_number', sale.invoice.invoice_number)
     if (sale.invoice.cash_session_id) q = q.eq('cash_session_id', sale.invoice.cash_session_id)
     const { data, error } = await q.limit(1).maybeSingle()
