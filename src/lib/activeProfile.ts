@@ -14,6 +14,15 @@ export const PROFILE_HOME: Record<ActiveProfile, string> = {
   superadmin: '/superadmin',
 }
 
+/**
+ * Espace ouvert par le rôle d'un compte. Seul « admin » ouvre l'espace admin :
+ * tout autre rôle (livreur, magasinier, rôle inconnu...) va dans l'espace employé.
+ */
+export function profileForRole(role: unknown): 'admin' | 'employee' | 'commercial' {
+  const r = String(role || '').trim().toLowerCase()
+  return r === 'admin' || r === 'commercial' ? r : 'employee'
+}
+
 export function setActiveProfile(profile: ActiveProfile) {
   try { localStorage.setItem(KEY, profile) } catch {}
 }

@@ -1,6 +1,6 @@
 import { Navigate } from 'react-router-dom'
 import { useAuthStore } from '../store/auth'
-import { getActiveProfile, PROFILE_HOME, type ActiveProfile } from '../lib/activeProfile'
+import { getActiveProfile, PROFILE_HOME, profileForRole, type ActiveProfile } from '../lib/activeProfile'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -30,16 +30,10 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
   // directement dans l'interface admin sans login. On le renvoie vers SON accueil.
   const profile = getActiveProfile()
   const role = String((user as any)?.user_metadata?.role || '').toLowerCase()
-  const nonAdmin: ActiveProfile | null =
-    profile && profile !== 'admin'
-      ? profile
-      : role === 'commercial'
-        ? 'commercial'
-        : role === 'employee'
-          ? 'employee'
-          : null
-  if (nonAdmin) {
-    return <Navigate to={PROFILE_HOME[nonAdmin]} replace />
+  // Rôle absent (ancienne session) : on garde le profil de l'appareil
+  const space: ActiveProfile = profile && profile !== 'admin' ? profile : role ? profileForRole(role) : 'admin'
+  if (space !== 'admin') {
+    return <Navigate to={PROFILE_HOME[space]} replace />
   }
 
   return <>{children}</>
