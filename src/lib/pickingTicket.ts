@@ -115,26 +115,26 @@ export async function printPickingTicket(
     try { companyInfo = JSON.parse(localStorage.getItem('companyInfo') || '{}') || {} } catch { companyInfo = {} }
     const companyName = companyInfo.company_name_ar || companyInfo.company_name || 'BA9ALINO'
     const now = new Date()
-    const box = '<span style="display:inline-block;width:9px;height:9px;border:1px solid #000;margin-left:4px;vertical-align:middle;"></span>'
+    const box = '<span style="display:inline-block;width:11px;height:11px;border:1px solid #000;margin-left:4px;vertical-align:middle;"></span>'
     const sellers = Array.from(new Set(list.map(d => d.sellerName || '').filter(Boolean)))
 
     const productsOnlyHtml = products.map((p, i) => `
-      <div style="display:flex; align-items:center; gap:4px; border-bottom: 1px dashed #000; padding: 2px 0; font-size: 10px; page-break-inside: avoid;">
+      <div style="display:flex; align-items:center; gap:4px; border-bottom: 1px dashed #000; padding: 2px 0; font-size: 12px; page-break-inside: avoid;">
         ${box}<div style="flex:1;">${i + 1}. ${esc(p.name)}</div>
-        <div style="white-space:nowrap; font-size: 11.5px;">${totalText(p)}</div>
+        <div style="white-space:nowrap; font-size: 13.5px;">${totalText(p)}</div>
       </div>`).join('')
 
     const productsHtml = productsOnly ? productsOnlyHtml : products.map((p, i) => `
       <div style="border-bottom: 1px dashed #000; padding: 2px 0; page-break-inside: avoid;">
-        <div style="display:flex; align-items:flex-start; gap:4px; font-size: 10px;">
+        <div style="display:flex; align-items:flex-start; gap:4px; font-size: 12px;">
           ${box}<div style="flex:1;">${i + 1}. ${esc(p.name)}</div>
         </div>
         ${p.lines.map(l => `
-          <div style="display:flex; justify-content:space-between; align-items:center; font-size: 9px; padding: 2px 0; margin-right: 14px;">
-            <div>${box}${esc(l.client)} <span style="font-size: 9px;">(${esc(l.order)})</span></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size: 10px; padding: 2px 0; margin-right: 16px;">
+            <div>${box}${esc(l.client)} <span style="font-size: 10px;">(${esc(l.order)})</span></div>
             <div style="white-space:nowrap;">${fmt(l.qty)} ${unitLabel(l.unit)}</div>
           </div>`).join('')}
-        <div style="display:flex; justify-content:space-between; font-size: 11px; margin-top: 3px; border-top: 1px solid #000; padding-top: 3px;">
+        <div style="display:flex; justify-content:space-between; font-size: 12.5px; margin-top: 3px; border-top: 1px solid #000; padding-top: 3px;">
           <div>المجموع</div>
           <div>${totalText(p)}</div>
         </div>
@@ -142,11 +142,11 @@ export async function printPickingTicket(
 
     const deliveryHtml = productsOnly ? '' : list.map((d, i) => `
       <div style="border-bottom: 1px dashed #000; padding: 2px 0; page-break-inside: avoid;">
-        <div style="display:flex; justify-content:space-between; font-size: 9.5px;">
+        <div style="display:flex; justify-content:space-between; font-size: 11px;">
           <div>${box}${i + 1}. ${esc(d.clientName)}</div>
           <div style="white-space:nowrap;">${(Number(d.amount) || 0).toFixed(2)} د.م</div>
         </div>
-        <div style="font-size: 9px; margin-right: 14px;">
+        <div style="font-size: 10px; margin-right: 16px;">
           ${esc(d.number)}${d.sellerName ? ` • ${esc(d.sellerName)}` : ''}
           ${d.phone ? `<br/>📞 ${esc(d.phone)}` : ''}
           ${d.address ? `<br/>📍 ${esc(d.address)}` : ''}
@@ -160,31 +160,31 @@ export async function printPickingTicket(
           <style>${TICKET_PAGE_STYLE}</style>
         </head>
         <body>
-          <div style="direction: rtl; font-family: Arial, Tahoma, sans-serif; color: #000; ${TICKET_BOX_STYLE} font-size: 9px; line-height: 1.2; font-weight: bold;">
+          <div style="direction: rtl; font-family: Arial, Tahoma, sans-serif; color: #000; ${TICKET_BOX_STYLE} font-size: 10px; line-height: 1.2; font-weight: 900; -webkit-text-stroke: 0.35px #000;">
             <div style="text-align: center; margin-bottom: 3px;">
-              <div style="font-size: 12px;">${esc(companyName)}</div>
-              <div style="font-size: 11.5px; border: 2px solid #000; padding: 2px; margin-top: 2px;">بون التجميع والتحضير</div>
-              <div style="font-size: 9px; margin-top: 2px;">${now.toLocaleDateString('fr-MA')} ${now.toLocaleTimeString('fr-MA', { hour: '2-digit', minute: '2-digit' })}</div>
+              <div style="font-size: 14px;">${esc(companyName)}</div>
+              <div style="font-size: 13.5px; border: 2px solid #000; padding: 2px; margin-top: 2px;">بون التجميع والتحضير</div>
+              <div style="font-size: 10px; margin-top: 2px;">${now.toLocaleDateString('fr-MA')} ${now.toLocaleTimeString('fr-MA', { hour: '2-digit', minute: '2-digit' })}</div>
             </div>
-            ${productsOnly ? '<div style="border-top: 2px solid #000; margin: 3px 0 0;"></div>' : `<div style="border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 2px 0; margin: 3px 0; font-size: 9px;">
+            ${productsOnly ? '<div style="border-top: 2px solid #000; margin: 3px 0 0;"></div>' : `<div style="border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 2px 0; margin: 3px 0; font-size: 10px;">
               <div style="display:flex; justify-content:space-between;"><div>عدد ${kindLabel}</div><div>${list.length}</div></div>
               <div style="display:flex; justify-content:space-between;"><div>عدد المنتجات</div><div>${products.length}</div></div>
               ${sellers.length ? `<div>الباعة: ${sellers.map(esc).join('، ')}</div>` : ''}
             </div>
 
-            <div style="font-size: 10px; text-align:center; background:#000; color:#fff; padding: 1px 0;">المنتجات مجمّعة</div>`}
+            <div style="font-size: 12px; text-align:center; background:#000; color:#fff; -webkit-text-stroke: 0; padding: 1px 0;">المنتجات مجمّعة</div>`}
             ${productsHtml || '<div style="text-align:center;padding:8px;">لا توجد منتجات</div>'}
 
-            ${productsOnly ? '' : `<div style="border: 2px solid #000; padding: 4px; margin: 4px 0; font-size: 9px;">
-              <div style="text-align:center; font-size: 9.5px;">المجموع العام</div>
+            ${productsOnly ? '' : `<div style="border: 2px solid #000; padding: 4px; margin: 4px 0; font-size: 10px;">
+              <div style="text-align:center; font-size: 11px;">المجموع العام</div>
               ${Array.from(totalsByUnit.entries()).map(([u, q]) => `<div style="display:flex; justify-content:space-between;"><div>${unitLabel(u)}</div><div>${fmt(q)}</div></div>`).join('')}
               <div style="display:flex; justify-content:space-between; border-top:1px solid #000; margin-top:3px; padding-top:3px;"><div>القيمة</div><div>${grandAmount.toFixed(2)} د.م</div></div>
             </div>`}
 
-            ${productsOnly ? '' : `<div style="font-size: 10px; text-align:center; background:#000; color:#fff; padding: 1px 0; margin-top: 5px;">التوصيل حسب الزبون</div>
+            ${productsOnly ? '' : `<div style="font-size: 12px; text-align:center; background:#000; color:#fff; -webkit-text-stroke: 0; padding: 1px 0; margin-top: 5px;">التوصيل حسب الزبون</div>
             ${deliveryHtml}`}
 
-            ${productsOnly ? '' : `<div style="margin-top: 12px; font-size: 9px;">
+            ${productsOnly ? '' : `<div style="margin-top: 12px; font-size: 10px;">
               <div>المحضّر: ......................</div>
               <div style="margin-top: 8px;">الموزّع: ......................</div>
             </div>`}
