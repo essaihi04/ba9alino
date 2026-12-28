@@ -20,15 +20,18 @@ export const useAdminInCommercial = () => {
   return isAdmin && !!userId && getAdminSwitch() === userId
 }
 
-/** Côté admin : choisir le commercial dont on ouvre l'espace. */
-export function OpenCommercialSpace() {
+/** Côté admin : choisir le commercial dont on ouvre l'espace. `labeled` : avec le mot « التجاري » (caisse). */
+export function OpenCommercialSpace({ labeled = false }: { labeled?: boolean }) {
   const isAdmin = useIsAdminAccount()
   const [open, setOpen] = useState(false)
   if (!isAdmin) return null
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title="الدخول إلى فضاء التجاري" className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors text-emerald-600">
-        <ArrowLeftRight size={18} />
+      <button type="button" onClick={() => setOpen(true)} title="الدخول إلى فضاء التجاري" className={labeled
+        ? 'flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1.5 transition-colors'
+        : 'p-1.5 hover:bg-gray-100 rounded-lg transition-colors text-emerald-600'}>
+        <ArrowLeftRight size={labeled ? 14 : 18} />
+        {labeled && <span>التجاري</span>}
       </button>
       {open && <CommercialPicker onClose={() => setOpen(false)} />}
     </>

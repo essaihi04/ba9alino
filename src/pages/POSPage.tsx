@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import QuickLinks from '../components/QuickLinks'
+import { OpenCommercialSpace } from '../components/SpaceSwitch'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ORDER_SOLD, isSoldStatus } from '../lib/orderStatus'
 import { supabase } from '../lib/supabase'
@@ -4670,6 +4671,7 @@ ${stockErr?.message || stockErr}`)
             en cours est sauvegardé automatiquement. */}
         {/* Connexion et ventes en attente d'envoi (caisse hors ligne) */}
         <div className="flex justify-end items-center gap-1 mb-1">
+          {!isEmployeeMode && <OpenCommercialSpace labeled />}
           <OfflineModeToggle />
           <OfflineStatusBadge />
         </div>
