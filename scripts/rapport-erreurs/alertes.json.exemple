@@ -1,0 +1,7 @@
+{
+  "email_vers": "",
+  "smtp_hote": "smtp.gmail.com",
+  "smtp_port": 465,
+  "smtp_utilisateur": "",
+  "smtp_mot_de_passe": ""
+}
