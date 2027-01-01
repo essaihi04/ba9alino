@@ -95,6 +95,7 @@ export default function EmployeeInvoicesPage() {
           )
         `)
         .eq('employee_id', employeeId)
+        .not('status', 'in', '(cancelled,canceled)')
         .order('created_at', { ascending: false })
 
       if (error) throw error

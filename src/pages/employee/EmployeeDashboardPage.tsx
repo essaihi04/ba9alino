@@ -91,6 +91,7 @@ export default function EmployeeDashboardPage() {
         .from('invoices')
         .select('total_amount, paid_amount, employee_id')
         .eq('employee_id', employeeId)
+        .not('status', 'in', '(cancelled,canceled)')
 
       // Clients créés par l'employé pour le calcul du crédit
       const { data: employeeClients } = await supabase

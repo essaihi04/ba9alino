@@ -3,6 +3,7 @@ import { useBackHandler } from '../lib/navigation'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import ReturnFormModal from '../components/ReturnFormModal'
+import DeleteSalesModal from '../components/DeleteSalesModal'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -105,6 +106,13 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   // Ventes cochées (pour le bon de rassemblement)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  // Ventes à supprimer (fenêtre de confirmation)
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null)
+  const askDelete = (ids: string[]) => {
+    const active = ids.filter(id => invoices.some(inv => inv.id === id && inv.payment_status !== 'cancelled'))
+    if (active.length === 0) { alert('هذه المبيعات محذوفة من قبل'); return }
+    setDeleteIds(active)
+  }
   const toggleSelected = (id: string) =>
     setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
   const printSelectedPicking = (productsOnly: boolean) => {
@@ -516,7 +524,7 @@ export default function InvoicesPage() {
   // la page الديون. Avant, une facture annulée non payée gonflait le « reste ».
   const billableInvoices = invoices.filter(isBillableInvoice)
   const stats = {
-    totalInvoices: invoices.length,
+    totalInvoices: invoices.filter(inv => inv.payment_status !== 'cancelled').length,
     totalAmount: billableInvoices.reduce((sum, inv) => sum + (inv.total_amount || 0), 0),
     paidAmount: billableInvoices.reduce((sum, inv) => sum + (inv.paid_amount || 0), 0),
     remainingAmount: billableInvoices.reduce((sum, inv) => sum + (inv.remaining_amount || 0), 0),
@@ -556,7 +564,8 @@ export default function InvoicesPage() {
     const clientDisplayName = invoice.client_name || invoice.clients?.company_name_ar || invoice.clients?.company_name_en || ''
     const matchesSearch = searchMatches(searchTerm, clientDisplayName, invoice.company_name_ar, invoice.invoice_number, (invoice as any).order_number, invoice.employee?.name)
     
-    const matchesStatus = filterStatus === 'all' || (invoice.payment_status || '') === filterStatus
+    // Supprimées : seulement avec le filtre « ملغاة »
+    const matchesStatus = filterStatus === 'all' ? invoice.payment_status !== 'cancelled' : (invoice.payment_status || '') === filterStatus
     const matchesPaymentMethod = filterPaymentMethod === 'all' || (invoice.payment_method || '') === filterPaymentMethod
     const matchesEmployee = filterEmployee === 'all' || (invoice.employee?.id || '') === filterEmployee
     const matchesWarehouse = filterWarehouse === 'all' || (invoice.warehouse?.id || '') === filterWarehouse
@@ -951,6 +960,13 @@ export default function InvoicesPage() {
             بون مفصّل
           </button>
           <button
+            onClick={() => askDelete(selectedIds)}
+            className="bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-red-700"
+          >
+            <Trash2 className="w-4 h-4" />
+            حذف ({selectedIds.length})
+          </button>
+          <button
             onClick={() => setSelectedIds([])}
             className="bg-gray-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-600"
           >
@@ -1101,7 +1117,7 @@ export default function InvoicesPage() {
                         >
                           <Eye size={16} />
                         </button>
-                        {remaining(invoice) > 0 && (
+                        {invoice.payment_status !== 'cancelled' && remaining(invoice) > 0 && (
                           <button
                             onClick={() => {
                               setPaymentInvoice(invoice)
@@ -1590,7 +1606,15 @@ export default function InvoicesPage() {
                     <Undo2 size={16} /> إرجاع
                   </button>
                 )}
-                {panelInvoice && remaining(panelInvoice) > 0 && (
+                {panelInvoice && panelInvoice.payment_status !== 'cancelled' && (
+                  <button
+                    onClick={() => askDelete([panelInvoiceId])}
+                    className="flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <Trash2 size={16} /> حذف
+                  </button>
+                )}
+                {panelInvoice && panelInvoice.payment_status !== 'cancelled' && remaining(panelInvoice) > 0 && (
                   <button
                     onClick={() => {
                       setPaymentInvoice(panelInvoice)
@@ -1610,6 +1634,19 @@ export default function InvoicesPage() {
           />
         )
       })()}
+      {deleteIds && (
+        <DeleteSalesModal
+          ids={deleteIds}
+          onClose={() => setDeleteIds(null)}
+          onDone={(done) => {
+            setDeleteIds(null)
+            setSelectedIds(prev => prev.filter(id => !done.includes(id)))
+            if (panelInvoiceId && done.includes(panelInvoiceId)) setPanelInvoiceId(null)
+            loadInvoices()
+            alert(`✅ تم حذف ${done.length} مبيعات`)
+          }}
+        />
+      )}
       {returnInvoiceId && (
         <ReturnFormModal
           invoiceId={returnInvoiceId}

@@ -61,7 +61,7 @@ export async function orderStatusBlock(orderId: string, nextStatus: string): Pro
   if (isSoldStatus(nextStatus)) return null
   if (nextStatus === 'cancelled') {
     if (await isFullyReturned(sale.id)) return null
-    return `هذا الطلب تم بيعه (${sale.invoice_number}).\nلإلغائه، قم أولا بإرجاع كل المنتجات من صفحة المبيعات (زر إرجاع) حتى يرجع المخزون ويصحح الدين، ثم ألغ الطلب.`
+    return `هذا الطلب تم بيعه (${sale.invoice_number}).\nلإلغائه، احذف الفاتورة من صفحة المبيعات (حدد الفاتورة ثم « حذف ») مع اختيار « إلغاء الطلب أيضا »: يرجع المخزون ويصحح الدين.`
   }
   return `هذا الطلب تم بيعه (${sale.invoice_number}).\nالحالات الممكنة: «${ORDER_SOLD_LABEL}» أو «تم التسليم».`
 }

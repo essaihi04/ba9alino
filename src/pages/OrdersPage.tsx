@@ -1900,6 +1900,8 @@ export default function OrdersPage() {
       .from('invoices')
       .select('id, invoice_number, order_id, order_number, paid_amount, total_amount, created_at')
       .eq('order_id', order.id)
+      // Vente supprimée : la commande peut être vendue de nouveau
+      .not('status', 'in', '(cancelled,canceled)')
       .order('created_at', { ascending: false })
       .limit(1)
 
@@ -1917,6 +1919,7 @@ export default function OrdersPage() {
       .select('id, invoice_number, order_id, order_number, paid_amount, total_amount, created_at')
       .eq('order_number', order.order_number)
       .is('order_id', null)
+      .not('status', 'in', '(cancelled,canceled)')
       .order('created_at', { ascending: false })
       .limit(1)
 
