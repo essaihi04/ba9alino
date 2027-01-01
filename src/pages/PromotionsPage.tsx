@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase'
 import { useLiveSync } from '../lib/useLiveSync'
 import SubmitButton from '../components/SubmitButton'
 import { normalizeSearch, searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { promotionsSpec } from '../lib/deleteRecords'
 
 interface Promotion {
   id: string
@@ -165,6 +167,8 @@ export default function PromotionsPage() {
   const filteredPromotions = promotions.filter((promo) =>
     searchMatches(searchTerm, promo.title, (promo as any).description)
   )
+  const sel = useSelection(filteredPromotions.map(x => x.id))
+  const del = useBulkDelete(promotionsSpec, () => { sel.clear(); fetchPromotions() })
 
   // Produits filtres pour la grille de la fenetre d'ajout de promotion
   const modalProducts = useMemo(() => {
@@ -326,18 +330,6 @@ export default function PromotionsPage() {
     }
   }
 
-  const handleDeletePromotion = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا العرض؟')) return
-    try {
-      const { error } = await supabase.from('promotions').delete().eq('id', id)
-      if (error) throw error
-      fetchPromotions()
-    } catch (error) {
-      console.error('Error deleting promotion:', error)
-      alert('حدث خطأ أثناء حذف العرض')
-    }
-  }
-
   const renderScope = (promo: Promotion) => {
     if (promo.scope === 'global') return 'عرض عام'
     const name = promo.product_id ? productMap.get(promo.product_id) : ''
@@ -381,6 +373,8 @@ export default function PromotionsPage() {
         </div>
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-gray-500">جاري التحميل...</div>
@@ -391,6 +385,7 @@ export default function PromotionsPage() {
             <table className="phone-cards w-full">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200">
+                  <th className="py-4 px-3 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">العرض</th>
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">النطاق</th>
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">الشرط</th>
@@ -402,6 +397,7 @@ export default function PromotionsPage() {
               <tbody>
                 {filteredPromotions.map((promo) => (
                   <tr key={promo.id} className="border-b border-gray-100 hover:bg-gray-50">
+                    <td className="py-4 px-3 text-center"><SelectBox checked={sel.has(promo.id)} onChange={() => sel.toggle(promo.id)} /></td>
                     <td className="py-4 px-6 text-gray-800 font-medium">{promo.title}</td>
                     <td className="py-4 px-6 text-gray-600">{renderScope(promo)}</td>
                     <td className="py-4 px-6 text-gray-600">
@@ -422,7 +418,7 @@ export default function PromotionsPage() {
                           <Edit2 size={18} />
                         </button>
                         <button
-                          onClick={() => handleDeletePromotion(promo.id)}
+                          onClick={() => del.ask([promo.id])}
                           className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"
                         >
                           <Trash2 size={18} />
@@ -814,6 +810,7 @@ export default function PromotionsPage() {
           </div>
         </div>
       )}
+      {del.modal}
     </div>
   )
 }

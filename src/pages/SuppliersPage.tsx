@@ -8,6 +8,8 @@ import SubmitButton from '../components/SubmitButton'
 import { parsePurchaseConfig, type DiscountTier, type SupplierPurchaseConfig } from '../utils/purchaseDiscount'
 import { searchMatches } from '../utils/searchNormalize'
 import GlobalPaymentModal from '../components/GlobalPaymentModal'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { suppliersSpec } from '../lib/deleteRecords'
 import PaymentHistory, { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
 
 interface Supplier {
@@ -43,7 +45,7 @@ export default function SuppliersPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
-  const [filterStatus, setFilterStatus] = usePageState<'all' | 'active' | 'inactive'>('filterStatus', 'all')
+  const [filterStatus, setFilterStatus] = usePageState<'all' | 'active' | 'inactive'>('filterStatus', 'active')
   const [showDetailsModal, setShowDetailsModal] = useState(false)
   const [showFormModal, setShowFormModal] = useState(false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
@@ -154,25 +156,6 @@ export default function SuppliersPage() {
     }
   }
 
-  const handleDelete = async (supplier: Supplier) => {
-    if (!confirm(`Êtes-vous sûr de vouloir supprimer le fournisseur ${supplier.name_ar}?`)) {
-      return
-    }
-
-    try {
-      const { error } = await supabase
-        .from('suppliers')
-        .delete()
-        .eq('id', supplier.id)
-
-      if (error) throw error
-      fetchSuppliers()
-    } catch (error) {
-      console.error('Error deleting supplier:', error)
-      alert('Erreur lors de la suppression du fournisseur')
-    }
-  }
-
   const resetForm = () => {
     setFormData({
       name_ar: '',
@@ -262,6 +245,8 @@ export default function SuppliersPage() {
 
     return filtered
   }, [suppliers, searchTerm, filterStatus])
+  const sel = useSelection(filteredSuppliers.map(x => x.id))
+  const del = useBulkDelete(suppliersSpec, () => { sel.clear(); fetchSuppliers(true) })
 
   const stats = useMemo(() => {
     const total = suppliers.length
@@ -346,7 +331,7 @@ export default function SuppliersPage() {
           <button
             onClick={() => {
               setSearchTerm('')
-              setFilterStatus('all')
+              setFilterStatus('active')
             }}
             className="px-4 py-2 border rounded-lg hover:bg-gray-50"
           >
@@ -355,12 +340,15 @@ export default function SuppliersPage() {
         </div>
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       {/* Suppliers Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="phone-cards w-full">
             <thead className="bg-gray-50 border-b">
               <tr>
+                <th className="px-3 py-3 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">اسم المورد</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">شخص الاتصال</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">معلومات الاتصال</th>
@@ -372,13 +360,13 @@ export default function SuppliersPage() {
             <tbody className="divide-y">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center">
+                  <td colSpan={7} className="px-4 py-8 text-center">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
                   </td>
                 </tr>
               ) : filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
                     لا يوجد موردون
                   </td>
                 </tr>
@@ -386,6 +374,7 @@ export default function SuppliersPage() {
                 filteredSuppliers.map((supplier) => (
                   <Fragment key={supplier.id}>
                   <tr className="hover:bg-gray-50">
+                    <td className="px-3 py-4 text-center"><SelectBox checked={sel.has(supplier.id)} onChange={() => sel.toggle(supplier.id)} /></td>
                     <td className="px-4 py-4">
                       <div>
                         <p className="font-medium">{supplier.name_ar}</p>
@@ -454,7 +443,7 @@ export default function SuppliersPage() {
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDelete(supplier)}
+                          onClick={() => del.ask([supplier.id])}
                           className="text-red-600 hover:text-red-800"
                           title="حذف"
                         >
@@ -468,7 +457,7 @@ export default function SuppliersPage() {
                     </td>
                   </tr>
                   {historySupplierId === supplier.id && (
-                    <PaymentHistoryRow colSpan={6} kind="supplier" id={supplier.id} />
+                    <PaymentHistoryRow colSpan={7} kind="supplier" id={supplier.id} />
                   )}
                   </Fragment>
                 ))
@@ -798,6 +787,7 @@ export default function SuppliersPage() {
       )}
 
       {inputPad.Modal}
+      {del.modal}
     </div>
   )
 }

@@ -54,6 +54,7 @@ async function findUniqueClientIdByName(name: string): Promise<{ id: string | nu
     .from('clients')
     .select('id')
     .eq('company_name_ar', name.trim())
+    .or('is_active.is.null,is_active.eq.true')
     .limit(2)
   if (error) throw error
   const rows = data || []

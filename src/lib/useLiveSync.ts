@@ -7,6 +7,7 @@
 // se comporte comme avant.
 import { useEffect, useRef } from 'react'
 import { supabase } from './supabase'
+import { PAYMENT_DELETED_EVENT } from './paymentMeta'
 
 export type LiveTable =
   | 'orders' | 'invoices' | 'payments' | 'returns' | 'clients' | 'purchases' | 'purchase_payments'
@@ -78,6 +79,7 @@ export function useLiveSync(
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onVisible)
     window.addEventListener('online', onVisible)
+    window.addEventListener(PAYMENT_DELETED_EVENT, onVisible)
     const interval = setInterval(check, intervalMs)
     check()
     return () => {
@@ -91,6 +93,7 @@ export function useLiveSync(
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
       window.removeEventListener('online', onVisible)
+      window.removeEventListener(PAYMENT_DELETED_EVENT, onVisible)
     }
   }, [tablesKey, intervalMs, cacheName])
 }

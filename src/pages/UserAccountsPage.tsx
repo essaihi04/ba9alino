@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
 import EmployeeAccountModal from '../components/EmployeeAccountModal'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { accountsSpec, usersSpec } from '../lib/deleteRecords'
 
 interface UserAccount {
   id: string
@@ -119,22 +121,6 @@ export default function UserAccountsPage() {
       alert('Erreur: ' + (e?.message || 'failed'))
     } finally {
       setCreatingVirtual(false)
-    }
-  }
-
-  const deleteVirtualAccount = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا الحساب؟')) return
-    try {
-      const { data, error } = await supabase.rpc('virtual_delete_account', { p_admin_password: ADMIN_PASSWORD, p_id: id })
-      if (error) throw error
-      const ok = Boolean((data as any)?.success)
-      if (!ok) {
-        alert('Erreur: ' + String((data as any)?.error || 'failed'))
-        return
-      }
-      await fetchVirtualAccounts()
-    } catch (e: any) {
-      alert('Erreur: ' + (e?.message || 'failed'))
     }
   }
 
@@ -302,28 +288,6 @@ export default function UserAccountsPage() {
     }
   }
 
-  const handleDeleteUser = async (userId: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا المستخدم؟')) {
-      try {
-        // Delete from user_accounts first
-        const { error } = await supabase
-          .from('user_accounts')
-          .delete()
-          .eq('id', userId)
-        
-        if (error) throw error
-        
-        // Note: The auth user will remain but won't be able to access the app
-        // In a production environment, you might want to implement a proper user deletion flow
-        alert('تم حذف حساب المستخدم. قد يبقى المستخدم في نظام المصادقة.')
-        fetchUsers()
-      } catch (error) {
-        console.error('Error deleting user:', error)
-        alert('Erreur lors de la suppression de l\'utilisateur')
-      }
-    }
-  }
-
   const handleEdit = (user: UserAccount) => {
     setFormData({
       username: user.username,
@@ -388,6 +352,10 @@ export default function UserAccountsPage() {
   const filteredUsers = users.filter(user =>
     searchMatches(searchTerm, user.username, user.email, user.full_name, (user as any).role)
   )
+  const sel = useSelection(filteredUsers.map(x => x.id))
+  const del = useBulkDelete(usersSpec, () => { sel.clear(); fetchUsers() })
+  const accountSel = useSelection(virtualAccounts.map(a => a.id))
+  const accountDel = useBulkDelete(accountsSpec, () => { accountSel.clear(); fetchVirtualAccounts() })
 
   return (
     <div className="space-y-6" dir="rtl">
@@ -480,6 +448,8 @@ export default function UserAccountsPage() {
           </div>
         </form>
 
+        <SelectionBar sel={accountSel} onDelete={accountDel.ask} />
+
         {virtualAccounts.length === 0 ? (
           <div className="text-gray-500 text-sm">لا توجد حسابات بسيطة بعد</div>
         ) : (
@@ -487,6 +457,7 @@ export default function UserAccountsPage() {
             <table className="phone-cards w-full">
               <thead className="bg-gray-50 border-b">
                 <tr>
+                  <th className="px-3 py-3 text-center"><SelectBox checked={accountSel.all} onChange={accountSel.toggleAll} title="تحديد الكل" /></th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">الاسم</th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">الدور</th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">الموظف المرتبط</th>
@@ -496,6 +467,7 @@ export default function UserAccountsPage() {
               <tbody className="divide-y">
                 {virtualAccounts.map((a) => (
                   <tr key={a.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-3 text-center"><SelectBox checked={accountSel.has(a.id)} onChange={() => accountSel.toggle(a.id)} /></td>
                     <td className="px-4 py-3 text-sm text-gray-900">{a.name}</td>
                     <td className="px-4 py-3 text-sm">
                       <span className={`inline-flex px-2 py-1 text-xs rounded-full ${a.role === 'commercial' ? 'bg-blue-100 text-blue-800' : 'bg-green-100 text-green-800'}`}>
@@ -519,7 +491,7 @@ export default function UserAccountsPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => deleteVirtualAccount(a.id)}
+                        onClick={() => accountDel.ask([a.id])}
                         className="text-red-600 hover:text-red-800"
                         title="حذف"
                       >
@@ -533,6 +505,8 @@ export default function UserAccountsPage() {
           </div>
         )}
       </div>
+
+      <SelectionBar sel={sel} onDelete={del.ask} />
 
       {/* Users Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
@@ -551,6 +525,7 @@ export default function UserAccountsPage() {
             <table className="w-full">
               <thead className="bg-gray-50 border-b">
                 <tr>
+                  <th className="px-3 py-3 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                     المستخدم
                   </th>
@@ -574,6 +549,7 @@ export default function UserAccountsPage() {
               <tbody className="bg-white divide-y divide-gray-200">
                 {filteredUsers.map((user) => (
                   <tr key={user.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-4 text-center"><SelectBox checked={sel.has(user.id)} onChange={() => sel.toggle(user.id)} /></td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center">
                         <div className="flex-shrink-0 h-10 w-10 bg-indigo-100 rounded-full flex items-center justify-center">
@@ -614,7 +590,7 @@ export default function UserAccountsPage() {
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDeleteUser(user.id)}
+                          onClick={() => del.ask([user.id])}
                           className="text-red-600 hover:text-red-800"
                           title="حذف"
                         >
@@ -784,6 +760,8 @@ export default function UserAccountsPage() {
           onClose={() => { setAccountFor(null); fetchVirtualAccounts() }}
         />
       )}
+      {del.modal}
+      {accountDel.modal}
     </div>
   )
 }

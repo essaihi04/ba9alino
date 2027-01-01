@@ -2869,6 +2869,7 @@ ${stockErr?.message || stockErr}
                         <div className="absolute z-20 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-60 overflow-y-auto">
                           {suppliers
                             .filter((s) => {
+                              if ((s as any).is_active === false && s.id !== purchaseForm.supplier_id) return false
                               const q = normalizeSearch(supplierSearch)
                               if (!q) return true
                               return searchMatches(q, s.name_ar, s.name_en, (s as any).phone, (s as any).contact_person)

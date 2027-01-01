@@ -49,7 +49,7 @@ async function soldStockLines(items: any[], warehouseId: string | null) {
   return out
 }
 
-interface SaleContext {
+export interface SaleContext {
   inv: any
   order: any | null
   /** Dernière vente de sa commande : la commande suit la suppression */
@@ -64,7 +64,7 @@ interface SaleContext {
   soldElsewhere: boolean
 }
 
-async function loadSale(invoiceId: string): Promise<SaleContext> {
+export async function loadSale(invoiceId: string): Promise<SaleContext> {
   const payCols = 'id, amount, status, order_id, invoice_id, payment_source'
   const { data: inv, error } = await supabase
     .from('invoices')
@@ -101,7 +101,7 @@ async function loadSale(invoiceId: string): Promise<SaleContext> {
   return { inv: row, order, ownsOrder, payments, foreignIds: foreign.map(p => String(p.id)), siblingIds, soldElsewhere }
 }
 
-const withTrace = (notes: any, actorName: string, reason: string) =>
+export const withTrace = (notes: any, actorName: string, reason: string) =>
   [notes, `[حذف ${new Date().toLocaleString('fr-FR')} - ${actorName}]${reason ? ` ${reason}` : ''}`].filter(Boolean).join('\n')
 
 // Argent vraiment encaissé : sans la part « retour » (pas un encaissement),

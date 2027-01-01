@@ -10,6 +10,8 @@ import GlobalPaymentModal from '../components/GlobalPaymentModal'
 import ClientPlaceFields, { ClientPlaceModal, EMPTY_CLIENT_PLACE, clientPlaceOf, hasPosition, mapsUrlOf, type ClientPlace } from '../components/ClientPlaceFields'
 import { getCategoryLabelArabic } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { clientsSpec, isActiveRow, restoreRow } from '../lib/deleteRecords'
 
 interface Client {
   id: string
@@ -24,6 +26,7 @@ interface Client {
   gps_lat?: number | null
   gps_lng?: number | null
   shop_photo_url?: string | null
+  is_active?: boolean | null
 }
 
 const samePlace = (a: ClientPlace, b: ClientPlace) => a.gps_lat === b.gps_lat && a.gps_lng === b.gps_lng && a.shop_photo_url === b.shop_photo_url
@@ -35,6 +38,7 @@ export default function ClientsPage() {
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [showModal, setShowModal] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [placeClient, setPlaceClient] = useState<Client | null>(null)
   const [place, setPlace] = useState<ClientPlace>(EMPTY_CLIENT_PLACE)
   const [placeBusy, setPlaceBusy] = useState(false)
@@ -138,25 +142,22 @@ export default function ClientsPage() {
     setShowModal(true)
   }
 
-  const handleDeleteClient = async (clientId: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا الزبون؟')) {
-      try {
-        const { error } = await supabase
-          .from('clients')
-          .delete()
-          .eq('id', clientId)
-        
-        if (error) throw error
-        fetchClients()
-      } catch (error) {
-        console.error('Error deleting client:', error)
-      }
-    }
-  }
-
+  const deletedCount = clients.filter(c => !isActiveRow(c)).length
   const filteredClients = clients.filter(client =>
+    isActiveRow(client) !== (showDeleted && deletedCount > 0) &&
     searchMatches(searchTerm, client.company_name_ar, client.company_name_en, (client as any).contact_person_name, (client as any).contact_person_phone, (client as any).address, (client as any).city, (client as any).ice)
   )
+
+  const sel = useSelection(filteredClients.map(x => x.id))
+  const del = useBulkDelete(clientsSpec, () => { sel.clear(); fetchClients(true) })
+  const restoreClient = async (client: Client) => {
+    try {
+      await restoreRow('clients', client.id)
+      await fetchClients(true)
+    } catch (e: any) {
+      alert(`تعذر الاسترجاع : ${e?.message || ''}`)
+    }
+  }
 
   const getCategoryColor = (category: string) => {
     const colors: Record<string, string> = {
@@ -200,6 +201,13 @@ export default function ClientsPage() {
         </div>
       </div>
 
+      {deletedCount > 0 && (
+        <button type="button" onClick={() => setShowDeleted(v => !v)} className="bg-white border border-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-50 font-bold">
+          {showDeleted ? 'الرجوع إلى الزبناء' : `الزبناء المحذوفون (${deletedCount})`}
+        </button>
+      )}
+      {!showDeleted && <SelectionBar sel={sel} onDelete={del.ask} />}
+
       {/* Clients Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         {loading ? (
@@ -212,6 +220,7 @@ export default function ClientsPage() {
             <table className="phone-cards w-full">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200">
+                  <th className="py-4 px-3 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">اسم الشركة</th>
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">جهة الاتصال</th>
                   <th className="text-right py-4 px-6 font-semibold text-gray-700">البريد الإلكتروني</th>
@@ -224,6 +233,7 @@ export default function ClientsPage() {
               <tbody>
                 {filteredClients.map((client) => (
                   <tr key={client.id} className="border-b border-gray-100 hover:bg-gray-50 transition">
+                    <td className="py-4 px-3 text-center"><SelectBox checked={sel.has(client.id)} onChange={() => sel.toggle(client.id)} /></td>
                     <td className="py-4 px-6 text-gray-800 font-medium">
                       <div className="flex items-center gap-2">
                         {client.shop_photo_url && (
@@ -245,7 +255,7 @@ export default function ClientsPage() {
                       </span>
                     </td>
                     <td className="py-4 px-6">
-                      <div className="flex items-center space-x-3">
+                      <div className="flex flex-wrap items-center gap-1">
                         <button className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition">
                           <Eye size={18} />
                         </button>
@@ -272,12 +282,18 @@ export default function ClientsPage() {
                         >
                           <Edit2 size={18} />
                         </button>
-                        <button 
-                          onClick={() => handleDeleteClient(client.id)}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                        {isActiveRow(client) ? (
+                          <button
+                            type="button"
+                            title="حذف"
+                            onClick={() => del.ask([client.id])}
+                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => restoreClient(client)} className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-bold">استرجاع</button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -460,6 +476,7 @@ export default function ClientsPage() {
         </div>
       )}
       {inputPad.Modal}
+      {del.modal}
     </div>
   )
 }

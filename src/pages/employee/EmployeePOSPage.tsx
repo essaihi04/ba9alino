@@ -52,7 +52,7 @@ export default function EmployeePOSPage() {
     try {
       const [productsRes, clientsRes] = await Promise.all([
         supabase.from('products').select('id, sku, name_ar, price').eq('is_active', true).order('name_ar'),
-        supabase.from('clients').select('id, company_name_ar').order('company_name_ar')
+        supabase.from('clients').select('id, company_name_ar').or('is_active.is.null,is_active.eq.true').order('company_name_ar')
       ])
 
       if (productsRes.error) throw productsRes.error

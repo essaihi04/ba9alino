@@ -4,6 +4,8 @@ import { Search, Eye, Edit2, Trash2, Plus, Copy, Check } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { couponsSpec } from '../lib/deleteRecords'
 
 interface Coupon {
   id: string
@@ -138,22 +140,6 @@ export default function CouponsPage() {
     }
   }
 
-  const handleDeleteCoupon = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا الكوبون؟')) return
-    
-    try {
-      const { error } = await supabase
-        .from('coupons')
-        .delete()
-        .eq('id', id)
-      
-      if (error) throw error
-      fetchCoupons()
-    } catch (error) {
-      console.error('Error deleting coupon:', error)
-    }
-  }
-
   const copyToClipboard = (code: string) => {
     navigator.clipboard.writeText(code)
     setCopiedCode(code)
@@ -163,6 +149,8 @@ export default function CouponsPage() {
   const filteredCoupons = coupons.filter(coupon =>
     searchMatches(searchTerm, coupon.code, coupon.description_ar)
   )
+  const sel = useSelection(filteredCoupons.map(x => x.id))
+  const del = useBulkDelete(couponsSpec, () => { sel.clear(); fetchCoupons() })
 
   const getDiscountDisplay = (coupon: Coupon) => {
     if (coupon.discount_type === 'percentage') {
@@ -210,6 +198,8 @@ export default function CouponsPage() {
         </div>
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       {/* Coupons Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {loading ? (
@@ -232,7 +222,8 @@ export default function CouponsPage() {
               }`}
             >
               {/* Code */}
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <SelectBox checked={sel.has(coupon.id)} onChange={() => sel.toggle(coupon.id)} />
                 <div className="flex-1">
                   <p className="text-sm text-gray-600">رمز الكوبون</p>
                   <p className="text-lg font-bold text-gray-800">{coupon.code}</p>
@@ -318,7 +309,7 @@ export default function CouponsPage() {
                   <Edit2 size={18} />
                 </button>
                 <button
-                  onClick={() => handleDeleteCoupon(coupon.id)}
+                  onClick={() => del.ask([coupon.id])}
                   className="flex-1 p-2 text-red-600 hover:bg-red-50 rounded-lg transition"
                 >
                   <Trash2 size={18} />
@@ -492,6 +483,7 @@ export default function CouponsPage() {
           </div>
         </div>
       )}
+      {del.modal}
     </div>
   )
 }

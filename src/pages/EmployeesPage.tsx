@@ -9,6 +9,8 @@ import { accountErrorText, accountRoleFor, createEmployeeAccount, loginFromPhone
 import EmployeeTransportModal, { type TransportExpense } from '../components/EmployeeTransportModal'
 import { getCategoryLabelArabic, getTierShortLabel } from '../utils/categoryLabels'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { employeesSpec } from '../lib/deleteRecords'
 
 interface Employee {
   id: string
@@ -68,7 +70,7 @@ export default function EmployeesPage() {
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [filterRole, setFilterRole] = usePageState<string>('filterRole', 'all')
-  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'all')
+  const [filterStatus, setFilterStatus] = usePageState<string>('filterStatus', 'active')
   const [selectedMonth, setSelectedMonth] = usePageState('selectedMonth', () => new Date().toISOString().slice(0, 7))
   const [includeRepaymentsInNetSalary, setIncludeRepaymentsInNetSalary] = useState(true)
   const [showAddModal, setShowAddModal] = useState(false)
@@ -239,6 +241,8 @@ export default function EmployeesPage() {
 
     return filtered
   }, [employees, searchTerm, filterRole, filterStatus])
+  const sel = useSelection(filteredEmployees.map(x => x.id))
+  const del = useBulkDelete(employeesSpec, () => { sel.clear(); loadEmployees() })
 
   const stats = useMemo(() => {
     const total = employees.length
@@ -390,48 +394,6 @@ export default function EmployeesPage() {
     }
   }
 
-  const handleDelete = async (employee: Employee) => {
-    if (!confirm(`هل تريد حذف الموظف: ${employee.name}?`)) {
-      return
-    }
-
-    try {
-      const { count: paymentsCount, error: paymentsError } = await supabase
-        .from('payments')
-        .select('id', { count: 'exact', head: true })
-        .eq('collected_by', employee.id)
-
-      if (paymentsError) throw paymentsError
-
-      if ((paymentsCount || 0) > 0) {
-        const deactivate = confirm('لا يمكن حذف هذا الموظف لأنه مرتبط بمدفوعات سابقة. هل تريد تعطيل حسابه بدل الحذف؟')
-        if (deactivate) {
-          const { error: deactivateError } = await supabase
-            .from('employees')
-            .update({ status: 'inactive', updated_at: new Date().toISOString() })
-            .eq('id', employee.id)
-
-          if (deactivateError) throw deactivateError
-          await loadEmployees()
-          alert('✅ تم تعطيل الموظف بسبب وجود مدفوعات مرتبطة به')
-        }
-        return
-      }
-
-      const { error } = await supabase
-        .from('employees')
-        .delete()
-        .eq('id', employee.id)
-
-      if (error) throw error
-      await loadEmployees()
-      alert('✅ تم حذف الموظف بنجاح')
-    } catch (error) {
-      console.error('Error deleting employee:', error)
-      alert('❌ حدث خطأ أثناء حذف الموظف')
-    }
-  }
-
   const handleEdit = (employee: Employee) => {
     setEditingEmployee(employee)
     setFormData({
@@ -577,7 +539,7 @@ export default function EmployeesPage() {
             onClick={() => {
               setSearchTerm('')
               setFilterRole('all')
-              setFilterStatus('all')
+              setFilterStatus('active')
             }}
             className="px-4 py-2 border rounded-lg hover:bg-gray-50"
           >
@@ -645,12 +607,15 @@ export default function EmployeesPage() {
         </div>
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       {/* Employees Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="phone-cards w-full">
             <thead className="bg-gray-50 border-b">
               <tr>
+                <th className="px-3 py-3 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الاسم</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الهاتف</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الدور</th>
@@ -665,13 +630,14 @@ export default function EmployeesPage() {
             <tbody className="divide-y">
               {filteredEmployees.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan={10} className="px-4 py-8 text-center text-gray-500">
                     لا يوجد موظفين
                   </td>
                 </tr>
               ) : (
                 filteredEmployees.map((employee) => (
                   <tr key={employee.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-4 text-center"><SelectBox checked={sel.has(employee.id)} onChange={() => sel.toggle(employee.id)} /></td>
                     <td className="px-4 py-4">
                       <p className="font-medium">{employee.name}</p>
                     </td>
@@ -762,7 +728,7 @@ export default function EmployeesPage() {
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDelete(employee)}
+                          onClick={() => del.ask([employee.id])}
                           className="text-red-600 hover:text-red-800"
                           title="حذف"
                         >
@@ -1121,6 +1087,7 @@ export default function EmployeesPage() {
         />
       )}
       {inputPad.Modal}
+      {del.modal}
     </div>
   )
 }

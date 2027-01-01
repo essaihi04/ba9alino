@@ -6,6 +6,8 @@ import { useLiveSync } from '../lib/useLiveSync'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { expensesSpec } from '../lib/deleteRecords'
 
 interface Employee {
   id: string
@@ -145,6 +147,8 @@ export default function ExpensesPage() {
 
     return filtered
   }, [expenses, searchTerm, filterCategory])
+  const sel = useSelection(filteredExpenses.map(x => x.id))
+  const del = useBulkDelete(expensesSpec, () => { sel.clear(); loadExpenses(true) })
 
   const stats = useMemo(() => {
     const totalExpenses = filteredExpenses.reduce((sum, e) => sum + (e.amount || 0), 0)
@@ -222,35 +226,6 @@ export default function ExpensesPage() {
       alert('❌ حدث خطأ أثناء حفظ المصروف')
     } finally {
       setSaving(false)
-    }
-  }
-
-  const handleDelete = async (expense: Expense) => {
-    if (!confirm(`هل تريد حذف المصروف: ${expense.description}?`)) {
-      return
-    }
-
-    try {
-      if (expense.source === 'salary_payment' && expense.transaction_id) {
-        const { error } = await supabase
-          .from('employee_transactions')
-          .delete()
-          .eq('id', expense.transaction_id)
-
-        if (error) throw error
-      } else {
-        const { error } = await supabase
-          .from('expenses')
-          .delete()
-          .eq('id', expense.id)
-
-        if (error) throw error
-      }
-      await loadExpenses()
-      alert('✅ تم حذف المصروف بنجاح')
-    } catch (error) {
-      console.error('Error deleting expense:', error)
-      alert('❌ حدث خطأ أثناء حذف المصروف')
     }
   }
 
@@ -389,12 +364,15 @@ export default function ExpensesPage() {
         </div>
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       {/* Expenses Table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="phone-cards w-full">
             <thead className="bg-gray-50 border-b">
               <tr>
+                <th className="px-3 py-3 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">التاريخ</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الفئة</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الوصف</th>
@@ -406,13 +384,14 @@ export default function ExpensesPage() {
             <tbody className="divide-y">
               {filteredExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
                     لا توجد مصروفات
                   </td>
                 </tr>
               ) : (
                 filteredExpenses.map((expense) => (
                   <tr key={expense.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-4 text-center"><SelectBox checked={sel.has(expense.id)} onChange={() => sel.toggle(expense.id)} /></td>
                     <td className="px-4 py-4">
                       <span className="font-medium">
                         {new Date(expense.date).toLocaleDateString('ar-DZ')}
@@ -446,7 +425,7 @@ export default function ExpensesPage() {
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDelete(expense)}
+                          onClick={() => del.ask([expense.id])}
                           className="text-red-600 hover:text-red-800"
                           title="حذف"
                         >
@@ -566,6 +545,7 @@ export default function ExpensesPage() {
         </div>
       )}
       {inputPad.Modal}
+      {del.modal}
     </div>
   )
 }

@@ -4,6 +4,8 @@ import { Search, Plus, Package, TrendingUp, Edit2, Trash2, X } from 'lucide-reac
 import { supabase } from '../lib/supabase'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { isActiveRow, restoreRow, warehousesSpec } from '../lib/deleteRecords'
 
 interface Warehouse {
   id: string
@@ -74,6 +76,7 @@ export default function WarehousesPage() {
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([])
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   const [showAddModal, setShowAddModal] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showStockModal, setShowStockModal] = useState(false)
   const [showMovementsModal, setShowMovementsModal] = useState(false)
@@ -257,88 +260,6 @@ export default function WarehousesPage() {
     }
   }
 
-  const handleDeleteWarehouse = async (warehouseId: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذا المخزن نهائياً؟ هذا الإجراء لا يمكن التراجع عنه.')) return
-
-    try {
-      // Vérifier si le dépôt a du stock
-      const { data: stockData } = await supabase
-        .from('warehouse_stock')
-        .select('quantity')
-        .eq('warehouse_id', warehouseId)
-        .gt('quantity', 0)
-
-      if (stockData && stockData.length > 0) {
-        alert('❌ لا يمكن حذف مخزن يحتوي على منتجات. يجب نقل أو بيع كل المخزون أولاً.')
-        return
-      }
-
-      // Vérifier s'il y a des commandes liées
-      const { data: ordersData } = await supabase
-        .from('orders')
-        .select('id')
-        .eq('warehouse_id', warehouseId)
-
-      if (ordersData && ordersData.length > 0) {
-        alert('❌ لا يمكن حذف مخزن مرتبط بطلبات. يجب حذف أو تعديل الطلبات أولاً.')
-        return
-      }
-
-      // Vérifier s'il y a des transferts liés
-      const { data: transfersData } = await supabase
-        .from('stock_transfers')
-        .select('id')
-        .or(`from_warehouse_id.eq.${warehouseId},to_warehouse_id.eq.${warehouseId}`)
-
-      if (transfersData && transfersData.length > 0) {
-        alert('❌ لا يمكن حذف مخزن مرتبط بتحويلات مخزون. سيتم تعطيله بدل الحذف.')
-        const { error: deactivateErr } = await supabase
-          .from('warehouses')
-          .update({ is_active: false })
-          .eq('id', warehouseId)
-
-        if (deactivateErr) throw deactivateErr
-
-        await loadWarehouses()
-        alert('✅ تم تعطيل المخزن بنجاح')
-        return
-      }
-
-      // Supprimer définitivement le dépôt
-      const { error } = await supabase
-        .from('warehouses')
-        .delete()
-        .eq('id', warehouseId)
-
-      if (error) throw error
-
-      await loadWarehouses()
-      alert('✅ تم حذف المخزن بنجاح')
-    } catch (error) {
-      console.error('Error deleting warehouse:', error)
-
-      const err: any = error
-      if (err?.code === '23503') {
-        try {
-          const { error: deactivateErr } = await supabase
-            .from('warehouses')
-            .update({ is_active: false })
-            .eq('id', warehouseId)
-
-          if (deactivateErr) throw deactivateErr
-
-          await loadWarehouses()
-          alert('✅ لا يمكن حذف المخزن لأنه مرتبط ببيانات أخرى، تم تعطيله بدل الحذف')
-          return
-        } catch (e) {
-          console.error('Error deactivating warehouse after delete failure:', e)
-        }
-      }
-
-      alert('❌ حدث خطأ أثناء حذف المخزن')
-    }
-  }
-
   const openEditModal = (warehouse: Warehouse) => {
     setSelectedWarehouse(warehouse)
     setFormData({
@@ -361,9 +282,21 @@ export default function WarehousesPage() {
     setShowMovementsModal(true)
   }
 
+  const deletedCount = warehouses.filter(w => !isActiveRow(w)).length
   const filteredWarehouses = warehouses.filter(warehouse =>
+    isActiveRow(warehouse) !== (showDeleted && deletedCount > 0) &&
     searchMatches(searchTerm, warehouse.name, warehouse.address)
   )
+  const sel = useSelection(filteredWarehouses.map(x => x.id))
+  const del = useBulkDelete(warehousesSpec, () => { sel.clear(); loadWarehouses() })
+  const restoreWarehouse = async (id: string) => {
+    try {
+      await restoreRow('warehouses', id)
+      await loadWarehouses()
+    } catch (e: any) {
+      alert(`تعذر الاسترجاع : ${e?.message || ''}`)
+    }
+  }
 
   const getMovementTypeLabel = (type: string) => {
     switch (type) {
@@ -417,6 +350,13 @@ export default function WarehousesPage() {
         </div>
       </div>
 
+      {deletedCount > 0 && (
+        <button type="button" onClick={() => setShowDeleted(v => !v)} className="bg-white border border-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-50 font-bold">
+          {showDeleted ? 'الرجوع إلى المخازن' : `المخازن المحذوفة (${deletedCount})`}
+        </button>
+      )}
+      {!showDeleted && <SelectionBar sel={sel} onDelete={del.ask} />}
+
       {/* Warehouses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredWarehouses.map((warehouse) => (
@@ -433,6 +373,7 @@ export default function WarehousesPage() {
                   </p>
                 )}
               </div>
+              {isActiveRow(warehouse) && <SelectBox checked={sel.has(warehouse.id)} onChange={() => sel.toggle(warehouse.id)} />}
             </div>
 
             {/* Stats */}
@@ -477,13 +418,17 @@ export default function WarehousesPage() {
               >
                 <Edit2 size={14} />
               </button>
-              <button
-                onClick={() => handleDeleteWarehouse(warehouse.id)}
-                className="bg-red-100 hover:bg-red-200 text-red-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                title="حذف نهائي"
-              >
-                <Trash2 size={14} />
-              </button>
+              {isActiveRow(warehouse) ? (
+                <button
+                  onClick={() => del.ask([warehouse.id])}
+                  className="bg-red-100 hover:bg-red-200 text-red-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+                  title="حذف"
+                >
+                  <Trash2 size={14} />
+                </button>
+              ) : (
+                <button onClick={() => restoreWarehouse(warehouse.id)} className="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-bold">استرجاع</button>
+              )}
             </div>
           </div>
         ))}
@@ -682,6 +627,7 @@ export default function WarehousesPage() {
           </div>
         </div>
       )}
+      {del.modal}
     </div>
   )
 }

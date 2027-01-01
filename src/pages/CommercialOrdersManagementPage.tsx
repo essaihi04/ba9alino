@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { usePageState } from '../lib/pageState'
 import { ORDER_SOLD_LABEL, orderStatusBlock } from '../lib/orderStatus'
 import { supabase } from '../lib/supabase'
+import DeleteSalesModal from '../components/DeleteSalesModal'
+import { SelectBox, SelectionBar, tooMany, useSelection } from '../components/BulkDelete'
 import { useLiveSync } from '../lib/useLiveSync'
 import { Clock, CheckCircle, XCircle, Eye, User, Package, DollarSign, Calendar } from 'lucide-react'
 import { getTierShortLabel } from '../utils/categoryLabels'
@@ -128,9 +130,12 @@ export default function CommercialOrdersManagementPage() {
   }
 
   const filteredOrders = orders.filter(order => {
-    if (filter === 'all') return true
+    // Supprimées : visibles dans la page الطلبات avec le filtre « ملغي »
+    if (filter === 'all') return String(order.status) !== 'cancelled'
     return order.status === filter
   })
+  const sel = useSelection(filteredOrders.map(o => o.id))
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null)
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -228,10 +233,12 @@ export default function CommercialOrdersManagementPage() {
                 : 'bg-white text-gray-700 hover:bg-gray-100'
             }`}
           >
-            الكل ({orders.length})
+            الكل ({orders.filter(o => String(o.status) !== 'cancelled').length})
           </button>
         </div>
       </div>
+
+      <SelectionBar sel={sel} onDelete={ids => { if (!tooMany(ids)) setDeleteIds(ids) }} />
 
       {/* Orders Table */}
       <div className="bg-white rounded-xl shadow-lg overflow-hidden">
@@ -248,6 +255,7 @@ export default function CommercialOrdersManagementPage() {
             <table className="phone-cards w-full">
               <thead className="bg-gray-50 border-b-2 border-gray-200">
                 <tr>
+                  <th className="px-3 py-4 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                   <th className="px-6 py-4 text-right text-sm font-bold text-gray-700">رقم الطلب</th>
                   <th className="px-6 py-4 text-right text-sm font-bold text-gray-700">التاجر</th>
                   <th className="px-6 py-4 text-right text-sm font-bold text-gray-700">العميل</th>
@@ -262,6 +270,7 @@ export default function CommercialOrdersManagementPage() {
                   const statusBadge = getStatusBadge(order.status)
                   return (
                     <tr key={order.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-3 py-4 text-center"><SelectBox checked={sel.has(order.id)} onChange={() => sel.toggle(order.id)} /></td>
                       <td className="px-6 py-4">
                         <span className="font-bold text-gray-800">#{order.order_number}</span>
                       </td>
@@ -323,6 +332,15 @@ export default function CommercialOrdersManagementPage() {
           </div>
         )}
       </div>
+
+      {deleteIds && (
+        <DeleteSalesModal
+          kind="order"
+          ids={deleteIds}
+          onClose={() => setDeleteIds(null)}
+          onDone={() => { setDeleteIds(null); sel.clear(); loadOrders(true) }}
+        />
+      )}
 
       {/* Order Details Modal */}
       {showDetailsModal && selectedOrder && (

@@ -1523,10 +1523,12 @@ export default function POSPage({ mode = 'admin' }: POSPageProps) {
 
   // Filtrer les clients selon la recherche (normalisation arabe incluse)
   const filteredClients = useMemo(() => {
-    if (!clientSearchQuery.trim()) return clients
+    // Client supprimé : plus proposé, mais son nom reste lisible sur ses bons
+    const active = clients.filter(c => c.is_active !== false)
+    if (!clientSearchQuery.trim()) return active
 
     const query = normalizeSearch(clientSearchQuery)
-    return clients.filter(client =>
+    return active.filter(client =>
       searchMatches(query, client.company_name_ar, client.company_name_en, client.name_ar, client.name, client.contact_person_name, client.contact_person_email, client.contact_person_phone, client.address, client.city)
     )
   }, [clients, clientSearchQuery])

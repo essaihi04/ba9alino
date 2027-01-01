@@ -9,6 +9,8 @@ export type PaymentTable = 'payments' | 'supplier_payments' | 'purchase_payments
 
 // Un historique déjà ouvert se recharge quand un paiement est enregistré
 export const PAYMENT_SAVED_EVENT = 'ba9alino-payment-saved'
+// Paiement supprimé depuis un historique : la page qui le contient se recharge aussi
+export const PAYMENT_DELETED_EVENT = 'ba9alino-payment-deleted'
 
 // Date locale (toISOString() donne la veille entre minuit et 1 h au Maroc)
 export const todayLocal = () => {

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, History } from 'lucide-react'
+import { ChevronDown, History, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { paymentsNet } from '../lib/invoiceBalance'
 import { PAYMENT_SAVED_EVENT } from '../lib/paymentMeta'
 import { GLOBAL_PAYMENT_PREFIX } from '../lib/globalPayment'
+import { getActiveProfile } from '../lib/activeProfile'
+import { announcePaymentDeleted, onePaymentSpec } from '../lib/deletePayments'
+import { useBulkDelete } from './BulkDelete'
 
 // Historique des paiements d'un client, d'une facture, d'une commande ou d'un
 // fournisseur : quand, combien, comment, qui a payé, qui a enregistré.
@@ -166,6 +169,10 @@ export function PaymentHistoryList({ kind, id, paid }: {
     return () => { cancelled = true }
   }, [kind, id, version])
 
+  // Une دفعة saisie par erreur : admin seulement
+  const canDelete = (getActiveProfile() || 'admin') === 'admin'
+  const del = useBulkDelete(onePaymentSpec(kind === 'supplier'), announcePaymentDeleted)
+
   const shown = useMemo(() => (kind === 'client' || kind === 'supplier' ? groupGlobal(rows || []) : rows || []), [kind, rows])
 
   if (error) return <p className="text-xs text-red-600 py-2">تعذر تحميل سجل الدفعات</p>
@@ -190,6 +197,7 @@ export function PaymentHistoryList({ kind, id, paid }: {
             {supplier && <th className={th}>المستلم</th>}
             <th className={th}>سجلها</th>
             {showRef && <th className={th}>{supplier ? 'الشراء' : 'الفاتورة'}</th>}
+            {canDelete && <th className={th}></th>}
           </tr>
         </thead>
         <tbody>
@@ -221,6 +229,21 @@ export function PaymentHistoryList({ kind, id, paid }: {
                     </details>
                   ) : <bdi dir="ltr">{r.ref || '—'}</bdi>}
                 </td>}
+                {canDelete && (
+                  <td className={td}>
+                    {!cancelled && r.method !== 'return' && (
+                      <button
+                        type="button"
+                        title="حذف الدفعة"
+                        aria-label="حذف الدفعة"
+                        onClick={() => del.ask((r.parts || [r]).map(x => x.id))}
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             )
           })}
@@ -228,11 +251,12 @@ export function PaymentHistoryList({ kind, id, paid }: {
             <tr className="border-t bg-amber-50 text-amber-800">
               <td className={td}>—</td>
               <td className={`${td} font-bold whitespace-nowrap`}>{missing.toFixed(2)}</td>
-              <td className={td} colSpan={5}>مبلغ مدفوع بدون تفاصيل</td>
+              <td className={td} colSpan={6}>مبلغ مدفوع بدون تفاصيل</td>
             </tr>
           )}
         </tbody>
       </table>
+      {del.modal}
     </div>
   )
 }

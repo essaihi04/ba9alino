@@ -8,6 +8,8 @@ import { searchMatches } from '../utils/searchNormalize'
 import { unitLabel } from '../utils/units'
 import ListSearchInput from '../components/ListSearchInput'
 import ReturnFormModal from '../components/ReturnFormModal'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { returnsSpec } from '../lib/deleteRecords'
 import {
   RETURN_STATUS_LABELS, RETURN_SOURCE_LABELS, RETURN_EVENT_LABELS, REFUND_MODE_LABELS,
   validateReturn, refuseReturn, cancelReturn, fetchReturnEvents,
@@ -49,7 +51,8 @@ export default function ReturnsPage() {
   useEffect(() => { load() }, [])
 
   const filtered = useMemo(() => returns.filter(r => {
-    if (status !== 'all' && r.status !== status) return false
+    // Supprimés (annulés) : visibles seulement avec leur filtre
+    if (status === 'all' ? r.status === 'cancelled' : r.status !== status) return false
     if (search && !searchMatches(search, r.return_number, r.client_name, r.invoice_number, r.requested_by_name)) return false
     const d = String(r.created_at || '').slice(0, 10)
     if (dateFrom && d < dateFrom) return false
@@ -62,6 +65,9 @@ export default function ReturnsPage() {
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const current = Math.min(page, pageCount)
   const paged = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
+
+  const sel = useSelection(paged.map(x => x.id))
+  const del = useBulkDelete(returnsSpec, () => { sel.clear(); load(true) })
 
   const pendingCount = returns.filter(r => r.status === 'pending').length
   const validated = filtered.filter(r => r.status === 'validated')
@@ -103,6 +109,8 @@ export default function ReturnsPage() {
         <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="border rounded-lg px-2 py-2" />
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
         {loading ? (
           <div className="py-12 text-center"><Loader2 className="inline animate-spin text-orange-500" size={28} /></div>
@@ -112,6 +120,7 @@ export default function ReturnsPage() {
           <table className="phone-cards w-full text-sm">
             <thead className="bg-gray-50 text-gray-700">
               <tr>
+                <th className="px-3 py-2 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                 <th className="px-3 py-2 text-right">رقم الإرجاع</th>
                 <th className="px-3 py-2 text-right">التاريخ</th>
                 <th className="px-3 py-2 text-right">الزبون</th>
@@ -125,6 +134,7 @@ export default function ReturnsPage() {
             <tbody>
               {paged.map(r => (
                 <tr key={r.id} onClick={() => setOpenId(r.id)} className={`border-t cursor-pointer hover:bg-orange-50 ${openId === r.id ? 'bg-orange-100' : ''}`}>
+                  <td className="px-3 py-2 text-center" onClick={e => e.stopPropagation()}><SelectBox checked={sel.has(r.id)} onChange={() => sel.toggle(r.id)} /></td>
                   <td className="px-3 py-2 font-bold">{r.return_number}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.created_at)}</td>
                   <td className="px-3 py-2">{r.client_name || 'زبون نقدي'}</td>
@@ -156,6 +166,7 @@ export default function ReturnsPage() {
       )}
 
       {opened && <ReturnDetail ret={opened} onClose={() => setOpenId(null)} onChanged={load} />}
+      {del.modal}
     </div>
   )
 }

@@ -12,9 +12,9 @@ export const realClientsOnly: [string, string, string] = [
   'company_name_ar', 'in', `("${GENERAL_CLIENT_NAME}","زبون نقدي","General Client","")`,
 ]
 
-/** Même règle, pour les noms avec des espaces en trop. */
-export const keepRealClients = <T extends { company_name_ar?: string | null }>(rows: T[] | null | undefined): T[] =>
-  (rows || []).filter(c => !isGenericClientName(c.company_name_ar))
+/** Même règle, pour les noms avec des espaces en trop ; sans les clients supprimés (is_active = false). */
+export const keepRealClients = <T extends { company_name_ar?: string | null; is_active?: boolean | null }>(rows: T[] | null | undefined): T[] =>
+  (rows || []).filter(c => c.is_active !== false && !isGenericClientName(c.company_name_ar))
 
 /**
  * Clients PROPRES à un vendeur : créés par lui (created_by) ou attribués

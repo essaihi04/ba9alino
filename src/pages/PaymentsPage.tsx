@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, useMemo } from 'react'
 import { usePageState } from '../lib/pageState'
-import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
+import { Search, DollarSign, CreditCard, CheckCircle, Clock, AlertCircle, Plus, Trash2, FileText, ArrowUpDown, Calendar, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useLiveSync } from '../lib/useLiveSync'
 import { fetchInvoiceBalance, addToInvoicePaid, invoicePaid, invoiceRemaining, newPaymentNumber, isBillableInvoice } from '../lib/invoiceBalance'
@@ -11,6 +11,9 @@ import { emptyPaymentMeta, insertPaymentRow, paymentMetaColumns } from '../lib/p
 import PaymentMetaFields from '../components/PaymentMetaFields'
 import GlobalPaymentModal, { GlobalPaymentLink } from '../components/GlobalPaymentModal'
 import { PaymentHistoryButton, PaymentHistoryRow } from '../components/PaymentHistory'
+import DeleteSalesModal from '../components/DeleteSalesModal'
+import { SelectBox, SelectionBar, tooMany, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { announcePaymentDeleted, invoicePaymentsSpec } from '../lib/deletePayments'
 
 interface Invoice {
   id: string
@@ -109,7 +112,8 @@ export default function PaymentsPage() {
 
       if (error) throw error
       
-      const processedData = (data || []).map((invoice: any) => {
+      // Ventes supprimées : ni dette ni paiement
+      const processedData = (data || []).filter((i: any) => !['cancelled', 'canceled'].includes(String(i.status || ''))).map((invoice: any) => {
         const payments = Array.isArray(invoice.payments) ? invoice.payments : []
 
         const completedPaymentsTotal = payments
@@ -194,6 +198,12 @@ export default function PaymentsPage() {
 
     return result
   }, [invoices, searchTerm, filterStatus, filterPaymentMethod, filterDateFrom, filterDateTo, sortBy])
+
+  // Cases à cocher : supprimer les paiements seulement, ou la vente entière
+  const sel = useSelection(filteredInvoices.map(i => i.id))
+  const paidIds = filteredInvoices.filter(i => sel.has(i.id) && (i.paid_amount || 0) > 0.009).map(i => i.id)
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null)
+  const del = useBulkDelete(invoicePaymentsSpec, () => { sel.clear(); announcePaymentDeleted(); loadInvoices(true) })
 
   const getStatusBadge = (remaining: number, paidAmount: number) => {
     if (remaining === 0) {
@@ -568,6 +578,17 @@ export default function PaymentsPage() {
         )}
       </div>
 
+      <SelectionBar sel={sel}>
+        {paidIds.length > 0 && (
+          <button type="button" onClick={() => del.ask(paidIds)} className="bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-red-700">
+            <Trash2 className="w-4 h-4" /> حذف الدفعات ({paidIds.length})
+          </button>
+        )}
+        <button type="button" onClick={() => { if (!tooMany(sel.ids)) setDeleteIds(sel.ids) }} className="bg-white border border-red-600 text-red-700 px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-red-50">
+          <Trash2 className="w-4 h-4" /> حذف الفاتورة كاملة ({sel.ids.length})
+        </button>
+      </SelectionBar>
+
       {/* Tableau des factures */}
       <div className="bg-white rounded-xl shadow-lg overflow-hidden">
         {loading ? (
@@ -583,6 +604,7 @@ export default function PaymentsPage() {
             <table className="phone-cards w-full">
               <thead className="bg-gradient-to-r from-green-600 to-green-700 text-white">
                 <tr>
+                  <th className="px-3 py-4 text-center"><SelectBox checked={sel.all} onChange={sel.toggleAll} title="تحديد الكل" /></th>
                   <th className="px-6 py-4 text-right font-bold">رقم الفاتورة</th>
                   <th className="px-6 py-4 text-right font-bold">العميل</th>
                   <th className="px-6 py-4 text-right font-bold">التاريخ</th>
@@ -600,6 +622,7 @@ export default function PaymentsPage() {
                   <tr
                     className="border-b hover:bg-green-50 transition-colors"
                   >
+                    <td className="px-3 py-4 text-center"><SelectBox checked={sel.has(invoice.id)} onChange={() => sel.toggle(invoice.id)} /></td>
                     <td className="px-6 py-4">
                       <span className="font-bold text-gray-800">
                         #{invoice.invoice_number || invoice.id.slice(0, 8)}
@@ -659,7 +682,7 @@ export default function PaymentsPage() {
                     </td>
                   </tr>
                   {historyInvoiceId === invoice.id && (
-                    <PaymentHistoryRow colSpan={9} kind="invoice" id={invoice.id} paid={invoice.paid_amount} />
+                    <PaymentHistoryRow colSpan={10} kind="invoice" id={invoice.id} paid={invoice.paid_amount} />
                   )}
                   </Fragment>
                 ))}
@@ -847,6 +870,15 @@ export default function PaymentsPage() {
         </div>
       )}
       {inputPad.Modal}
+      {del.modal}
+      {deleteIds && (
+        <DeleteSalesModal
+          kind="sale"
+          ids={deleteIds}
+          onClose={() => setDeleteIds(null)}
+          onDone={() => { setDeleteIds(null); sel.clear(); loadInvoices(true) }}
+        />
+      )}
     </div>
   )
 }

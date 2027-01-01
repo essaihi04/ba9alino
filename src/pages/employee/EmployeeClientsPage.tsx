@@ -59,6 +59,7 @@ export default function EmployeeClientsPage() {
         .from('clients')
         .select('*')
         .eq('created_by', employeeId)
+        .or('is_active.is.null,is_active.eq.true')
         .order('company_name_ar')
 
       if (error) throw error

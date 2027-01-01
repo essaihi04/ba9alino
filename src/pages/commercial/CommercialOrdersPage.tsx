@@ -137,7 +137,7 @@ export default function CommercialOrdersPage() {
     try {
       const { data, error } = await supabase
         .from('clients')
-        .select('id, company_name_ar, contact_person_phone, city, address, subscription_tier')
+        .select('id, company_name_ar, contact_person_phone, city, address, subscription_tier, is_active')
         .not(...realClientsOnly)
         .order('company_name_ar')
       if (error) throw error

@@ -6,6 +6,8 @@ import { useLiveSync } from '../lib/useLiveSync'
 import { useInputPad } from '../components/useInputPad'
 import SubmitButton from '../components/SubmitButton'
 import { searchMatches } from '../utils/searchNormalize'
+import { SelectBox, SelectionBar, useBulkDelete, useSelection } from '../components/BulkDelete'
+import { transfersSpec } from '../lib/deleteRecords'
 
 interface Warehouse {
   id: string
@@ -287,25 +289,6 @@ export default function StockTransfersPage() {
     }
   }
 
-  const handleCancelTransfer = async (transferId: string) => {
-    if (!confirm('هل أنت متأكد من إلغاء هذا النقل؟')) return
-
-    try {
-      const { error } = await supabase
-        .from('stock_transfers')
-        .update({ status: 'cancelled' })
-        .eq('id', transferId)
-
-      if (error) throw error
-
-      await loadTransfers()
-      alert('✅ تم إلغاء النقل')
-    } catch (error) {
-      console.error('Error cancelling transfer:', error)
-      alert('❌ حدث خطأ أثناء إلغاء النقل')
-    }
-  }
-
   const addProductToTransfer = (productId: string, availableQuantity: number) => {
     const existing = selectedProducts.find(p => p.product_id === productId)
     if (existing) {
@@ -382,6 +365,10 @@ export default function StockTransfersPage() {
     }
   }
 
+  // Seuls les transferts en attente se suppriment : les autres ont déjà bougé le stock
+  const sel = useSelection(transfers.filter(t => t.status === 'pending').map(x => x.id))
+  const del = useBulkDelete(transfersSpec, () => { sel.clear(); loadTransfers() })
+
   const filteredStock = fromWarehouseStock.filter(item =>
     searchMatches(searchTerm, item.product.name_ar, item.product.sku, (item.product as any).barcode)
   )
@@ -402,6 +389,8 @@ export default function StockTransfersPage() {
         </button>
       </div>
 
+      <SelectionBar sel={sel} onDelete={del.ask} />
+
       {/* Liste des transferts */}
       <div className="bg-white rounded-xl shadow-lg p-6">
         <h2 className="text-xl font-bold text-gray-800 mb-4">طلبات النقل</h2>
@@ -415,6 +404,7 @@ export default function StockTransfersPage() {
               <div key={transfer.id} className="border rounded-lg p-4 hover:bg-gray-50">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
+                    {transfer.status === 'pending' && <SelectBox checked={sel.has(transfer.id)} onChange={() => sel.toggle(transfer.id)} />}
                     <div>
                       <div className="flex items-center gap-2">
                         <span className={`px-3 py-1 rounded-full text-sm font-bold flex items-center gap-1 ${getStatusColor(transfer.status)}`}>
@@ -451,7 +441,7 @@ export default function StockTransfersPage() {
                           <CheckCircle size={14} />
                         </button>
                         <button
-                          onClick={() => handleCancelTransfer(transfer.id)}
+                          onClick={() => del.ask([transfer.id])}
                           className="bg-red-100 hover:bg-red-200 text-red-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
                         >
                           <XCircle size={14} />
@@ -696,6 +686,7 @@ export default function StockTransfersPage() {
       )}
 
       {inputPad.Modal}
+      {del.modal}
     </div>
   )
 }

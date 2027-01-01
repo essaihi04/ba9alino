@@ -49,6 +49,22 @@ export async function findEmployeeAccount(employeeId: string): Promise<EmployeeA
   return row ? { id: row.id, name: row.name, role: row.role } : null
 }
 
+/** Employé supprimé : ses comptes ne doivent plus ouvrir l'application. */
+export async function deleteEmployeeAccounts(employeeId: string): Promise<void> {
+  const rows = await call('virtual_list_accounts', {})
+  for (const a of (Array.isArray(rows) ? rows : []).filter((r: any) => r.employee_id === employeeId)) await deleteAccount(a.id)
+}
+
+export async function deleteAccount(id: string): Promise<void> {
+  const removed = await call('virtual_delete_account', { p_id: id })
+  if (!removed?.success && removed?.error !== 'not_found') throw new Error(String(removed?.error || 'failed'))
+}
+
+export const listAccounts = async (): Promise<any[]> => {
+  const rows = await call('virtual_list_accounts', {})
+  return Array.isArray(rows) ? rows : []
+}
+
 export async function createEmployeeAccount(employeeId: string, role: string, login: string, password: string): Promise<AccountInfo> {
   const name = login.trim().toLowerCase()
   const result = await call('virtual_create_account', { p_name: name, p_password: password, p_role: role, p_employee_id: employeeId })
