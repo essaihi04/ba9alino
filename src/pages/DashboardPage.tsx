@@ -210,6 +210,7 @@ export default function DashboardPage() {
           supplier:suppliers(name_ar)
         `)
         .in('payment_type', ['check', 'credit'])
+        .not('status', 'in', '(cancelled,canceled)')
         .order('purchase_date', { ascending: false })
         .limit(200)
 

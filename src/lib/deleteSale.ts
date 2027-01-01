@@ -1,4 +1,4 @@
-// Supprimer une vente (page المبيعات) ou une commande (page الطلبات), admin.
+// Supprimer une vente (المبيعات), une commande (الطلبات) ou un achat (المشتريات), admin.
 //
 // « Supprimer » = ANNULER et retirer de la liste, jamais effacer la ligne : une
 // ligne effacée laisserait ses paiements comptés sans vente, et aucune trace.
@@ -11,7 +11,7 @@
 // Le statut est écrit EN DERNIER et chaque étape est rejouable : après une
 // coupure, la vente est toujours dans la liste et il suffit de recommencer.
 import { supabase } from './supabase'
-import { syncReferenceStock } from './stockMovements'
+import { fetchStockTotals, purchaseStockLines, syncReferenceStock, type StockLine } from './stockMovements'
 import { isBillableInvoice, isRealSale } from './invoiceBalance'
 import { cancelReturn, currentActor, logReturnEvent } from './returns'
 import { isSoldStatus } from './orderStatus'
@@ -126,6 +126,8 @@ export interface SaleDeletionInfo {
   stockBack: boolean
   /** Commande livrée sans facture de vente (ancien système) : sortie de stock inconnue */
   stockUnknown?: boolean
+  /** Achat : quantités qui sortiront du stock */
+  lines?: StockLine[]
 }
 
 /** Ce que la suppression va défaire (relu en base au moment de confirmer). */
@@ -279,5 +281,82 @@ export async function deleteOrder(orderId: string, opts: { reason?: string } = {
     payment_status: 'unpaid',
     notes: withTrace(order.notes, actor.name, reason),
   }).eq('id', order.id)
+  if (error) throw error
+}
+
+// ─── Achats (page المشتريات) ──────────────────────────────────────────────
+// Même principe : la marchandise ressort du stock et l'achat passe à « annulé ».
+// Ses versements (purchase_payments, sans statut) restent en base : ils ne
+// comptent plus parce que les dettes ne lisent que les achats « received ».
+async function loadPurchase(id: string) {
+  const { data, error } = await supabase
+    .from('purchases')
+    .select('id, purchase_number, status, items, notes, total_amount, paid_amount, warehouse_id, supplier:suppliers(name_ar)')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error('فاتورة الشراء غير موجودة')
+  const row: any = data
+  let items = row.items
+  if (typeof items === 'string') { try { items = JSON.parse(items) } catch { items = [] } }
+  return { row, lines: purchaseStockLines(Array.isArray(items) ? items : [], row.status, row.warehouse_id) }
+}
+
+export async function previewPurchaseDeletion(id: string): Promise<SaleDeletionInfo> {
+  const { row, lines } = await loadPurchase(id)
+  return {
+    id: row.id,
+    number: String(row.purchase_number || ''),
+    client: String(row.supplier?.name_ar || 'مورد غير محدد'),
+    total: round2(row.total_amount),
+    received: Math.max(0, round2(row.paid_amount)),
+    orderNumber: null,
+    returns: 0,
+    stockBack: lines.length > 0,
+    lines,
+  }
+}
+
+/** Produits dont le stock deviendrait négatif (marchandise déjà vendue). */
+export async function purchaseShortages(infos: SaleDeletionInfo[]): Promise<number> {
+  const out = new Map<string, { product: string; warehouse: string | null; qty: number }>()
+  for (const l of infos.flatMap(i => i.lines || [])) {
+    const warehouse = l.warehouse_id || null
+    const key = `${l.product_id}|${warehouse || ''}`
+    const e = out.get(key) || { product: l.product_id, warehouse, qty: 0 }
+    e.qty += Number(l.quantity) || 0
+    out.set(key, e)
+  }
+  const rows = [...out.values()]
+  const short = new Set<string>()
+  await Promise.all([...new Set(rows.map(r => r.warehouse))].map(async warehouse => {
+    const part = rows.filter(r => r.warehouse === warehouse)
+    const stock = await fetchStockTotals(part.map(r => r.product), warehouse)
+    for (const r of part) if (r.qty > 0 && (stock[r.product] || 0) - r.qty < -0.0001) short.add(r.product)
+  }))
+  return short.size
+}
+
+export async function deletePurchase(id: string, opts: { reason?: string } = {}) {
+  if (isBrowserOffline()) throw new Error('الحذف يحتاج الاتصال بالأنترنت')
+  const { row, lines } = await loadPurchase(id)
+  if (isCancelled(row.status)) return // déjà supprimé
+  const actor = await currentActor()
+  await syncReferenceStock({
+    referenceType: 'purchase',
+    referenceId: String(row.id),
+    type: 'purchase',
+    targets: [],
+    baseline: lines, // ignoré si le journal connaît déjà cet achat
+    note: `${row.purchase_number} (حذف)`,
+  })
+  const paid = round2(row.paid_amount)
+  const reason = [String(opts.reason || '').trim(), paid > 0 ? `(المدفوع: ${paid.toFixed(2)} MAD)` : ''].filter(Boolean).join(' ')
+  const { error } = await supabase.from('purchases').update({
+    status: 'cancelled',
+    paid_amount: 0,
+    remaining_amount: 0,
+    notes: withTrace(row.notes, actor.name, reason),
+  }).eq('id', row.id)
   if (error) throw error
 }

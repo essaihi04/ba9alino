@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePageState } from '../lib/pageState'
+import DeleteSalesModal, { MAX_DELETE } from '../components/DeleteSalesModal'
 import { Search, Plus, Package, CheckCircle, Truck, AlertCircle, Trash2, X, ShoppingCart, CreditCard, Edit, Eye, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useLiveSync } from '../lib/useLiveSync'
@@ -136,7 +137,7 @@ export default function PurchasesPage() {
   const [searchTerm, setSearchTerm] = usePageState('searchTerm', '')
   // Filtres de la liste des achats
   const [filterSupplier, setFilterSupplier] = usePageState('filterSupplier', '')
-  const [filterPayStatus, setFilterPayStatus] = usePageState<'' | 'paid' | 'partial' | 'pending'>('filterPayStatus', '')
+  const [filterPayStatus, setFilterPayStatus] = usePageState<'' | 'paid' | 'partial' | 'pending' | 'cancelled'>('filterPayStatus', '')
   const [filterPayType, setFilterPayType] = usePageState<'' | 'cash' | 'credit' | 'transfer' | 'check'>('filterPayType', '')
   const [filterWarehouse, setFilterWarehouse] = usePageState('filterWarehouse', '')
   const [filterFrom, setFilterFrom] = usePageState('filterFrom', '')
@@ -588,6 +589,7 @@ export default function PurchasesPage() {
     if (remembered) return remembered
     let best: { at: string; line: PurchaseLineItem } | null = null
     for (const purchase of purchases) {
+      if (purchase.status === 'cancelled') continue
       const line = parsePurchaseItems(purchase.items).find(i => i.product_id === productId)
       if (!line) continue
       const at = String(purchase.created_at || purchase.purchase_date || '')
@@ -2016,6 +2018,7 @@ const updateEditItem = (index: number, field: keyof PurchaseLineItem, value: any
   }
 
   const handleUpdatePurchase = async () => {
+    if (editingPurchase?.status === 'cancelled') { alert('هذه الفاتورة محذوفة، لا يمكن تعديلها'); return }
     if (!editingPurchase) return
     if (saving) return
     setSaving(true)
@@ -2448,55 +2451,14 @@ ${stockErr?.message || stockErr}
     }
   }
 
-  const handleDeletePurchase = async (purchase: Purchase) => {
-    if (!confirm(`هل أنت متأكد من حذف فاتورة الشراء ${purchase.purchase_number}؟\nسيتم أيضا خصم الكميات من المخزون!`)) {
-      return
-    }
-
-    try {
-      // Retirer les quantités du stock pour chaque produit de la facture —
-      // UNIQUEMENT si la facture avait réellement ajouté du stock (status
-      // 'received'). Une facture 'pending'/'cancelled' n'a jamais incrémenté le
-      // stock, donc la décrémenter ferait baisser les quantités à tort.
-      // Stock unifié : retirer exactement ce que cet achat avait apporté.
-      try {
-        await syncReferenceStock({
-          referenceType: 'purchase',
-          referenceId: String(purchase.id),
-          type: 'purchase',
-          targets: [],
-          baseline: purchaseStockLines(parsePurchaseItems(purchase.items), purchase.status, (purchase as any).warehouse_id),
-          note: `${purchase.purchase_number} (حذف)`,
-        })
-      } catch (stockErr: any) {
-        alert(`❌ لم يتم حذف الفاتورة: تعذّر تحديث المخزون
-${stockErr?.message || stockErr}`)
-        return
-      }
-
-      // Supprimer les enregistrements de paiement
-      const { error: delPaymentsError } = await supabase
-        .from('purchase_payments')
-        .delete()
-        .eq('purchase_id', purchase.id)
-
-      if (delPaymentsError && !['PGRST204', 'PGRST302', 'PGRST205'].includes(delPaymentsError.code)) {
-        console.warn('Erreur suppression paiements', delPaymentsError)
-      }
-
-      // Supprimer la facture
-      await supabase
-        .from('purchases')
-        .delete()
-        .eq('id', purchase.id)
-
-      alert('✅ تم حذف الفاتورة وخصم الكميات من المخزون بنجاح')
-      await loadPurchases()
-      await loadProducts() // Recharger les produits pour mettre à jour les stocks affichés
-    } catch (error) {
-      console.error('Error deleting purchase:', error)
-      alert('❌ حدث خطأ أثناء حذف الفاتورة')
-    }
+  // Achats cochés, et fenêtre de confirmation de suppression
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null)
+  const askDelete = (ids: string[]) => {
+    const active = ids.filter(id => purchases.some(p => p.id === id && p.status !== 'cancelled'))
+    if (active.length === 0) { alert('هذه الفواتير محذوفة من قبل'); return }
+    if (active.length > MAX_DELETE) { alert(`يمكن حذف ${MAX_DELETE} كحد أقصى في كل مرة (محدد : ${active.length})`); return }
+    setDeleteIds(active)
   }
 
   const purchaseRemaining = (p: any) => Math.max(0, (Number(p.total_amount) || 0) - (Number(p.paid_amount) || 0))
@@ -2525,7 +2487,9 @@ ${stockErr?.message || stockErr}`)
   const filteredPurchases = purchases.filter(purchase => {
     const p: any = purchase
     if (filterSupplier && String(p.supplier_id || '') !== filterSupplier) return false
-    if (filterPayStatus && purchasePayState(p) !== filterPayStatus) return false
+    // Supprimés : seulement avec le filtre « ملغاة »
+    if ((p.status === 'cancelled') !== (filterPayStatus === 'cancelled')) return false
+    if (filterPayStatus && filterPayStatus !== 'cancelled' && purchasePayState(p) !== filterPayStatus) return false
     if (filterPayType && String(p.payment_type || 'cash') !== filterPayType) return false
     if (filterWarehouse && String(p.warehouse_id || '') !== filterWarehouse) return false
     const day = String(p.purchase_date || '').slice(0, 10)
@@ -2645,6 +2609,7 @@ ${stockErr?.message || stockErr}`)
             <option value="paid">مدفوع</option>
             <option value="partial">مدفوع جزئيا</option>
             <option value="pending">غير مدفوع</option>
+            <option value="cancelled">ملغاة</option>
           </select>
           <select value={filterPayType} onChange={(e) => setFilterPayType(e.target.value as any)} className="p-2 border-2 border-gray-200 rounded-lg text-sm">
             <option value="">كل أنواع الدفع</option>
@@ -2704,6 +2669,27 @@ ${stockErr?.message || stockErr}`)
         </div>
       </div>
 
+      {/* Achats cochés */}
+      {selectedIds.length > 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex flex-wrap items-center gap-2">
+          <span className="font-bold text-emerald-900 ml-2">{selectedIds.length} مشتريات محددة</span>
+          <button
+            onClick={() => askDelete(selectedIds)}
+            className="bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-red-700"
+          >
+            <Trash2 className="w-4 h-4" />
+            حذف ({selectedIds.length})
+          </button>
+          <button
+            onClick={() => setSelectedIds([])}
+            className="bg-gray-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-600"
+          >
+            <X className="w-4 h-4" />
+            إلغاء التحديد
+          </button>
+        </div>
+      )}
+
       {/* جدول الفواتير */}
       <div className="bg-white rounded-xl shadow-lg overflow-hidden">
         {loading ? (
@@ -2719,6 +2705,15 @@ ${stockErr?.message || stockErr}`)
             <table className="phone-cards w-full">
               <thead className="bg-white text-black border-b">
                 <tr>
+                  <th className="px-3 py-4 text-center">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 cursor-pointer"
+                      title="تحديد الكل"
+                      checked={filteredPurchases.every(p => selectedIds.includes(p.id))}
+                      onChange={(e) => setSelectedIds(e.target.checked ? filteredPurchases.map(p => p.id) : [])}
+                    />
+                  </th>
                   <th className="px-6 py-4 text-right font-bold">رقم الفاتورة</th>
                   <th className="px-6 py-4 text-right font-bold">المورد</th>
                   <th className="px-6 py-4 text-right font-bold">التاريخ</th>
@@ -2732,6 +2727,14 @@ ${stockErr?.message || stockErr}`)
               <tbody>
                 {filteredPurchases.map((purchase) => (
                   <tr key={purchase.id} className="border-b hover:bg-gray-50 transition-colors">
+                    <td className="px-3 py-4 text-center">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 cursor-pointer"
+                        checked={selectedIds.includes(purchase.id)}
+                        onChange={() => setSelectedIds(prev => prev.includes(purchase.id) ? prev.filter(x => x !== purchase.id) : [...prev, purchase.id])}
+                      />
+                    </td>
                     <td className="px-6 py-4 font-bold text-gray-800">{purchase.purchase_number}</td>
                     <td className="px-6 py-4 text-gray-700">
                       {purchase.supplier?.name_ar}
@@ -2752,9 +2755,10 @@ ${stockErr?.message || stockErr}`)
                       </span>
                     </td>
                     <td className="px-6 py-4">{getStatusBadge(purchase.status)}</td>
-                    <td className="px-6 py-4">{getStatusBadge(purchase.payment_status)}</td>
+                    <td className="px-6 py-4">{purchase.status === 'cancelled' ? '' : getStatusBadge(purchase.payment_status)}</td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-2">
+                        {purchase.status !== 'cancelled' && (<>
                         <button
                           type="button"
                           onClick={() => openPaymentModal(purchase)}
@@ -2771,6 +2775,7 @@ ${stockErr?.message || stockErr}`)
                         >
                           <Edit size={16} />
                         </button>
+                        </>)}
                         <button
                           type="button"
                           onClick={() => openEditPurchaseModal(purchase)}
@@ -2779,14 +2784,16 @@ ${stockErr?.message || stockErr}`)
                         >
                           <Eye size={16} />
                         </button>
+                        {purchase.status !== 'cancelled' && (
                         <button
                           type="button"
-                          onClick={() => handleDeletePurchase(purchase)}
+                          onClick={() => askDelete([purchase.id])}
                           className="bg-red-100 text-red-600 p-2 rounded-lg hover:bg-red-200 transition-colors"
                           title="حذف الفاتورة"
                         >
                           <Trash2 size={16} />
                         </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -3354,6 +3361,20 @@ ${stockErr?.message || stockErr}`)
             )}
           </div>
         </div>
+      )}
+      {deleteIds && (
+        <DeleteSalesModal
+          kind="purchase"
+          ids={deleteIds}
+          onClose={() => setDeleteIds(null)}
+          onDone={(done) => {
+            setDeleteIds(null)
+            setSelectedIds(prev => prev.filter(id => !done.includes(id)))
+            loadPurchases()
+            loadProducts() // stocks affichés
+            alert(`✅ تم حذف ${done.length} مشتريات`)
+          }}
+        />
       )}
       {/* Modals accessibles حتى عند إغلاق نافذة إنشاء الفاتورة */}
       {!showCreatePurchaseModal && showPaymentModal && selectedPurchase && renderPaymentModal()}

@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Trash2, X } from 'lucide-react'
-import { deleteOrder, deleteSale, previewOrderDeletion, previewSaleDeletion, type SaleDeletionInfo } from '../lib/deleteSale'
+import { deleteOrder, deletePurchase, deleteSale, previewOrderDeletion, previewPurchaseDeletion, previewSaleDeletion, purchaseShortages, type SaleDeletionInfo } from '../lib/deleteSale'
 import { useBackHandler } from '../lib/navigation'
 
 /** Au-delà, la sélection est sûrement une erreur (« tout cocher ») */
 export const MAX_DELETE = 50
 
-// Confirmation avant de supprimer les ventes ou commandes cochées : montre chaque bon, ce
+// Confirmation avant de supprimer les ventes, commandes ou achats cochés : montre chaque bon, ce
 // qui sera défait et l'argent à rendre.
 export default function DeleteSalesModal(props: {
-  kind: 'sale' | 'order'
+  kind: 'sale' | 'order' | 'purchase'
   ids: string[]
   onClose: () => void
   /** Réellement supprimées */
@@ -23,7 +23,9 @@ export default function DeleteSalesModal(props: {
   const [deleted, setDeleted] = useState<string[]>([])
   const busy = progress !== null
   const isOrder = props.kind === 'order'
-  const what = isOrder ? 'طلبات' : 'مبيعات'
+  const isPurchase = props.kind === 'purchase'
+  const what = isPurchase ? 'مشتريات' : isOrder ? 'طلبات' : 'مبيعات'
+  const [shortages, setShortages] = useState(0)
 
   useEffect(() => {
     let stop = false
@@ -31,10 +33,11 @@ export default function DeleteSalesModal(props: {
       try {
         const out: SaleDeletionInfo[] = []
         for (let i = 0; i < props.ids.length; i += 8) {
-          out.push(...await Promise.all(props.ids.slice(i, i + 8).map(isOrder ? previewOrderDeletion : previewSaleDeletion)))
+          out.push(...await Promise.all(props.ids.slice(i, i + 8).map(isPurchase ? previewPurchaseDeletion : isOrder ? previewOrderDeletion : previewSaleDeletion)))
           if (stop) return
         }
-        setInfos(out)
+        if (isPurchase) setShortages(await purchaseShortages(out))
+        if (!stop) setInfos(out)
       } catch (e: any) {
         if (!stop) setError(e?.message || 'تعذر تحميل التفاصيل')
       }
@@ -63,7 +66,8 @@ export default function DeleteSalesModal(props: {
     for (let i = 0; i < left.length; i++) {
       setProgress(i + 1)
       try {
-        if (isOrder) await deleteOrder(left[i].id, { reason })
+        if (isPurchase) await deletePurchase(left[i].id, { reason })
+        else if (isOrder) await deleteOrder(left[i].id, { reason })
         else await deleteSale(left[i].id, { reason, cancelOrder })
         done.push(left[i].id)
       } catch (e: any) {
@@ -103,9 +107,9 @@ export default function DeleteSalesModal(props: {
                 ))}
               </ul>
               <ul className="list-disc pr-5 space-y-1 text-gray-700">
-                {left.some(i => i.stockBack) && <li>ترجع السلعة المباعة إلى المخزون.</li>}
+                {left.some(i => i.stockBack) && <li>{isPurchase ? 'تخصم السلعة المشتراة من المخزون.' : 'ترجع السلعة المباعة إلى المخزون.'}</li>}
                 {isOrder && left.some(i => i.stockBack) && <li>تلغى فاتورة البيع المرتبطة بالطلب.</li>}
-                <li>يلغى الدين والدفعات المسجلة.</li>
+                <li>{isPurchase ? 'يلغى الدين للمورد والدفعات المسجلة على الفاتورة.' : 'يلغى الدين والدفعات المسجلة.'}</li>
                 {returns > 0 && <li>يلغى {returns} إرجاع مسجل.</li>}
                 <li>{isOrder ? 'يبقى الطلب في السجل : الحالة « ملغي ».' : 'تبقى الفاتورة في السجل : الحالة « ملغاة ».'}</li>
               </ul>
@@ -114,9 +118,16 @@ export default function DeleteSalesModal(props: {
                   <b>{left.filter(i => i.stockUnknown).length} طلب قديم بدون فاتورة بيع :</b> المخزون لا يتغير. إذا رجعت السلعة، صحح المخزون يدويا.
                 </p>
               )}
+              {isPurchase && shortages > 0 && (
+                <p className="bg-orange-50 border border-orange-300 text-orange-900 rounded-lg p-3">
+                  <b>{shortages} منتج سيصبح مخزونه أقل من صفر</b> (تم بيع السلعة أو جردها من بعد). راجع المخزون بعد الحذف.
+                </p>
+              )}
               {received > 0.009 && (
                 <p className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-3 font-bold">
-                  تم تحصيل {received.toFixed(2)} MAD : أرجع هذا المبلغ للزبون.
+                  {isPurchase
+                    ? `تم دفع ${received.toFixed(2)} MAD للمورد : استرجع هذا المبلغ منه.`
+                    : `تم تحصيل ${received.toFixed(2)} MAD : أرجع هذا المبلغ للزبون.`}
                 </p>
               )}
               {orders.length > 0 && (

@@ -100,12 +100,13 @@ async function loadClientSide(kind: 'client' | 'invoice' | 'order', id: string):
 async function loadSupplier(id: string): Promise<Row[]> {
   const [general, purchases] = await Promise.all([
     supabase.from('supplier_payments').select('*').eq('supplier_id', id).then(r => ok<any[]>(r as any)),
-    supabase.from('purchases').select('id, purchase_number, purchase_payments(*)').eq('supplier_id', id).then(r => ok<any[]>(r as any)),
+    supabase.from('purchases').select('id, purchase_number, status, purchase_payments(*)').eq('supplier_id', id).then(r => ok<any[]>(r as any)),
   ])
   return [
     ...general.map(p => toRow(p)),
     ...purchases.flatMap(pu => (pu.purchase_payments || []).map((p: any) => ({
       ...toRow(p, pu.purchase_number ? `#${pu.purchase_number}` : ''), recorder: p.created_by || '',
+      ...(pu.status === 'cancelled' ? { status: 'cancelled' } : {}), // achat supprimé
     }))),
   ]
 }
