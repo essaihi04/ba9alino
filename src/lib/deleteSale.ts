@@ -1,4 +1,4 @@
-// Supprimer une vente (page المبيعات, admin).
+// Supprimer une vente (page المبيعات) ou une commande (page الطلبات), admin.
 //
 // « Supprimer » = ANNULER et retirer de la liste, jamais effacer la ligne : une
 // ligne effacée laisserait ses paiements comptés sans vente, et aucune trace.
@@ -60,6 +60,8 @@ interface SaleContext {
   foreignIds: string[]
   /** Autres factures (jamais passées en caisse) de la même commande */
   siblingIds: string[]
+  /** Une autre facture de la commande est passée en caisse : c'est elle qui a sorti le stock */
+  soldElsewhere: boolean
 }
 
 async function loadSale(invoiceId: string): Promise<SaleContext> {
@@ -79,6 +81,7 @@ async function loadSale(invoiceId: string): Promise<SaleContext> {
   let order: any = null
   let ownsOrder = false
   let siblingIds: string[] = []
+  let soldElsewhere = false
   if (row.order_id) {
     const [ordRes, invRes, payRes] = await Promise.all([
       supabase.from('orders').select('id, order_number, status').eq('id', row.order_id).maybeSingle(),
@@ -91,11 +94,15 @@ async function loadSale(invoiceId: string): Promise<SaleContext> {
     // Une autre vente existe pour cette commande (doublon) : la commande et ses
     // autres paiements lui appartiennent, on n'y touche pas.
     ownsOrder = !others.some(isRealSale)
+    soldElsewhere = others.some((i: any) => i.cash_session_id)
     siblingIds = others.filter(isBillableInvoice).map((i: any) => String(i.id))
     if (ownsOrder) for (const p of (payRes.data || []) as any[]) if (!payments.some(x => x.id === p.id)) payments.push(p)
   }
-  return { inv: row, order, ownsOrder, payments, foreignIds: foreign.map(p => String(p.id)), siblingIds }
+  return { inv: row, order, ownsOrder, payments, foreignIds: foreign.map(p => String(p.id)), siblingIds, soldElsewhere }
 }
+
+const withTrace = (notes: any, actorName: string, reason: string) =>
+  [notes, `[حذف ${new Date().toLocaleString('fr-FR')} - ${actorName}]${reason ? ` ${reason}` : ''}`].filter(Boolean).join('\n')
 
 // Argent vraiment encaissé : sans la part « retour » (pas un encaissement),
 // moins ce qui a déjà été rendu.
@@ -115,6 +122,10 @@ export interface SaleDeletionInfo {
   /** Commande qui suivra la suppression */
   orderNumber: string | null
   returns: number
+  /** Le stock sorti reviendra */
+  stockBack: boolean
+  /** Commande livrée sans facture de vente (ancien système) : sortie de stock inconnue */
+  stockUnknown?: boolean
 }
 
 /** Ce que la suppression va défaire (relu en base au moment de confirmer). */
@@ -130,10 +141,12 @@ export async function previewSaleDeletion(invoiceId: string): Promise<SaleDeleti
     received: Math.max(0, moneyReceived(payments)),
     orderNumber: order && ownsOrder && !isCancelled(order.status) ? String(order.order_number || '') : null,
     returns: (data || []).length,
+    stockBack: Boolean(inv.cash_session_id || (order && isSoldStatus(order.status))),
   }
 }
 
-export async function deleteSale(invoiceId: string, opts: { reason?: string; cancelOrder?: boolean } = {}) {
+/** `keepOrder` : appelé par deleteOrder, qui annule la commande lui-même à la fin. */
+export async function deleteSale(invoiceId: string, opts: { reason?: string; cancelOrder?: boolean; keepOrder?: boolean } = {}) {
   if (isBrowserOffline()) throw new Error('الحذف يحتاج الاتصال بالأنترنت')
   const first = await loadSale(invoiceId)
   if (isCancelled(first.inv.status)) return // déjà supprimée (autre poste, double clic)
@@ -156,11 +169,11 @@ export async function deleteSale(invoiceId: string, opts: { reason?: string; can
   }
 
   // Relu après l'annulation des retours (elle change les paiements)
-  const { inv, order, ownsOrder, payments, foreignIds, siblingIds } = await loadSale(invoiceId)
+  const { inv, order, ownsOrder, payments, foreignIds, siblingIds, soldElsewhere } = await loadSale(invoiceId)
 
   // 2) Stock
   const soldBeforeJournal = Date.parse(inv.created_at) < STOCK_JOURNAL_START &&
-    Boolean(inv.cash_session_id || (order && isSoldStatus(order.status)))
+    Boolean(inv.cash_session_id || (order && isSoldStatus(order.status) && !soldElsewhere))
   await syncReferenceStock({
     referenceType: 'invoice',
     referenceId: String(inv.id),
@@ -182,7 +195,7 @@ export async function deleteSale(invoiceId: string, opts: { reason?: string; can
   }
 
   // 4) Commande
-  if (order && ownsOrder && !isCancelled(order.status)) {
+  if (order && ownsOrder && !opts.keepOrder && !isCancelled(order.status)) {
     const status = opts.cancelOrder ? 'cancelled' : isSoldStatus(order.status) ? 'confirmed' : order.status
     const { error } = await supabase.from('orders').update({ status, payment_status: 'unpaid' }).eq('id', order.id)
     if (error) throw error
@@ -193,14 +206,78 @@ export async function deleteSale(invoiceId: string, opts: { reason?: string; can
   }
 
   // 5) La facture, en dernier
-  const trace = `[حذف ${new Date().toLocaleString('fr-FR')} - ${actor.name}]${reason ? ` ${reason}` : ''}`
   const { error: upErr } = await supabase.from('invoices').update({
     status: 'cancelled',
     paid_amount: 0,
     amount_paid: 0,
     remaining_amount: 0,
     amount_due: 0,
-    notes: [inv.notes, trace].filter(Boolean).join('\n'),
+    notes: withTrace(inv.notes, actor.name, reason),
   }).eq('id', inv.id)
   if (upErr) throw upErr
+}
+
+// ─── Commandes (page الطلبات) ─────────────────────────────────────────────
+// Ses ventes sont d'abord supprimées (règle ci-dessus), puis ses acomptes, et
+// la commande passe à « annulée » en dernier : rejouable après une coupure.
+
+async function loadOrder(orderId: string) {
+  const [ordRes, invRes, payRes] = await Promise.all([
+    supabase.from('orders').select('id, order_number, status, notes, total_amount, client:clients(company_name_ar, company_name_en)').eq('id', orderId).maybeSingle(),
+    supabase.from('invoices').select('id, status, cash_session_id, payments(id, amount, status, order_id, payment_source)').eq('order_id', orderId),
+    supabase.from('payments').select('id, amount, status, order_id, payment_source').eq('order_id', orderId),
+  ])
+  for (const r of [ordRes, invRes, payRes]) if (r.error) throw r.error
+  if (!ordRes.data) throw new Error('الطلب غير موجود')
+  const invoices = ((invRes.data || []) as any[]).filter(i => !isCancelled(i.status))
+  const payments: any[] = [...(payRes.data || [])]
+  for (const i of invoices) for (const p of i.payments || []) {
+    if ((!p.order_id || p.order_id === orderId) && !payments.some(x => x.id === p.id)) payments.push(p)
+  }
+  return { order: ordRes.data as any, invoices, payments }
+}
+
+export async function previewOrderDeletion(orderId: string): Promise<SaleDeletionInfo> {
+  const { order, invoices, payments } = await loadOrder(orderId)
+  let returns = 0
+  if (invoices.length) {
+    const { data, error } = await supabase.from('returns').select('id').in('invoice_id', invoices.map(i => i.id)).in('status', ['validated', 'pending'])
+    if (error) throw error
+    returns = (data || []).length
+  }
+  const sold = isSoldStatus(order.status)
+  return {
+    id: order.id,
+    number: String(order.order_number || ''),
+    client: String(order.client?.company_name_ar || order.client?.company_name_en || ''),
+    total: round2(order.total_amount),
+    received: Math.max(0, moneyReceived(payments)),
+    orderNumber: null,
+    returns,
+    stockBack: invoices.some(i => i.cash_session_id) || (sold && invoices.length > 0),
+    stockUnknown: sold && invoices.length === 0,
+  }
+}
+
+export async function deleteOrder(orderId: string, opts: { reason?: string } = {}) {
+  if (isBrowserOffline()) throw new Error('الحذف يحتاج الاتصال بالأنترنت')
+  const first = await loadOrder(orderId)
+  if (isCancelled(first.order.status)) return // déjà supprimée
+  const reason = String(opts.reason || '').trim()
+  for (const i of first.invoices) await deleteSale(i.id, { reason: reason || `حذف الطلب ${first.order.order_number || ''}`, keepOrder: true })
+
+  // Relu : les acomptes sans facture restent à annuler
+  const { order, payments } = await loadOrder(orderId)
+  const ids = payments.filter(p => ['completed', 'refunded'].includes(String(p.status || 'completed'))).map(p => p.id)
+  if (ids.length) {
+    const { error } = await supabase.from('payments').update({ status: 'cancelled' }).in('id', ids)
+    if (error) throw error
+  }
+  const actor = await currentActor()
+  const { error } = await supabase.from('orders').update({
+    status: 'cancelled',
+    payment_status: 'unpaid',
+    notes: withTrace(order.notes, actor.name, reason),
+  }).eq('id', order.id)
+  if (error) throw error
 }

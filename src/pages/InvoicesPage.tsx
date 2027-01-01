@@ -3,7 +3,7 @@ import { useBackHandler } from '../lib/navigation'
 import { usePageState, useUpdateEffect } from '../lib/pageState'
 import BonSidePanel, { bonNavigation } from '../components/BonSidePanel'
 import ReturnFormModal from '../components/ReturnFormModal'
-import DeleteSalesModal from '../components/DeleteSalesModal'
+import DeleteSalesModal, { MAX_DELETE } from '../components/DeleteSalesModal'
 import { useNavigate } from 'react-router-dom'
 import { Search, Eye, Plus, FileText, DollarSign, CheckCircle, Clock, AlertCircle, Package, Barcode, X, Trash2, BarChart3, Undo2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -111,6 +111,7 @@ export default function InvoicesPage() {
   const askDelete = (ids: string[]) => {
     const active = ids.filter(id => invoices.some(inv => inv.id === id && inv.payment_status !== 'cancelled'))
     if (active.length === 0) { alert('هذه المبيعات محذوفة من قبل'); return }
+    if (active.length > MAX_DELETE) { alert(`يمكن حذف ${MAX_DELETE} كحد أقصى في كل مرة (محدد : ${active.length})`); return }
     setDeleteIds(active)
   }
   const toggleSelected = (id: string) =>
@@ -988,21 +989,24 @@ export default function InvoicesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto w-full pb-2">
-            <table className="phone-cards w-full table-fixed min-w-[1100px] text-xs">
+            {/* Tout le tableau tient dans l'écran (plus de défilement horizontal) :
+                pas de largeur minimale forcée, colonne « إجراءات » assez large
+                pour ses boutons (ils passent à la ligne si besoin). */}
+            <table className="phone-cards w-full table-fixed text-xs">
               <colgroup>
                 <col style={{ width: '3%' }} />
                 <col style={{ width: '10%' }} />
                 <col style={{ width: '11%' }} />
-                <col style={{ width: '8%' }} />
-                <col style={{ width: '10%' }} />
-                <col style={{ width: '10%' }} />
+                <col style={{ width: '7%' }} />
+                <col style={{ width: '9%' }} />
+                <col style={{ width: '7%' }} />
                 <col style={{ width: '6%' }} />
                 <col style={{ width: '8%' }} />
                 <col style={{ width: '8%' }} />
                 <col style={{ width: '8%' }} />
-                <col style={{ width: '8%' }} />
                 <col style={{ width: '6%' }} />
-                <col style={{ width: '4%' }} />
+                <col style={{ width: '7%' }} />
+                <col style={{ width: '10%' }} />
               </colgroup>
               <thead className="bg-gradient-to-r from-blue-600 to-blue-700" style={{ color: '#000000' }}>
                 <tr>
@@ -1108,8 +1112,8 @@ export default function InvoicesPage() {
                         <span className="mt-1 inline-block bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full text-xs font-bold">في انتظار التسليم</span>
                       )}
                     </td>
-                    <td className="px-2 py-3">
-                      <div className="flex gap-1">
+                    <td className="px-1 py-3">
+                      <div className="flex flex-wrap gap-1 justify-start">
                         <button
                           onClick={() => setPanelInvoiceId(invoice.id)}
                           className="bg-blue-100 hover:bg-blue-200 text-blue-700 p-1.5 rounded-lg transition-colors"
@@ -1636,6 +1640,7 @@ export default function InvoicesPage() {
       })()}
       {deleteIds && (
         <DeleteSalesModal
+          kind="sale"
           ids={deleteIds}
           onClose={() => setDeleteIds(null)}
           onDone={(done) => {

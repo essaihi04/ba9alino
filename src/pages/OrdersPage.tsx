@@ -20,6 +20,7 @@ import { normalizeSearch, recordMatches, searchMatches } from '../utils/searchNo
 import ClientSummaryCard, { SummaryClient } from '../components/ClientSummaryCard'
 import ClientPlaceFields, { ClientPlaceModal, EMPTY_CLIENT_PLACE, type ClientPlace } from '../components/ClientPlaceFields'
 import OrdersSelectionSummary from '../components/OrdersSelectionSummary'
+import DeleteSalesModal, { MAX_DELETE } from '../components/DeleteSalesModal'
 import { CLIENT_LINK_LABEL, CLIENT_LINK_SOURCE } from '../lib/clientLink'
 import { printPickingTicket as printPickingTicketShared, PickingDoc, TICKET_PAGE_STYLE, TICKET_BOX_STYLE } from '../lib/pickingTicket'
 import { markUnpaid, isLegacyOrder, fetchOrderBalance, fetchOrderBalances, invoicePaid, invoiceRemaining, invoiceTotal, isBillableInvoice, newPaymentNumber, paymentStateOf, saveInvoicePaid, syncOrderPaymentStatus } from '../lib/invoiceBalance'
@@ -233,6 +234,7 @@ export default function OrdersPage() {
     }
   }
 
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null)
   const clearSelection = () => {
     setSelectedOrders([])
     setShowBulkActions(false)
@@ -317,12 +319,11 @@ export default function OrdersPage() {
           </button>
           {order.status !== 'cancelled' && (
             <button
-              onClick={() => cancelOrder(order)}
+              onClick={() => askDelete([order.id])}
               className="bg-rose-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-rose-800"
-              title="إلغاء الطلب"
             >
-              <X className="w-4 h-4" />
-              إلغاء الطلب
+              <Trash2 className="w-4 h-4" />
+              حذف
             </button>
           )}
           <button
@@ -376,6 +377,13 @@ export default function OrdersPage() {
         >
           <FileText className="w-4 h-4" />
           فتح الفواتير ({selectedOrders.length})
+        </button>
+        <button
+          onClick={() => askDelete(selectedOrders)}
+          className="bg-rose-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-rose-800"
+        >
+          <Trash2 className="w-4 h-4" />
+          حذف ({selectedOrders.length})
         </button>
         <button
           onClick={clearSelection}
@@ -2074,40 +2082,12 @@ export default function OrdersPage() {
     }, { ...options, kindLabel: 'الطلبات' })
   }
 
-  const cancelOrder = async (order: Order) => {
-    try {
-      const blocked = await orderStatusBlock(order.id, 'cancelled')
-      if (blocked) { alert(blocked); return }
-      if (!window.confirm('هل أنت متأكد من إلغاء هذا الطلب؟')) return
-      const previousStatus = order.status
-      // Commande livrée : annulation autorisée après confirmation, sans toucher
-      // au stock (la vente en caisse l'a déduit ; la facture reste valable tant
-      // qu'elle n'est pas annulée depuis la page المبيعات).
-      if (previousStatus === 'delivered') {
-        const linkedInvoice = await loadLinkedInvoiceForOrder(order)
-        const ok = window.confirm(
-          (linkedInvoice?.id ? `هذا الطلب مرتبط بفاتورة البيع ${linkedInvoice.invoice_number || ''}.\n` : '') +
-          `إلغاء الطلب لن يلغي الفاتورة ولن يرجع المخزون.\n` +
-          `لاسترجاع المخزون، استعمل زر «إرجاع» في صفحة المبيعات.\n\n` +
-          `هل تريد إلغاء الطلب؟`
-        )
-        if (!ok) return
-      }
-      const { error } = await supabase
-        .from('orders')
-        .update({ status: 'cancelled' })
-        .eq('id', order.id)
-      if (error) throw error
-
-
-      try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
-      clearSelection()
-      fetchOrders(true)
-      alert('✅ تم إلغاء الطلب')
-    } catch (error: any) {
-      console.error('Error cancelling order:', error)
-      alert(`حدث خطأ أثناء إلغاء الطلب: ${error?.message || 'خطأ غير معروف'}`)
-    }
+  // Commandes à supprimer (fenêtre de confirmation)
+  const askDelete = (ids: string[]) => {
+    const active = ids.filter(id => orders.some(o => o.id === id && o.status !== 'cancelled'))
+    if (active.length === 0) { alert('هذه الطلبات محذوفة من قبل'); return }
+    if (active.length > MAX_DELETE) { alert(`يمكن حذف ${MAX_DELETE} كحد أقصى في كل مرة (محدد : ${active.length})`); return }
+    setDeleteIds(active)
   }
 
   const editOrderInPOS = async (order: Order, options?: { autoOpenPayment?: boolean }) => {
@@ -2217,9 +2197,8 @@ export default function OrdersPage() {
     }
 
     // Status filter
-    if (filterStatus !== 'all') {
-      filtered = filtered.filter(order => order.status === filterStatus)
-    }
+    // Supprimées : seulement avec le filtre « ملغي »
+    filtered = filtered.filter(order => filterStatus === 'all' ? order.status !== 'cancelled' : order.status === filterStatus)
 
     // Payment filter
     if (filterPayment !== 'all') {
@@ -2289,7 +2268,7 @@ export default function OrdersPage() {
   }, [filteredOrders, safeOrderPage, ORDERS_PER_PAGE])
 
   const stats = useMemo(() => {
-    const total = orders.length
+    const total = orders.filter(o => o.status !== 'cancelled').length
     const pending = orders.filter(o => o.status === 'pending').length
     const processing = orders.filter(o => o.status === 'processing').length
     const shipped = orders.filter(o => o.status === 'shipped').length
@@ -3823,6 +3802,21 @@ export default function OrdersPage() {
         </div>
       )}
       {inputPad.Modal}
+      {deleteIds && (
+        <DeleteSalesModal
+          kind="order"
+          ids={deleteIds}
+          onClose={() => setDeleteIds(null)}
+          onDone={(done) => {
+            setDeleteIds(null)
+            clearSelection()
+            if (panelOrderId && done.includes(panelOrderId)) setPanelOrderId(null)
+            try { sessionStorage.removeItem(ORDERS_CACHE_KEY) } catch {}
+            fetchOrders(true)
+            alert(`✅ تم حذف ${done.length} طلبات`)
+          }}
+        />
+      )}
       {panelOrderId && (() => {
         const panelOrder = orders.find(o => o.id === panelOrderId) || null
         const nav = bonNavigation(filteredOrders.map(o => o.id), panelOrderId, setPanelOrderId)
@@ -3854,6 +3848,14 @@ export default function OrdersPage() {
                 >
                   <FileText size={16} /> فتح الفاتورة
                 </button>
+                {panelOrder.status !== 'cancelled' && (
+                  <button
+                    onClick={() => askDelete([panelOrder.id])}
+                    className="flex items-center gap-1 bg-rose-700 hover:bg-rose-800 text-white px-3 py-2 rounded-lg text-sm font-bold"
+                  >
+                    <Trash2 size={16} /> حذف
+                  </button>
+                )}
               </>
             ) : undefined}
           />

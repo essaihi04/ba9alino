@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Trash2, X } from 'lucide-react'
-import { deleteSale, previewSaleDeletion, type SaleDeletionInfo } from '../lib/deleteSale'
+import { deleteOrder, deleteSale, previewOrderDeletion, previewSaleDeletion, type SaleDeletionInfo } from '../lib/deleteSale'
 import { useBackHandler } from '../lib/navigation'
 
-// Confirmation avant de supprimer les ventes cochées : montre chaque bon, ce
+/** Au-delà, la sélection est sûrement une erreur (« tout cocher ») */
+export const MAX_DELETE = 50
+
+// Confirmation avant de supprimer les ventes ou commandes cochées : montre chaque bon, ce
 // qui sera défait et l'argent à rendre.
 export default function DeleteSalesModal(props: {
+  kind: 'sale' | 'order'
   ids: string[]
   onClose: () => void
-  /** Ventes réellement supprimées */
+  /** Réellement supprimées */
   onDone: (deletedIds: string[]) => void
 }) {
   const [infos, setInfos] = useState<SaleDeletionInfo[] | null>(null)
@@ -18,6 +22,8 @@ export default function DeleteSalesModal(props: {
   const [progress, setProgress] = useState<number | null>(null)
   const [deleted, setDeleted] = useState<string[]>([])
   const busy = progress !== null
+  const isOrder = props.kind === 'order'
+  const what = isOrder ? 'طلبات' : 'مبيعات'
 
   useEffect(() => {
     let stop = false
@@ -25,12 +31,12 @@ export default function DeleteSalesModal(props: {
       try {
         const out: SaleDeletionInfo[] = []
         for (let i = 0; i < props.ids.length; i += 8) {
-          out.push(...await Promise.all(props.ids.slice(i, i + 8).map(previewSaleDeletion)))
+          out.push(...await Promise.all(props.ids.slice(i, i + 8).map(isOrder ? previewOrderDeletion : previewSaleDeletion)))
           if (stop) return
         }
         setInfos(out)
       } catch (e: any) {
-        if (!stop) setError(e?.message || 'تعذر تحميل المبيعات')
+        if (!stop) setError(e?.message || 'تعذر تحميل التفاصيل')
       }
     })()
     return () => { stop = true }
@@ -57,10 +63,11 @@ export default function DeleteSalesModal(props: {
     for (let i = 0; i < left.length; i++) {
       setProgress(i + 1)
       try {
-        await deleteSale(left[i].id, { reason, cancelOrder })
+        if (isOrder) await deleteOrder(left[i].id, { reason })
+        else await deleteSale(left[i].id, { reason, cancelOrder })
         done.push(left[i].id)
       } catch (e: any) {
-        console.error('deleteSale', e)
+        console.error('delete', e)
         failed.push(`${left[i].number} : ${e?.message || 'خطأ غير معروف'}`)
       }
     }
@@ -75,7 +82,7 @@ export default function DeleteSalesModal(props: {
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[94vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 border-b bg-red-50 rounded-t-2xl">
           <h2 className="text-lg font-bold text-red-800 flex items-center gap-2">
-            <Trash2 size={20} /> حذف {infos ? left.length : props.ids.length} مبيعات
+            <Trash2 size={20} /> حذف {infos ? left.length : props.ids.length} {what}
           </h2>
           <button onClick={close} disabled={busy} className="p-1.5 rounded-lg hover:bg-red-100 disabled:opacity-40"><X size={20} /></button>
         </div>
@@ -96,11 +103,17 @@ export default function DeleteSalesModal(props: {
                 ))}
               </ul>
               <ul className="list-disc pr-5 space-y-1 text-gray-700">
-                <li>ترجع السلعة إلى المخزون.</li>
+                {left.some(i => i.stockBack) && <li>ترجع السلعة المباعة إلى المخزون.</li>}
+                {isOrder && left.some(i => i.stockBack) && <li>تلغى فاتورة البيع المرتبطة بالطلب.</li>}
                 <li>يلغى الدين والدفعات المسجلة.</li>
-                {returns > 0 && <li>يلغى {returns} إرجاع مسجل على هذه المبيعات.</li>}
-                <li>تبقى الفاتورة في السجل : الحالة « ملغاة ».</li>
+                {returns > 0 && <li>يلغى {returns} إرجاع مسجل.</li>}
+                <li>{isOrder ? 'يبقى الطلب في السجل : الحالة « ملغي ».' : 'تبقى الفاتورة في السجل : الحالة « ملغاة ».'}</li>
               </ul>
+              {left.some(i => i.stockUnknown) && (
+                <p className="bg-orange-50 border border-orange-300 text-orange-900 rounded-lg p-3">
+                  <b>{left.filter(i => i.stockUnknown).length} طلب قديم بدون فاتورة بيع :</b> المخزون لا يتغير. إذا رجعت السلعة، صحح المخزون يدويا.
+                </p>
+              )}
               {received > 0.009 && (
                 <p className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-3 font-bold">
                   تم تحصيل {received.toFixed(2)} MAD : أرجع هذا المبلغ للزبون.

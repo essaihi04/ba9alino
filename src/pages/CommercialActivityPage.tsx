@@ -107,6 +107,7 @@ export default function CommercialActivityPage() {
             .from('orders')
             .select('total_amount')
             .eq('created_by', emp.id)
+            .not('status', 'in', '(cancelled,canceled)')
         ])
 
         const visits = visitsRes.data || []

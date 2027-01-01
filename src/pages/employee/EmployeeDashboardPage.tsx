@@ -72,6 +72,7 @@ export default function EmployeeDashboardPage() {
         .from('orders')
         .select('id, total_amount, status')
         .eq('created_by', employeeId)
+        .not('status', 'in', '(cancelled,canceled)')
 
       // Commandes en attente de l'employé
       const { data: pendingOrders } = await supabase
